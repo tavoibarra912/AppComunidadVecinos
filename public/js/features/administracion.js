@@ -1746,6 +1746,11 @@ function renderSettings() {
   settingsForm.elements.monedaPorDefecto.value = s.monedaPorDefecto || "EUR";
   settingsForm.elements.diasAvisoVencimientoContrato.value = s.diasAvisoVencimientoContrato ?? 30;
   settingsForm.elements.filasPorPagina.value = s.filasPorPagina ?? 10;
+  settingsForm.elements.requireOwnerDni.checked = !!s.requireOwnerDni;
+  settingsForm.elements.requireOwnerBankReceipt.checked = !!s.requireOwnerBankReceipt;
+  settingsForm.elements.requireOwnerPropertyDeed.checked = !!s.requireOwnerPropertyDeed;
+  settingsForm.elements.requireTenantDni.checked = !!s.requireTenantDni;
+  settingsForm.elements.requireTenantContract.checked = !!s.requireTenantContract;
   settingsForm.elements.mantenimiento.checked = !!s.mantenimiento;
   settingsForm.elements.mensajeMantenimiento.value = s.mensajeMantenimiento || "";
   const marca = s.marca || {};
@@ -1905,6 +1910,11 @@ settingsForm?.addEventListener("submit", async (event) => {
           365,
         ),
         filasPorPagina: Number(settingsForm.elements.filasPorPagina.value) || 10,
+        requireOwnerDni: settingsForm.elements.requireOwnerDni.checked,
+        requireOwnerBankReceipt: settingsForm.elements.requireOwnerBankReceipt.checked,
+        requireOwnerPropertyDeed: settingsForm.elements.requireOwnerPropertyDeed.checked,
+        requireTenantDni: settingsForm.elements.requireTenantDni.checked,
+        requireTenantContract: settingsForm.elements.requireTenantContract.checked,
         mantenimiento: settingsForm.elements.mantenimiento.checked,
         mensajeMantenimiento: settingsForm.elements.mensajeMantenimiento.value.trim(),
         marca: await readMarca(),

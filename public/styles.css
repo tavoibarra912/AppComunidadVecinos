@@ -2576,6 +2576,18 @@ select {
   white-space: nowrap;
 }
 
+.doc-required-tag figure.doc-required-figure {
+  margin: 0 0 0 7px;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+}
+
 .doc-card-title {
   font-size: 14.5px;
   font-weight: 700;

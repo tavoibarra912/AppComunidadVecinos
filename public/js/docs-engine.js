@@ -582,6 +582,30 @@ export function renderOwnerDialogDocs() {
     docsSummarySubtext.textContent =
       "Sube la copia del DNI (ambas caras), el recibo bancario y la escritura para completar el expediente.";
   }
+
+  syncOwnerRequiredTags();
+}
+
+/**
+ * Muestra u oculta la insignia «Obligatorio» (y su figura) de cada documento
+ * del expediente del propietario según los requisitos activos en
+ * Administración → Configuración → Sistema. Por defecto todos están en false.
+ */
+export function syncOwnerRequiredTags() {
+  const s = state.settings || {};
+  const rules = [
+    { card: "#card-doc-dni", key: "requireOwnerDni" },
+    { card: "#card-doc-bank", key: "requireOwnerBankReceipt" },
+    { card: "#card-doc-deed", key: "requireOwnerPropertyDeed" },
+  ];
+  rules.forEach(({ card, key }) => {
+    const tag = document.querySelector(`${card} .doc-required-tag`);
+    if (!tag) return;
+    const required = !!s[key];
+    tag.hidden = !required;
+    const figure = tag.querySelector("figure.doc-required-figure");
+    if (figure) figure.hidden = !required;
+  });
 }
 
 export async function handleDocFileUpload(file, docType) {

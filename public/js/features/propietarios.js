@@ -1761,6 +1761,30 @@ export function collectOwnerErrors() {
     marks.push("iban");
   }
 
+  // 7. DocumentaciÃ³n obligatoria segÃºn AdministraciÃ³n â†’ ConfiguraciÃ³n â†’ Sistema.
+  // Por defecto todos los requisitos estÃ­n en false; cuando uno estÃ¡ activo el
+  // documento correspondiente es imprescindible para guardar el propietario.
+  const settings = state.settings || {};
+  const requiredDocs = [
+    { key: "dni", active: !!settings.requireOwnerDni, label: "Copia de DNI (ambas caras)" },
+    {
+      key: "bankReceipt",
+      active: !!settings.requireOwnerBankReceipt,
+      label: "Recibo bancario o certificado de titularidad",
+    },
+    {
+      key: "propertyDeed",
+      active: !!settings.requireOwnerPropertyDeed,
+      label: "Copia de la escritura del inmueble",
+    },
+  ];
+  for (const { key, active, label } of requiredDocs) {
+    if (active && !editingDocs.current?.[key]) {
+      errors.push(`El documento “${label}” es obligatorio. Súbalo antes de guardar.`);
+      marks.push("__tab:docs");
+    }
+  }
+
   return { errors, marks, selectedLocation };
 }
 

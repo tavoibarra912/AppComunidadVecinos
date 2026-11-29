@@ -1692,6 +1692,44 @@
                     <option value="CHF">Franco suizo (CHF)</option>
                   </select>
                 </label>
+
+                <p class="form-section-title full">Requisitos de documentación</p>
+                <p class="form-intro full">
+                  Cuando una opción está activa, el documento correspondiente se
+                  marca como obligatorio en el expediente y no se puede guardar
+                  el propietario o el inquilino sin subirlo. Por defecto todas
+                  están desactivadas.
+                </p>
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="requireOwnerDni" />
+                  <span class="checkbox-line-text"
+                    >Exigir DNI en la documentación de los propietarios</span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="requireOwnerBankReceipt" />
+                  <span class="checkbox-line-text"
+                    >Exigir recibo bancario o certificado de titularidad en la documentación de los propietarios</span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="requireOwnerPropertyDeed" />
+                  <span class="checkbox-line-text"
+                    >Exigir copia de la escritura del inmueble en la documentación de los propietarios</span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="requireTenantDni" />
+                  <span class="checkbox-line-text"
+                    >Exigir copia de DNI / NIE / CIF en la documentación de los inquilinos</span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="requireTenantContract" />
+                  <span class="checkbox-line-text"
+                    >Exigir contrato de arrendamiento en la documentación de los inquilinos</span
+                  ></label
+                >
                 <label class="full checkbox-line">
                   <input type="checkbox" name="mantenimiento" />
                   Modo mantenimiento (bloquea el acceso a usuarios no administradores)
@@ -4093,7 +4131,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Copia de DNI (ambas caras)</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="owner:require-dni">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Documento Nacional de Identidad español vigente (PDF o JPG/PNG). Debe incluir
@@ -4178,7 +4221,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Recibo bancario o certificado de titularidad</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="owner:require-bank-receipt">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Documento bancario donde se domiciliará el pago de cuotas. Debe figurar el
@@ -4269,7 +4317,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Copia de la escritura del inmueble</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="owner:require-property-deed">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Copia simple o escritura notarial de compraventa/propiedad que acredite la
@@ -5400,7 +5453,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Copia de DNI / NIE / CIF</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="tenant:require-dni">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Documento de identidad del inquilino (PDF o JPG/PNG).
@@ -5477,7 +5535,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Contrato de arrendamiento</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="tenant:require-contract">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">Contrato firmado (PDF o JPG/PNG).</p>
                   </div>
@@ -6203,10 +6266,10 @@
                   aria-multiline="true"
                   aria-labelledby="property-notes-label"
                   data-placeholder="Escribe observaciones sobre el inmueble…"
-                  data-maxlength="500"
+                  data-maxlength="20000"
                 ></div>
               </div>
-              <textarea name="notes" id="property-notes-input" hidden maxlength="500"></textarea>
+              <textarea name="notes" id="property-notes-input" hidden maxlength="20000"></textarea>
             </div>
           </div>
         </section>

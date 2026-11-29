@@ -926,6 +926,29 @@ function renderTenantDialogDocs() {
   }
   const badgeTab = document.querySelector("#tenant-tab-docs-badge");
   if (badgeTab) badgeTab.textContent = `${count}/${totalDocs}`;
+
+  syncTenantRequiredTags();
+}
+
+/**
+ * Muestra u oculta la insignia «Obligatorio» (y su figura) de cada documento
+ * del expediente del inquilino según los requisitos activos en
+ * Administración → Configuración → Sistema. Por defecto todos están en false.
+ */
+function syncTenantRequiredTags() {
+  const s = state.settings || {};
+  const rules = [
+    { card: "#tenant-card-doc-dni", key: "requireTenantDni" },
+    { card: "#tenant-card-doc-contract", key: "requireTenantContract" },
+  ];
+  rules.forEach(({ card, key }) => {
+    const tag = document.querySelector(`${card} .doc-required-tag`);
+    if (!tag) return;
+    const required = !!s[key];
+    tag.hidden = !required;
+    const figure = tag.querySelector("figure.doc-required-figure");
+    if (figure) figure.hidden = !required;
+  });
 }
 
 async function handleTenantDocUpload(file, docType) {
@@ -1300,6 +1323,28 @@ tenantForm.addEventListener("submit", async (event) => {
     );
   // verification checks
   // Verificación de email opcional para inquilinos (solo se valida formato)
+  // DocumentaciÃ³n obligatoria segÃºn AdministraciÃ³n â†’ ConfiguraciÃ³n â†’ Sistema.
+  // Por defecto todos los requisitos estÃ­n en false; cuando uno estÃ¡ activo el
+  // documento correspondiente es imprescindible para guardar el inquilino.
+  const tenantSettings = state.settings || {};
+  const docsPane = document.querySelector("[data-tenant-pane='docs']");
+  const requiredTenantDocs = [
+    { key: "dni", active: !!tenantSettings.requireTenantDni, label: "Copia de DNI / NIE / CIF" },
+    {
+      key: "contract",
+      active: !!tenantSettings.requireTenantContract,
+      label: "Contrato de arrendamiento",
+    },
+  ];
+  for (const { key, active, label } of requiredTenantDocs) {
+    if (active && !tenantEditingDocs[key]) {
+      addProblem(
+        `El documento “${label}” es obligatorio. Súbalo antes de guardar.`,
+        docsPane || tenantForm,
+      );
+    }
+  }
+
   if (problems.length) {
     revealTenantValidationProblems(problems);
     return;
