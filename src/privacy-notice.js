@@ -140,18 +140,6 @@ export function noticeVersion(version) {
   return toNotice(db.prepare("SELECT * FROM privacy_notice_versions WHERE version=?").get(value));
 }
 
-/** Texto editable por la administración: secciones con títulos, párrafos y viñetas. */
-export function formatNoticeText(sections) {
-  return (sections || [])
-    .map((section) => {
-      const parts = [`## ${section.title}`];
-      for (const paragraph of section.paragraphs || []) parts.push(paragraph);
-      for (const item of section.items || []) parts.push(`- ${item}`);
-      return parts.join("\n\n");
-    })
-    .join("\n\n");
-}
-
 /**
  * Formato sencillo para publicar: `## Título` abre una sección, `- texto` añade
  * una viñeta y el resto de líneas forma párrafos separados por líneas en blanco.

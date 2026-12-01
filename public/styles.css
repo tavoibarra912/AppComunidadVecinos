@@ -8495,3 +8495,48 @@ input[type="reset"],
     color: #475569;
   }
 }
+
+/* Ficha en solo lectura: consentimiento por canal de la cuenta vinculada. */
+.consent-summary {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #f8fafc;
+}
+.consent-summary[hidden] {
+  display: none;
+}
+.consent-summary h4 {
+  margin: 0 0 4px;
+  font-size: var(--text-base);
+}
+.consent-summary-hint {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.consent-summary-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.consent-summary-list .is-off {
+  color: var(--muted);
+}
+.consent-summary-warning {
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+.consent-summary-ok,
+.consent-summary-empty {
+  margin: 0;
+  color: var(--muted);
+}
+.consent-summary-error {
+  margin: 0;
+  color: var(--danger);
+}

@@ -19,7 +19,7 @@
     />
     <title>__BRAND_TITLE__</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="stylesheet" href="styles.css?v=17" />
+    <link rel="stylesheet" href="styles.css?v=18" />
     <link rel="stylesheet" href="communication.css?v=6" />
     <link rel="stylesheet" href="notifications.css?v=6" />
     <link rel="stylesheet" href="fees.css?v=6" />
@@ -3850,6 +3850,7 @@
               </label>
               <span class="field-hint">Puedes elegir varios canales.</span>
             </fieldset>
+            <div class="consent-summary full" id="owner-consent-summary" hidden></div>
           </div>
         </section>
 
@@ -5241,6 +5242,7 @@
               </label>
               <span class="field-hint">Puedes elegir varios canales.</span>
             </fieldset>
+            <div class="consent-summary full" id="tenant-consent-summary" hidden></div>
           </div>
         </section>
 
@@ -5949,6 +5951,10 @@
           <div class="detail-item full">
             <span class="detail-label">Autorizaciones</span>
             <ul class="tenant-detail-authorizations" id="tenant-detail-authorizations"></ul>
+          </div>
+          <div class="detail-item full">
+            <span class="detail-label">Consentimiento de la cuenta</span>
+            <div class="consent-summary" id="tenant-detail-consent" hidden></div>
           </div>
           <div class="detail-item full">
             <span class="detail-label">Otras autorizaciones / observaciones</span>

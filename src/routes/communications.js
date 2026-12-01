@@ -20,6 +20,7 @@ import {
   attendanceOpen,
   audit,
   getPreferences,
+  consentSnapshot,
   recordConsentChange,
   consentHistory,
   queue,
@@ -146,6 +147,26 @@ router.put(
       if (!!previous[channel] !== !!p[channel])
         recordConsentChange(req.user.id, channel, p[channel]);
     res.json({ ...p, history: consentHistory(req.user.id) });
+  }),
+);
+router.get(
+  "/consent",
+  route((req, res) => {
+    const data = policyData();
+    const ownerId = String(req.query.ownerId || "");
+    const tenantId = String(req.query.tenantId || "");
+    if (!!ownerId === !!tenantId)
+      throw problem("Indica un propietario o un inquilino, pero no ambos.");
+    const id = ownerId || tenantId;
+    const permission = ownerId ? "owner:read" : "tenant:read";
+    if (!allowed(req.user, permission, id, data))
+      throw problem("No tienes acceso a la ficha de esta persona.", 403);
+    const row = db
+      .prepare(`SELECT userId FROM ${ownerId ? "owners" : "tenants"} WHERE id=?`)
+      .get(id);
+    if (!row) throw problem("Ficha no encontrada.", 404);
+    if (!row.userId) return res.json({ linked: false, consents: null });
+    res.json({ linked: true, consents: consentSnapshot(row.userId) });
   }),
 );
 router.get(

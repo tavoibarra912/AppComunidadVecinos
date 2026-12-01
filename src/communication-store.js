@@ -298,6 +298,18 @@ export function getPreferences(user) {
         noContact: false,
       };
 }
+// Consentimiento vigente por canal para mostrarlo en la ficha en solo lectura.
+// La administración no puede modificarlo: solo el titular lo cambia en «Mis canales».
+export function consentSnapshot(userId) {
+  if (!userId) return null;
+  const preferences = getPreferences({ id: userId });
+  return {
+    email: preferences.emailEnabled === true,
+    sms: preferences.smsEnabled === true,
+    whatsapp: preferences.whatsappEnabled === true,
+    noContact: preferences.noContact === true,
+  };
+}
 // Trazabilidad del consentimiento (art. 7.1): qué canal, cuándo y con qué
 // origen cambió. El estado actual solo no basta para demostrar el consentimiento.
 export function recordConsentChange(userId, channel, enabled) {

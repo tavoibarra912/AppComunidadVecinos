@@ -76,7 +76,9 @@ y el consentimiento del destinatario en sus preferencias de comunicación. La
 oposición **«no contactar»** prevalece sobre cualquier canal consentido y cada alta
 o baja queda en el historial de consentimientos (`communication_consent_log`), que
 el titular consulta en el mismo diálogo; la revisión de destinatarios indica cuántas
-cuentas se han opuesto. El email
+cuentas se han opuesto. La ficha de propietario o inquilino en solo lectura muestra el
+consentimiento por canal y la oposición de la cuenta vinculada, sin permitir modificarlos
+desde ahí. El email
 de cuotas está desactivado inicialmente. Los fallos e interrupciones de envío no se
 reintentan automáticamente; quedan en auditoría. La aceptación por el proveedor no
 confirma entrega. Los justificantes se guardan dentro de `uploads/fee-proofs/` y

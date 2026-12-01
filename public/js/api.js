@@ -94,6 +94,8 @@ export const api = {
         ? {}
         : { body: payload instanceof FormData ? payload : JSON.stringify(payload) }),
     }),
+  personConsent: (params) =>
+    request(`/communications/consent?${new URLSearchParams(params)}`),
   getCurrentUser: () => request("/auth/me"),
   auth: (path, body) =>
     request(`/auth/${path}`, { method: "POST", body: JSON.stringify(body || {}) }),

@@ -164,6 +164,9 @@ const privacyAcceptStatus = document.querySelector("#privacy-notice-accept-statu
 const privacyAcceptButton = document.querySelector("#privacy-notice-accept-btn");
 let privacyCurrentVersion = null;
 let privacyNoticeStatus = null;
+// La aceptación pertenece a una cuenta concreta: si se cambia de sesión hay
+// que descartarla en vez de mostrar la de la cuenta anterior.
+let privacyStatusUserId = null;
 
 // El texto puede venir del responsable: se pinta con textContent, nunca como HTML.
 function renderNoticeSections(sections) {
@@ -193,15 +196,23 @@ function renderNoticeSections(sections) {
 }
 
 async function refreshPrivacyStatus() {
-  if (!state.currentUserId) {
+  const userId = state.currentUserId;
+  if (!userId) {
     privacyNoticeStatus = null;
+    privacyStatusUserId = null;
     return null;
   }
   try {
-    privacyNoticeStatus = await api.privacyStatus();
+    const status = await api.privacyStatus();
+    // Otra sesión pudo cambiar mientras se resolvía la petición: no se guarda
+    // una aceptación ajena en la caché del panel.
+    if (state.currentUserId !== userId) return null;
+    privacyNoticeStatus = status;
   } catch {
+    if (state.currentUserId !== userId) return null;
     privacyNoticeStatus = null;
   }
+  privacyStatusUserId = userId;
   return privacyNoticeStatus;
 }
 
@@ -256,7 +267,10 @@ async function renderPrivacyNoticeStatus() {
   if (!box) return;
   box.replaceChildren();
   if (!state.currentUserId) return;
-  const status = privacyNoticeStatus || (await refreshPrivacyStatus());
+  const status =
+    privacyNoticeStatus && privacyStatusUserId === state.currentUserId
+      ? privacyNoticeStatus
+      : await refreshPrivacyStatus();
   if (!status?.current) return;
   if (status.accepted) {
     box.textContent = `Aviso de privacidad: aceptaste la versión ${status.accepted.version} el ${accountDate(status.accepted.acceptedAt)}.`;
@@ -295,6 +309,12 @@ privacyNoticeDialog?.addEventListener("close", () => {
 window.addEventListener("privacy:pending", () => {
   if (!state.currentUserId || privacyNoticeDialog?.open) return;
   void openPrivacyNotice();
+});
+// Al cerrar sesión se descarta la situación de la cuenta que se va.
+window.addEventListener("auth:expired", () => {
+  privacyNoticeStatus = null;
+  privacyStatusUserId = null;
+  privacyCurrentVersion = null;
 });
 
 async function cancelDeletion() {
