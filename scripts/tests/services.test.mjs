@@ -413,6 +413,13 @@ test("servicios: reparte por lecturas, omite consumos cero y conserva la última
       .serviceReadingConsumption,
     20000,
   );
+  const summary = Object.fromEntries(stored.readingSummary.map((item) => [item.propertyId, item]));
+  assert.equal(summary[c.properties[0]].plot, stored.readingSummary[0].plot);
+  assert.ok(summary[c.properties[0]].plot, "faltó el inmueble en el resumen de lecturas");
+  assert.equal(summary[c.properties[0]].previous, 100000);
+  assert.equal(summary[c.properties[0]].current, 120000);
+  assert.equal(summary[c.properties[0]].consumption, 20000);
+  assert.equal(summary[c.properties[1]].consumption, 30000);
   const meters = services.lastServiceReadings(c.id);
   assert.equal(meters.agua[c.properties[0]].reading, 120000);
   assert.equal(meters.agua[c.properties[1]].reading, 40000);

@@ -613,6 +613,21 @@ export function serviceView(row, date = today()) {
     effectiveCoefficients: data.effectiveCoefficients,
     readings: data.readings,
     breakdown: data.breakdown,
+    // Lectura de contador por inmueble para mostrarla en el listado de Servicios
+    // (anterior → actual y consumo), sin abrir el detalle del servicio.
+    readingSummary: (data.breakdown || [])
+      .filter((item) =>
+        [item?.previous, item?.current, item?.consumption].some(
+          (value) => value !== null && value !== undefined,
+        ),
+      )
+      .map((item) => ({
+        propertyId: item.propertyId,
+        plot: item.plot || "Inmueble",
+        previous: item.previous ?? null,
+        current: item.current ?? null,
+        consumption: item.consumption ?? null,
+      })),
     omitted: data.omitted,
     warnings: data.warnings,
     subset: !!data.subset,

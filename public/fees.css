@@ -368,6 +368,24 @@
   font-size: 11px;
   margin-top: 3px;
 }
+/* Lectura de contador por inmueble en la descripción del listado de Servicios. */
+.fee-service-readings {
+  display: block;
+  margin-top: 3px;
+  max-height: 5.6em;
+  overflow-y: auto;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.fee-service-reading {
+  display: block;
+}
+.fee-service-reading strong {
+  color: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .fee-table td:nth-child(3),
 .fee-table td:nth-child(4) {
   font-variant-numeric: tabular-nums;
