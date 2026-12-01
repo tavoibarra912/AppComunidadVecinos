@@ -316,6 +316,13 @@
               >Confirmar contraseña *
               <input name="password2" type="password" required autocomplete="new-password" />
             </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="aceptaPrivacidad" required />
+              <span class="checkbox-line-text">He leído y acepto el aviso de privacidad vigente.</span>
+            </label>
+            <button type="button" class="text-link-button" id="login-privacy-notice-btn">
+              Leer el aviso de privacidad
+            </button>
             <p class="login-error" id="login-signup-error" role="alert"></p>
             <button class="login-submit" type="submit">Crear cuenta</button>
           </form>
@@ -965,6 +972,44 @@
               </svg>
             </button>
           </div>
+          <section
+            class="deletion-requests privacy-notice-admin"
+            id="privacy-notice-panel"
+            aria-labelledby="privacy-notice-admin-title"
+            hidden
+          >
+            <h3 id="privacy-notice-admin-title">Aviso de privacidad y aceptaciones</h3>
+            <p class="form-intro" id="privacy-notice-admin-summary"></p>
+            <div id="privacy-notice-acceptances" class="privacy-acceptance-wrap"></div>
+            <details id="privacy-notice-publish">
+              <summary>Publicar una versión nueva</summary>
+              <form id="privacy-publish-form" class="form-grid" novalidate>
+                <label class="full"
+                  >Resumen de cambios *
+                  <input name="summary" maxlength="300" required />
+                </label>
+                <label class="full"
+                  >Texto del aviso *
+                  <textarea
+                    class="privacy-notice-textarea"
+                    name="text"
+                    rows="18"
+                    required
+                  ></textarea>
+                  <span class="field-hint"
+                    >Usa «## Título» para una sección y «- texto» para una viñeta. Una versión
+                    publicada no se puede editar.</span
+                  >
+                </label>
+                <p class="form-error full" id="privacy-publish-error" role="alert"></p>
+                <div class="dialog-actions full">
+                  <button class="primary-button" type="submit" id="privacy-publish-submit">
+                    Publicar versión
+                  </button>
+                </div>
+              </form>
+            </details>
+          </section>
           <section
             class="deletion-requests"
             id="deletion-requests-panel"
@@ -8307,6 +8352,7 @@
           <h3 id="account-privacy-title">Privacidad y datos</h3>
           <p class="form-intro" id="account-privacy-status">Cargando tu situación de baja…</p>
           <div class="account-profile-links" id="account-privacy-actions"></div>
+          <p class="form-intro" id="account-privacy-notice-status"></p>
           <div class="account-profile-links">
             <button
               class="secondary-button"
@@ -8361,8 +8407,14 @@
           El responsable del tratamiento es la comunidad de propietarios que gestiona este espacio,
           a través de su administración. Este aviso reúne la información del artículo 13 del RGPD.
         </p>
+        <p class="form-intro" id="privacy-notice-meta"></p>
+        <div class="privacy-notice-version-row">
+          <label for="privacy-notice-version">Versión publicada</label>
+          <select id="privacy-notice-version" data-no-combo></select>
+        </div>
         <div
           class="privacy-notice"
+          id="privacy-notice-text"
           role="region"
           aria-label="Texto del aviso de privacidad"
           tabindex="0"
@@ -8472,9 +8524,13 @@
             </p>
           </section>
         </div>
+        <p class="form-intro" id="privacy-notice-accept-status"></p>
         <div class="dialog-actions">
+          <button class="primary-button" type="button" id="privacy-notice-accept-btn" hidden>
+            Aceptar esta versión
+          </button>
           <button
-            class="primary-button"
+            class="secondary-button"
             type="button"
             data-close-account-dialog="privacy-notice-dialog"
           >

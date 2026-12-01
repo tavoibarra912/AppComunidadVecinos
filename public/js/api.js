@@ -101,6 +101,13 @@ export const api = {
   // --- Baja de cuenta (RGPD) ---
   getMyData: () => request("/auth/my-data"),
   getDeletionRequest: () => request("/auth/deletion-request"),
+
+  // --- Aviso de privacidad versionado (RGPD) ---
+  privacyNotices: () => request("/privacy/notices"),
+  privacyNoticeVersion: (version) => request(`/privacy/notices/${version}`),
+  privacyStatus: () => request("/privacy/status"),
+  acceptPrivacy: (version) =>
+    request("/privacy/accept", { method: "POST", body: JSON.stringify({ version }) }),
   requestDeletion: (payload) =>
     request("/auth/deletion-request", { method: "POST", body: JSON.stringify(payload || {}) }),
   cancelDeletion: () => request("/auth/deletion-request", { method: "DELETE" }),
@@ -171,6 +178,12 @@ export const api = {
     request(`/admin/users/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
   deleteUser: (id) => request(`/admin/users/${id}`, { method: "DELETE" }),
   deletionRequests: () => request("/admin/users/deletion-requests"),
+  privacyAcceptances: () => request("/admin/users/privacy-acceptances"),
+  publishPrivacyNotice: (payload) =>
+    request("/admin/users/privacy-notices", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   approveDeletionRequest: (id) =>
     request(`/admin/users/deletion-requests/${id}/approve`, { method: "POST" }),
   rejectDeletionRequest: (id, note) =>

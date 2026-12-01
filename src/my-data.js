@@ -5,6 +5,7 @@
 import { db } from "./db.js";
 import { latestDeletionRequest } from "./account-deletion.js";
 import { getPreferences, consentHistory } from "./communication-store.js";
+import { acceptanceStatus } from "./privacy-notice.js";
 
 const parse = (value, fallback) => {
   try {
@@ -82,5 +83,6 @@ export function exportPersonalData(user) {
     cobros: payments,
     comentarios: comments,
     solicitudDeBaja: latestDeletionRequest(user.id),
+    avisoPrivacidad: acceptanceStatus(user),
   };
 }

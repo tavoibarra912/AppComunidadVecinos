@@ -125,6 +125,7 @@ before(async () => {
         usuario: "sin-vinculo",
         email: "sin-vinculo@example.test",
         password: "test-password-new",
+        aceptaPrivacidad: true,
       })
     ).status,
     201,

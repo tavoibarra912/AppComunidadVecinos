@@ -125,6 +125,17 @@ CREATE TABLE IF NOT EXISTS account_deletion_requests (
 );
 CREATE INDEX IF NOT EXISTS account_deletion_requests_user ON account_deletion_requests(userId, requestedAt);
 CREATE UNIQUE INDEX IF NOT EXISTS account_deletion_requests_pending ON account_deletion_requests(userId) WHERE state = 'pending';
+
+CREATE TABLE IF NOT EXISTS privacy_notice_versions (
+  id TEXT PRIMARY KEY, version INTEGER NOT NULL UNIQUE, publishedAt TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, createdAt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS privacy_notice_acceptances (
+  id TEXT PRIMARY KEY, userId TEXT NOT NULL, version INTEGER NOT NULL,
+  acceptedAt TEXT NOT NULL, origin TEXT NOT NULL, UNIQUE(userId, version)
+);
+CREATE INDEX IF NOT EXISTS privacy_notice_acceptances_version
+  ON privacy_notice_acceptances(version, userId);
   CREATE TABLE IF NOT EXISTS password_recovery_mail (
     id TEXT PRIMARY KEY, userId TEXT NOT NULL, tokenHash TEXT NOT NULL, payload TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'pending', createdAt INTEGER NOT NULL

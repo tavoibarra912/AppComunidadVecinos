@@ -130,6 +130,12 @@ async function boot() {
   hideLoginScreen();
   applyRoleUI();
   await handleRouting();
+  try {
+    const privacy = await api.privacyStatus?.();
+    if (privacy?.pending) window.dispatchEvent(new Event("privacy:pending"));
+  } catch {
+    // El aviso pendiente no debe impedir el arranque de la aplicación.
+  }
 }
 
 // Escape cierra modales; en los editores con guard, el Esc pregunta antes

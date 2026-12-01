@@ -1597,6 +1597,7 @@ test("registro nuevo: sesión propia sin perfiles ni comunidades de otra cuenta"
     usuario: "fresh-account",
     email: "fresh-account@example.test",
     password: "initial-password",
+    aceptaPrivacidad: true,
   });
   assert.equal(created.status, 201);
   const bootstrap = (await request("/bootstrap")).data;

@@ -19,6 +19,7 @@ import {
 } from "../account-deletion.js";
 import { exportPersonalData } from "../my-data.js";
 import { recordAudit } from "../audit.js";
+import { acceptNotice } from "../privacy-notice.js";
 
 const router = Router();
 router.use("/change-password", requireSession);
@@ -81,7 +82,7 @@ router.post("/logout", requireSession, (req, res) => {
 router.post("/signup", (req, res) => {
   if (!getSettings().permitirRegistro)
     return res.status(403).json({ error: "El registro de nuevas cuentas está deshabilitado." });
-  const { nombre = "", apellido = "", usuario, email, password } = req.body || {};
+  const { nombre = "", apellido = "", usuario, email, password, aceptaPrivacidad } = req.body || {};
   if (
     typeof usuario !== "string" ||
     !/^[\p{L}\p{N}._-]{2,60}$/u.test(usuario.trim()) ||
@@ -95,6 +96,9 @@ router.post("/signup", (req, res) => {
   }
   const error = passwordError(password);
   if (error) return res.status(400).json({ error });
+  // El alta recoge la aceptación inicial del aviso vigente (RGPD, art. 7).
+  if (aceptaPrivacidad !== true)
+    return res.status(400).json({ error: "Debes aceptar el aviso de privacidad para crear la cuenta." });
   if (
     findUserByEmail(email) ||
     db.prepare("SELECT id FROM users WHERE LOWER(usuario) = LOWER(?)").get(usuario.trim())
@@ -113,6 +117,7 @@ router.post("/signup", (req, res) => {
     passwordRecord(password),
   );
   const user = findUserById(id);
+  acceptNotice({ user, origin: "registro", req });
   createSession(user, res);
   res.status(201).json(publicUser(user));
 });

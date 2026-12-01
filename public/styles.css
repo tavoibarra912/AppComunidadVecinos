@@ -315,6 +315,43 @@ legend,
 .privacy-notice strong {
   color: var(--ink);
 }
+.privacy-notice-version-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.privacy-notice-version-row select {
+  max-width: 20rem;
+}
+.privacy-notice-textarea {
+  min-height: 16rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.privacy-acceptance-wrap {
+  max-height: 14rem;
+  overflow: auto;
+}
+.privacy-acceptance-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.privacy-acceptance-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+.privacy-notice-admin summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 .deletion-requests {
   display: grid;
   gap: 12px;

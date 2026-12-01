@@ -507,6 +507,19 @@ destinatarios y conservación. `docs/rat-actividades-tratamiento.md` es la plant
 cumplimentable del registro y la guía para el responsable; no se implementa un
 módulo de cumplimiento.
 
+### Aviso de privacidad versionado (art. 13 RGPD)
+
+El aviso se guarda en `privacy_notice_versions`: cada publicación tiene número
+de versión, fecha, resumen de cambios y texto. Una versión publicada no se
+edita; se publica otra y las anteriores quedan consultables. El alta exige
+aceptarla y deja el registro en `privacy_notice_acceptances` (cuenta, versión,
+fecha y origen: registro, primer acceso o cambio de versión); las aceptaciones
+no se borran al publicar una versión nueva. En _Mi perfil → Privacidad y datos_
+el titular ve la versión aceptada y puede leer las vigentes y anteriores, y la
+administración (`admin:users`) ve el recuento y el detalle por cuenta y publica
+nuevas versiones. La app no usa cookies de analítica ni de terceros: solo la
+cookie de sesión, por lo que no hay banner de cookies.
+
 ### Recuperación de contraseña
 
 Desde «Olvidé mi contraseña», indica el email de la cuenta. La respuesta es igual

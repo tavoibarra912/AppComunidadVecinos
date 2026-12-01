@@ -68,6 +68,12 @@ async function startSession(user) {
   // nuevo rol. No se conserva la ruta de la sesión anterior.
   window.history.replaceState({ route: "home" }, "", "/");
   await handleRouting();
+  // Aviso interno: si la cuenta aún no aceptó la versión vigente del aviso de
+  // privacidad, se le muestra al entrar. No bloquea el acceso.
+  try {
+    const privacy = await api.privacyStatus();
+    if (privacy.pending) window.dispatchEvent(new Event("privacy:pending"));
+  } catch {}
 }
 
 // Navegación entre vistas
@@ -105,12 +111,17 @@ document.querySelector("#login-signup-form")?.addEventListener("submit", async (
     return;
   }
   try {
+    if (!form.elements.aceptaPrivacidad.checked) {
+      errorEl.textContent = "Debes aceptar el aviso de privacidad para crear la cuenta.";
+      return;
+    }
     const user = await loginApi("signup", {
       nombre: form.elements.nombre.value,
       apellido: form.elements.apellido.value,
       usuario: form.elements.usuario.value,
       email: form.elements.email.value,
       password,
+      aceptaPrivacidad: true,
     });
     await startSession(user);
     toast("Cuenta creada. ¡Bienvenido!");
