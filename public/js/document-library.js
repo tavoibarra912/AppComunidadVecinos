@@ -607,7 +607,8 @@ function openPreviewDialog(doc) {
     doc.fileName,
     "VISTA PREVIA",
     `<div class="doc-library-preview">${body}</div>`,
-    `<a class="secondary-button" href="${h(doc.url)}" target="_blank" rel="noopener">${ICONS.download} Descargar</a>
+    `<a class="secondary-button" href="${h(doc.url)}" target="_blank" rel="noopener">${ICONS.eye} Abrir en pantalla completa</a>
+     <a class="secondary-button" href="${h(doc.url)}" target="_blank" rel="noopener">${ICONS.download} Descargar</a>
      <button class="primary-button" type="button" data-library-dialog-close>Cerrar</button>`,
   );
   dialog.classList.add("doc-preview-dialog");

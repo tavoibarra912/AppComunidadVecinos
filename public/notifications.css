@@ -301,6 +301,25 @@
   font-weight: 600;
   margin-top: 2px;
 }
+.notification-item-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted, #64748b);
+  font-size: 12px;
+}
+
+.email-change-detail {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
 .notification-item-context {
   font-size: 12px;
   color: var(--muted);

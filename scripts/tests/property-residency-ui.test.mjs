@@ -97,6 +97,8 @@ function fixture(tenantCreateAllowed = true) {
     intentarCerrar: noop,
     setFormReadonly: noop,
     createDocumentLibrary: () => ({ setEntity: noop, refresh: noop, render: noop }),
+    createPropertyTaxSection: () => ({ setEntity: noop, refresh: noop }),
+    mountFeeShortcut: noop,
     setupTerritory: () => ({ set: noop, reset: noop }),
     getLocationById: (id) => (id ? { name: "Sevilla", province: "Sevilla" } : null),
     isValidPostalCode: () => true,
@@ -420,31 +422,26 @@ test("el editor marca al contacto principal en la tarjeta del residente", () => 
   }
 });
 
-test("la grilla de inmuebles añade Ocupación con el contacto principal debajo", () => {
+test("la grilla de inmuebles quita Ocupación y Estado de recibos y muestra Documentación", () => {
   const f = fixture();
   try {
-    f.state.properties.push(
-      detailProperty("p-owner", {
-        occupancy: "owner",
-        residentOwnerIds: ["o1"],
-        primaryResidentId: "o1",
-      }),
-      detailProperty("p-vacant", { occupancy: "vacant", primaryResidentId: "" }),
-    );
+    const property = detailProperty("p-owner", {
+      occupancy: "owner",
+      documents: [{ id: "doc-1" }],
+    });
+    f.state.properties.push(property);
     f.ui.renderProperties();
-    const column = f.calls.tableColumns.find((item) => item.key === "occupancy");
-    assert.equal(column.label, "Ocupación");
-    assert.equal(column.defaultVisible, true);
-    const [owner, vacant] = f.state.properties;
-    assert.equal(column.value(owner), "Vive el propietario · Ana Prueba");
-    const ownerCell = column.render(owner);
-    assert.match(ownerCell.textContent, /Vive el propietario/);
-    assert.match(ownerCell.textContent, /Ana Prueba/);
-    assert.match(ownerCell.querySelector(".status-badge").className, /doc-approved/);
-    const vacantCell = column.render(vacant);
-    assert.equal(vacantCell.textContent, "Sin ocupante");
-    assert.equal(vacantCell.querySelector("small"), null);
-    assert.match(vacantCell.querySelector(".status-badge").className, /doc-pending-admin/);
+    const keys = f.calls.tableColumns.map((item) => item.key);
+    assert.ok(!keys.includes("occupancy"), "la columna Ocupación ya no debe existir");
+    assert.ok(!keys.includes("receipts"), "la columna Estado recibos ya no debe existir");
+    const column = f.calls.tableColumns.find((item) => item.key === "documents");
+    assert.equal(column.label, "Documentación");
+    const cell = column.render(property);
+    assert.match(cell.className, /doc-approved/);
+    assert.match(cell.textContent, /1 documento/);
+    const empty = column.render(detailProperty("p-empty"));
+    assert.match(empty.className, /doc-none/);
+    assert.match(empty.textContent, /Sin documentos/);
   } finally {
     f.dom.window.close();
   }

@@ -509,7 +509,15 @@ export function renderAdminInbox() {
     item.className = `notification-admin-item ${email.read ? "" : "unread"}`;
     const docs = Array.isArray(email.docs) ? email.docs : [];
     const context = [email.ownerCommunity, email.ownerPlot].filter(Boolean).join(" · ");
-    item.innerHTML = `<span class="notification-item-icon">${mailIcon}</span><span class="notification-item-content"><span class="notification-message-header"><span class="notification-category">${docs.length ? "Documentación" : "Gestión administrativa"}</span><span class="notification-read-state ${email.read ? "" : "is-unread"}">${email.read ? "Leído" : "Sin leer"}</span></span><strong class="notification-item-title">${escapeHtml(email.subject || "Aviso administrativo")}</strong><span class="notification-item-owner">${escapeHtml(email.ownerName || "Propietario sin identificar")}</span>${context ? `<span class="notification-item-context">${escapeHtml(context)}</span>` : ""}${docs.length ? `<span class="notification-item-docs">${docs.length} ${docs.length === 1 ? "documento" : "documentos"} · ${docs.map((d) => escapeHtml(d.title || d.fileName || "Documento")).join(" · ")}</span>` : ""}<span class="notification-message-footer"><span class="notification-date">${escapeHtml(notificationDate(email))}</span><span class="notification-open-label">Ver detalle <span aria-hidden="true">→</span></span></span></span>`;
+    const category = docs.length
+      ? "Documentación"
+      : email.detalle
+        ? "Cambio de datos"
+        : "Gestión administrativa";
+    const firstChange = String(email.detalle || "")
+      .split("\n")[0]
+      .trim();
+    item.innerHTML = `<span class="notification-item-icon">${mailIcon}</span><span class="notification-item-content"><span class="notification-message-header"><span class="notification-category">${category}</span><span class="notification-read-state ${email.read ? "" : "is-unread"}">${email.read ? "Leído" : "Sin leer"}</span></span><strong class="notification-item-title">${escapeHtml(email.subject || "Aviso administrativo")}</strong><span class="notification-item-owner">${escapeHtml(email.ownerName || "Propietario sin identificar")}</span>${context ? `<span class="notification-item-context">${escapeHtml(context)}</span>` : ""}${firstChange ? `<span class="notification-item-detail">${escapeHtml(firstChange)}</span>` : ""}${docs.length ? `<span class="notification-item-docs">${docs.length} ${docs.length === 1 ? "documento" : "documentos"} · ${docs.map((d) => escapeHtml(d.title || d.fileName || "Documento")).join(" · ")}</span>` : ""}<span class="notification-message-footer"><span class="notification-date">${escapeHtml(notificationDate(email))}</span><span class="notification-open-label">Ver detalle <span aria-hidden="true">→</span></span></span></span>`;
     item.addEventListener("click", () => openAdminEmail(email.id));
     row.append(item);
     adminInboxList.append(row);
@@ -536,6 +544,12 @@ export async function openAdminEmail(id) {
     ["#email-owner-plot", email.ownerPlot],
   ])
     document.querySelector(selector).textContent = value || "";
+  const docsBody = document.querySelector("#email-docs-body");
+  const changeBody = document.querySelector("#email-change-body");
+  const changeDetail = document.querySelector("#email-change-detail");
+  if (docsBody) docsBody.hidden = Boolean(email.detalle);
+  if (changeBody) changeBody.hidden = !email.detalle;
+  if (changeDetail) changeDetail.textContent = email.detalle || "";
   const body = document.querySelector("#email-docs-table-body");
   body.replaceChildren();
   for (const doc of email.docs || []) {
@@ -555,6 +569,7 @@ export async function openAdminEmail(id) {
       window.dispatchEvent(new CustomEvent("fees:receipt", { detail: { id: email.feeReceiptId } }));
     else openOwnerDetail(email.ownerId);
   };
+  emailGotoApprovalBtn.hidden = !email.feeReceiptId && !email.ownerId;
   emailGotoApprovalBtn.textContent = email.feeReceiptId
     ? "Ver recibo de cuota"
     : "Ir al expediente";

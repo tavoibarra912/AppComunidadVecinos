@@ -317,6 +317,73 @@ export const EXPORT_INVENTORY = {
       return rows;
     },
   },
+  report_members: {
+    id: "report_members",
+    title: "Censo de socios y propietarios",
+    pantalla: "Informes",
+    readPermission: "reports:read",
+    exportPermission: "reports:export",
+    formulas:
+      "Una fila por propietario visible; la condición indica si figura como asociado en el censo.",
+    units: "Personas, inmuebles",
+    source: "Propietarios, inmuebles y comunidades",
+    formats: ["csv", "xlsx", "pdf"],
+    maxRows: 5000,
+    columns: [
+      { key: "community", label: "Comunidad", type: "string" },
+      { key: "member", label: "Condición", type: "string" },
+      { key: "name", label: "Propietario", type: "string" },
+      { key: "documentType", label: "Tipo de documento", type: "string" },
+      { key: "document", label: "Documento", type: "string" },
+      { key: "email", label: "Email", type: "string" },
+      { key: "phone", label: "Teléfono", type: "string" },
+      { key: "address", label: "Dirección", type: "string" },
+      { key: "city", label: "Municipio", type: "string" },
+      { key: "province", label: "Provincia", type: "string" },
+      { key: "postalCode", label: "C. Postal", type: "string" },
+      { key: "properties", label: "Inmuebles", type: "string" },
+      { key: "propertiesCount", label: "Nº inmuebles", type: "number" },
+    ],
+    fetchData: (user, filters = {}) => {
+      const policy = policyData();
+      const visible = visibleData(user, policy);
+      return visible.owners
+        .filter((o) => allowed(user, "owner:read", o.id, policy))
+        .map((o) => {
+          const props = visible.properties.filter(
+            (p) =>
+              (p.ownerIds || []).includes(o.id) ||
+              p.id === o.propertyId ||
+              (o.propertyIds || []).includes(p.id),
+          );
+          const communityIds = [...new Set(props.map((p) => p.communityId).filter(Boolean))];
+          const communities = communityIds
+            .map((id) => visible.communities.find((c) => c.id === id)?.name)
+            .filter(Boolean);
+          return {
+            id: o.id,
+            __groupValues: { name: `${o.name || ""} ${o.surname || ""}`.trim() },
+            communityIds,
+            communityId: communityIds[0] || "",
+            communityName: communities[0] || "Sin comunidad",
+            community: communities.join(", ") || "Sin comunidad",
+            member: o.isMember ? "Asociado" : "No asociado",
+            name: `${o.name || ""} ${o.surname || ""}`.trim() || "Sin nombre",
+            documentType: o.documentType || "",
+            document: o.dni || "",
+            email: o.email || "",
+            phone: o.phone || o.otherPhone || "",
+            address: o.address || "",
+            city: o.city || "",
+            province: o.province || "",
+            postalCode: o.postalCode || "",
+            properties: props.map((p) => p.plot).join(", "),
+            propertiesCount: props.length,
+          };
+        })
+        .filter((row) => !filters.communityId || row.communityIds.includes(filters.communityId));
+    },
+  },
 };
 
 for (const entry of Object.values(EXPORT_INVENTORY)) {

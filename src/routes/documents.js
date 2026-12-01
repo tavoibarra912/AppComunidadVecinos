@@ -127,9 +127,59 @@ function canRead(user, entityType, entityId) {
     allowed(user, "document:read", entityId)
   );
 }
-function canWrite(user, entityType, entityId) {
+const TAX_PERMISSIONS = [
+  "property:tax:ibi",
+  "property:tax:plusvalia",
+  "property:tax:basura",
+  "property:tax:otros",
+];
+const TAX_FOLDER_PERMISSIONS = new Map(
+  [
+    ["IBI", "property:tax:ibi"],
+    ["Plusvalía", "property:tax:plusvalia"],
+    ["Tasa de basura", "property:tax:basura"],
+    ["Otros impuestos", "property:tax:otros"],
+  ].map(([name, permission]) => [
+    name
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase(),
+    permission,
+  ]),
+);
+function taxPermissionForFolderName(name) {
+  const key = String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  return TAX_FOLDER_PERMISSIONS.get(key) || "";
+}
+/** Permiso de impuesto concedido para el destino; vacío si no corresponde o no lo tiene. */
+function taxWritePermission(
+  user,
+  entityType,
+  entityId,
+  { folderId, folderName, category, allowYearAny = false } = {},
+) {
+  if (entityType !== "property" || category !== "tax") return "";
+  const folder = folderId ? getFolderRow(entityType, entityId, folderId) : null;
+  if (folderId && (!folder || (folder.category || "document") !== "tax")) return "";
+  const name = String(folderName ?? folder?.name ?? "").trim();
+  const permission = taxPermissionForFolderName(name);
+  if (permission) return allowed(user, permission, entityId) ? permission : "";
+  // Solo al crear la carpeta del ejercicio cualquier permiso de impuesto sirve
+  // para la estructura compartida. Para subir o borrar en la raíz hace falta
+  // gestionar el inmueble; un nombre desconocido nunca salta el tipo concreto.
+  if (allowYearAny && (!name || /^\d{4}$/.test(name)))
+    return TAX_PERMISSIONS.find((item) => allowed(user, item, entityId)) || "";
+  return "";
+}
+function canWrite(user, entityType, entityId, options = {}) {
   if (!tables[entityType]) return false;
   if (allowed(user, `${entityType}:manage`, entityId)) return true;
+  // Un permiso de impuesto alcanza por sí solo para cargar/eliminar ese recibo.
+  if (taxWritePermission(user, entityType, entityId, options)) return true;
   // El propietario puede adjuntar archivos a su propio expediente.
   return entityType === "owner" && allowed(user, "owner:documents:submit", entityId);
 }
@@ -158,6 +208,10 @@ function validateTarget(res, { entityType, entityId, category, folderId }) {
     return res
       .status(400)
       .json({ error: "Los estatutos solo están disponibles para comunidades." });
+  if (category === "tax" && entityType !== "property")
+    return res
+      .status(400)
+      .json({ error: "Los impuestos solo están disponibles para inmuebles." });
   if (!entityExists(entityType, entityId))
     return res.status(400).json({ error: "La entidad indicada no existe." });
   if (folderId) {
@@ -247,11 +301,15 @@ router.post("/", (req, res, next) =>
         removeFiles(files);
         return validation;
       }
-      if (!canWrite(req.user, target.entityType, target.entityId)) {
+      const taxPermission = taxWritePermission(req.user, target.entityType, target.entityId, {
+        folderId: target.folderId,
+        category: target.category,
+      });
+      if (!canWrite(req.user, target.entityType, target.entityId, { ...target })) {
         removeFiles(files);
         return deny(res, "No tienes permiso para adjuntar documentos a este registro.");
       }
-      if (!allowed(req.user, permissionFor("upload"), target.entityId)) {
+      if (!taxPermission && !allowed(req.user, permissionFor("upload"), target.entityId)) {
         removeFiles(files);
         return deny(res, "No tienes permiso para subir documentos.");
       }
@@ -317,9 +375,20 @@ router.post("/folders", (req, res, next) => {
     const target = targetFromBody(req.body);
     const validation = validateTarget(res, { ...target, folderId: "" });
     if (validation) return validation;
-    if (!canWrite(req.user, target.entityType, target.entityId))
+    const taxPermission = taxWritePermission(req.user, target.entityType, target.entityId, {
+      category: target.category,
+      folderName: req.body?.name,
+      allowYearAny: true,
+    });
+    if (
+      !canWrite(req.user, target.entityType, target.entityId, {
+        category: target.category,
+        folderName: req.body?.name,
+        allowYearAny: true,
+      })
+    )
       return deny(res, "No tienes permiso para crear carpetas en este registro.");
-    if (!allowed(req.user, permissionFor("upload"), target.entityId))
+    if (!taxPermission && !allowed(req.user, permissionFor("upload"), target.entityId))
       return deny(res, "No tienes permiso para gestionar documentos.");
     const parentId = String(req.body?.parentId || "");
     if (parentId) {
@@ -347,9 +416,20 @@ router.patch("/folders/:id", (req, res, next) => {
   try {
     const row = db.prepare("SELECT * FROM document_folders WHERE id=?").get(req.params.id);
     if (!row) return res.status(404).json({ error: "Carpeta no encontrada." });
-    if (!canWrite(req.user, row.entityType, row.entityId))
+    const taxPermission = taxWritePermission(req.user, row.entityType, row.entityId, {
+      folderId: row.id,
+      category: row.category,
+      folderName: req.body?.name,
+    });
+    if (
+      !canWrite(req.user, row.entityType, row.entityId, {
+        folderId: row.id,
+        category: row.category,
+        folderName: req.body?.name,
+      })
+    )
       return deny(res, "No tienes permiso para editar carpetas en este registro.");
-    if (!allowed(req.user, permissionFor("upload"), row.entityId))
+    if (!taxPermission && !allowed(req.user, permissionFor("upload"), row.entityId))
       return deny(res, "No tienes permiso para gestionar documentos.");
     if (
       req.body?.name === undefined &&
@@ -381,9 +461,18 @@ router.delete("/folders/:id", (req, res, next) => {
   try {
     const row = db.prepare("SELECT * FROM document_folders WHERE id=?").get(req.params.id);
     if (!row) return res.status(404).json({ error: "Carpeta no encontrada." });
-    if (!canWrite(req.user, row.entityType, row.entityId))
+    const taxPermission = taxWritePermission(req.user, row.entityType, row.entityId, {
+      folderId: row.id,
+      category: row.category,
+    });
+    if (
+      !canWrite(req.user, row.entityType, row.entityId, {
+        folderId: row.id,
+        category: row.category,
+      })
+    )
       return deny(res, "No tienes permiso para eliminar carpetas en este registro.");
-    if (!allowed(req.user, permissionFor("delete"), row.entityId))
+    if (!taxPermission && !allowed(req.user, permissionFor("delete"), row.entityId))
       return deny(res, "No tienes permiso para eliminar documentos.");
     const folderIds = [row.id, ...folderDescendantIds(row.entityType, row.entityId, row.id)];
     const placeholders = folderIds.map(() => "?").join(",");
@@ -419,10 +508,27 @@ router.patch("/:id", (req, res, next) => {
   try {
     const row = db.prepare("SELECT * FROM documents WHERE id=?").get(req.params.id);
     if (!row) return res.status(404).json({ error: "Documento no encontrado." });
-    if (!canWrite(req.user, row.entityType, row.entityId))
+    const taxPermission = taxWritePermission(req.user, row.entityType, row.entityId, {
+      folderId: row.folderId,
+      category: row.category,
+    });
+    if (
+      !canWrite(req.user, row.entityType, row.entityId, {
+        folderId: row.folderId,
+        category: row.category,
+      })
+    )
       return deny(res, "No tienes permiso para editar documentos de este registro.");
-    if (!allowed(req.user, permissionFor("upload"), row.entityId))
+    if (!taxPermission && !allowed(req.user, permissionFor("upload"), row.entityId))
       return deny(res, "No tienes permiso para gestionar documentos.");
+    if (row.category === "tax" && req.body?.folderId !== undefined) {
+      const destination = taxWritePermission(req.user, row.entityType, row.entityId, {
+        folderId: String(req.body.folderId || ""),
+        category: row.category,
+      });
+      if (!destination)
+        return deny(res, "No tienes permiso para mover el documento a esa carpeta de impuestos.");
+    }
     if (req.body?.name === undefined && req.body?.folderId === undefined)
       return res.status(400).json({ error: "Indica el nuevo nombre o la carpeta de destino." });
     let document = documentFromRow(row);
@@ -464,11 +570,20 @@ router.post("/:id/replace", (req, res, next) =>
         removeFiles(file);
         return res.status(404).json({ error: "Documento no encontrado." });
       }
-      if (!canWrite(req.user, row.entityType, row.entityId)) {
+      const taxPermission = taxWritePermission(req.user, row.entityType, row.entityId, {
+        folderId: row.folderId,
+        category: row.category,
+      });
+      if (
+        !canWrite(req.user, row.entityType, row.entityId, {
+          folderId: row.folderId,
+          category: row.category,
+        })
+      ) {
         removeFiles(file);
         return deny(res, "No tienes permiso para reemplazar documentos de este registro.");
       }
-      if (!allowed(req.user, permissionFor("upload"), row.entityId)) {
+      if (!taxPermission && !allowed(req.user, permissionFor("upload"), row.entityId)) {
         removeFiles(file);
         return deny(res, "No tienes permiso para reemplazar documentos.");
       }
@@ -519,9 +634,18 @@ router.post("/:id/replace", (req, res, next) =>
 router.delete("/:id", (req, res) => {
   const row = db.prepare("SELECT * FROM documents WHERE id=?").get(req.params.id);
   if (!row) return res.status(404).json({ error: "Documento no encontrado." });
-  if (!canWrite(req.user, row.entityType, row.entityId))
+  const taxPermission = taxWritePermission(req.user, row.entityType, row.entityId, {
+    folderId: row.folderId,
+    category: row.category,
+  });
+  if (
+    !canWrite(req.user, row.entityType, row.entityId, {
+      folderId: row.folderId,
+      category: row.category,
+    })
+  )
     return deny(res, "No tienes permiso para eliminar documentos de este registro.");
-  if (!allowed(req.user, permissionFor("delete"), row.entityId))
+  if (!taxPermission && !allowed(req.user, permissionFor("delete"), row.entityId))
     return deny(res, "No tienes permiso para eliminar documentos.");
   removeStoredFiles([row.storedName]);
   db.prepare("DELETE FROM documents WHERE id=?").run(row.id);

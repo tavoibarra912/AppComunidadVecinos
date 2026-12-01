@@ -27,6 +27,8 @@ import {
   setFormReadonly,
 } from "../utils.js";
 import { createDocumentLibrary } from "../document-library.js";
+import { createPropertyTaxSection } from "../property-tax.js";
+import { mountFeeShortcut } from "./fees.js";
 import { setupTerritory, getLocationById, isValidPostalCode } from "../territory.js";
 import { createDataTable } from "../table.js";
 import { createExportDropdown } from "../export-client.js";
@@ -60,6 +62,10 @@ const propertyInitialResidentStep = document.querySelector("#property-initial-re
 const propertyDocumentList = document.querySelector("#property-document-list");
 const propertyDetailDialog = document.querySelector("#property-detail-dialog");
 const propertyDetailDocuments = document.querySelector("#property-detail-documents");
+const propertyTaxCards = document.querySelector("#property-tax-cards");
+const propertyDetailTaxCards = document.querySelector("#property-detail-tax-cards");
+const propertyTaxYearSelect = document.querySelector("#property-tax-year");
+const propertyDetailTaxYearSelect = document.querySelector("#property-detail-tax-year");
 
 let propertyTable = null;
 
@@ -332,9 +338,7 @@ function syncPropertyOwnerRequirement() {
   const optional = propertyOwnerAssignmentOptional();
   const intro = document.querySelector("#property-form-intro");
   if (intro)
-    intro.textContent = optional
-      ? "La comunidad y la dirección son obligatorios. Puedes guardar el inmueble sin propietarios y asignarlos más adelante; los inquilinos y documentos son opcionales."
-      : "La comunidad, al menos un propietario y la dirección son obligatorios. Los inquilinos y documentos son opcionales.";
+    intro.textContent = "Los campos marcados con * son obligatorios.";
   const requirement = document.querySelector("#property-owners-requirement");
   if (requirement)
     requirement.textContent = optional
@@ -961,7 +965,7 @@ const propertyDocumentsLibrary = propertyDocumentList
         const property = state.properties.find((item) => item.id === state.ui.editingPropertyId);
         return {
           documents: property?.documents || [],
-          folders: property?.documentFolders || [],
+          folders: propertyFolders(property, "document"),
         };
       },
       settings: () => state.settings,
@@ -991,7 +995,7 @@ const propertyDetailDocumentsLibrary = propertyDetailDocuments
         const property = state.properties.find((item) => item.id === state.ui.viewingPropertyId);
         return {
           documents: property?.documents || [],
-          folders: property?.documentFolders || [],
+          folders: propertyFolders(property, "document"),
         };
       },
       settings: () => state.settings,
@@ -1001,10 +1005,52 @@ const propertyDetailDocumentsLibrary = propertyDetailDocuments
     })
   : null;
 
+function propertyFolders(property, category) {
+  return (property?.documentFolders || []).filter(
+    (folder) => (folder.category || "document") === category,
+  );
+}
+
+const propertyTaxSection = propertyTaxCards
+  ? createPropertyTaxSection({
+      container: propertyTaxCards,
+      yearSelect: propertyTaxYearSelect,
+      countEl: "#property-tax-doc-count",
+      getProperty: () => state.properties.find((item) => item.id === state.ui.editingPropertyId),
+      // El permiso del tipo de impuesto alcanza por sí solo para cargar y
+      // eliminar ese recibo, sin exigir gestionar todo el inmueble.
+      canWrite: (type) =>
+        !propertyDialogReadOnly &&
+        !!state.ui.editingPropertyId &&
+        hasPermission(`property:tax:${type.key}`, state.ui.editingPropertyId),
+      canDelete: (type) =>
+        !propertyDialogReadOnly &&
+        !!state.ui.editingPropertyId &&
+        hasPermission(`property:tax:${type.key}`, state.ui.editingPropertyId),
+      getSettings: () => state.settings,
+      refresh: refreshState,
+    })
+  : null;
+
+const propertyDetailTaxSection = propertyDetailTaxCards
+  ? createPropertyTaxSection({
+      container: propertyDetailTaxCards,
+      yearSelect: propertyDetailTaxYearSelect,
+      countEl: "#property-detail-tax-doc-count",
+      getProperty: () => state.properties.find((item) => item.id === state.ui.viewingPropertyId),
+      canWrite: () => false,
+      canDelete: () => false,
+      getSettings: () => state.settings,
+      refresh: refreshState,
+    })
+  : null;
+
 async function refreshPropertyLibraries() {
   await refreshState();
   propertyDocumentsLibrary?.refresh();
+  propertyTaxSection?.refresh();
   propertyDetailDocumentsLibrary?.refresh();
+  propertyDetailTaxSection?.refresh();
 }
 
 /** Oculta todo lo que implique modificar o navegar desde el inmueble. */
@@ -1118,6 +1164,8 @@ export function openPropertyEditor(id = null, defaultTab = "general", readonly =
   setFormReadonly(propertyForm, readonly);
   applyPropertyEditorReadOnly(readonly);
   propertyDocumentsLibrary?.setEntity(state.ui.editingPropertyId);
+  propertyTaxSection?.setEntity(state.ui.editingPropertyId);
+  mountFeeShortcut(document.querySelector("#property-editor-fees"), "property", state.ui.editingPropertyId);
   propertyDialog.showModal();
   if (!readonly) {
     propertyForm.elements.plot.focus();
@@ -1129,6 +1177,8 @@ export function closePropertyEditor() {
   propertyDialogReadOnly = false;
   state.ui.editingPropertyId = null;
   propertyDocumentsLibrary?.setEntity("");
+  propertyTaxSection?.setEntity("");
+  mountFeeShortcut(document.querySelector("#property-editor-fees"), "property", "");
 }
 
 /**
@@ -1348,46 +1398,18 @@ export function renderProperties() {
           },
         },
         {
-          key: "occupancy",
-          label: "Ocupación",
-          value: (property) => {
-            const contact = propertyResidentName(property.primaryResidentId);
-            return [propertyOccupancyLabel(property), contact].filter(Boolean).join(" · ");
-          },
-          defaultVisible: true,
-          render: (property) => {
-            const wrap = document.createElement("div");
-            wrap.className = "property-occupancy-cell";
-            const badge = document.createElement("span");
-            badge.className = `status-badge ${property.occupancy === "vacant" ? "doc-pending-admin" : "doc-approved"}`;
-            badge.textContent = propertyOccupancyLabel(property);
-            wrap.append(badge);
-            const contact = propertyResidentName(property.primaryResidentId);
-            if (contact) {
-              const name = document.createElement("small");
-              name.className = "community-property-sub";
-              name.textContent = contact;
-              wrap.append(name);
-            }
-            return wrap;
-          },
-        },
-        {
-          key: "receipts",
-          label: "Estado recibos",
-          value: (property) => propertyReceiptStatus(property).text,
-          render: (property) => {
-            const status = propertyReceiptStatus(property);
-            const badge = document.createElement("span");
-            badge.className = `status-badge ${status.tone}`.trim();
-            badge.textContent = status.text;
-            return badge;
-          },
-        },
-        {
           key: "documents",
           label: "Documentación",
           value: (property) => String((property.documents || []).length),
+          render: (property) => {
+            const count = (property.documents || []).length;
+            const badge = document.createElement("span");
+            badge.className = "status-badge " + (count ? "doc-approved" : "doc-none");
+            badge.textContent = count
+              ? "✓ " + count + (count === 1 ? " documento" : " documentos")
+              : "⚪ Sin documentos";
+            return badge;
+          },
         },
         {
           key: "actions",
@@ -1464,17 +1486,7 @@ export function renderProperties() {
   document.querySelector('[data-export-table="properties"]')?.remove?.();
   const exportWrap = createExportDropdown({
     tableId: "properties",
-    getView: () => {
-      const view = propertyTable?.getExportState();
-      if (!view?.columns?.length) return view;
-      // La grilla muestra el contacto principal dentro de la columna Ocupación:
-      // la exportación lo conserva como columna propia para no perderlo.
-      const index = view.columns.indexOf("occupancy");
-      if (index === -1 || view.columns.includes("primaryResident")) return view;
-      const columns = [...view.columns];
-      columns.splice(index + 1, 0, "primaryResident");
-      return { ...view, columns };
-    },
+    getView: () => propertyTable?.getExportState(),
     getFilters: () => ({ query: propertySearch?.value || "" }),
   });
   propertyTable.setExportControl?.(exportWrap);
@@ -1581,6 +1593,7 @@ export function openPropertyDetail(id) {
   }
 
   propertyDetailDocumentsLibrary?.setEntity(id);
+  propertyDetailTaxSection?.setEntity(id);
 
   document.querySelector("#property-detail-edit-btn").hidden = !hasPermission("property:manage");
   if (!propertyDetailDialog.open) propertyDetailDialog.showModal();

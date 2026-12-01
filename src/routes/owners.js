@@ -3,7 +3,14 @@ import { allowed, policyData } from "../security.js";
 import { versionedUpdate } from "../entity-version.js";
 import { Router } from "express";
 import crypto from "node:crypto";
-import { db, ownerFromRow } from "../db.js";
+import {
+  db,
+  listDocumentFolders,
+  listDocuments,
+  listRoles,
+  ownerFromRow,
+} from "../db.js";
+import { missingRequiredDocuments } from "../document-requirements.js";
 import {
   applyOwnerPropertyLink,
   syncOwnerProperties,
@@ -99,6 +106,18 @@ router.post("/", (req, res) => {
   trimEntityFields("owner", data);
   const errorObligatorio = entityRequiredError("owner", data) || validateOwnerData(data);
   if (errorObligatorio) return res.status(400).json({ error: errorObligatorio });
+  const missingDocs = missingRequiredDocuments(
+    req.user,
+    "owner",
+    data.documents,
+    [],
+    [],
+    listRoles(),
+  );
+  if (missingDocs.length)
+    return res
+      .status(400)
+      .json({ error: `Faltan documentos obligatorios: ${missingDocs.join(", ")}.` });
   if (db.prepare("SELECT id FROM owners WHERE UPPER(dni) = UPPER(?)").get(String(data.dni))) {
     return res
       .status(409)
@@ -174,6 +193,18 @@ router.put(
     trimEntityFields("owner", data);
     const errorObligatorio = entityRequiredError("owner", data) || validateOwnerData(data);
     if (errorObligatorio) return res.status(400).json({ error: errorObligatorio });
+    const missingDocs = missingRequiredDocuments(
+      req.user,
+      "owner",
+      data.documents,
+      listDocuments("owner", existing.id),
+      listDocumentFolders("owner", existing.id),
+      listRoles(),
+    );
+    if (missingDocs.length)
+      return res
+        .status(400)
+        .json({ error: `Faltan documentos obligatorios: ${missingDocs.join(", ")}.` });
     const dniOwner = db
       .prepare("SELECT id FROM owners WHERE UPPER(dni) = UPPER(?) AND id <> ?")
       .get(String(data.dni), existing.id);

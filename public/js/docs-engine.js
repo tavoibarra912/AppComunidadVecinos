@@ -1,5 +1,11 @@
 import { sanitizeHtml, escapeHtml, documentUrl } from "./html.js";
-import { state, refreshState, hasPermission, requirePermission } from "./state.js";
+import {
+  state,
+  refreshState,
+  hasPermission,
+  roleHasPermission,
+  requirePermission,
+} from "./state.js";
 import { api } from "./api.js";
 import { toast, readFileAsDataUrl } from "./utils.js";
 
@@ -589,19 +595,18 @@ export function renderOwnerDialogDocs() {
 /**
  * Muestra u oculta la insignia «Obligatorio» (y su figura) de cada documento
  * del expediente del propietario según los requisitos activos en
- * Administración → Configuración → Sistema. Por defecto todos están en false.
+ * Roles → Propietarios. Se activan por rol y, por defecto, están desactivados.
  */
+const OWNER_REQUIREMENT_PERMISSIONS = new Set([
+  "owner:require-dni",
+  "owner:require-bank-receipt",
+  "owner:require-property-deed",
+]);
+
 export function syncOwnerRequiredTags() {
-  const s = state.settings || {};
-  const rules = [
-    { card: "#card-doc-dni", key: "requireOwnerDni" },
-    { card: "#card-doc-bank", key: "requireOwnerBankReceipt" },
-    { card: "#card-doc-deed", key: "requireOwnerPropertyDeed" },
-  ];
-  rules.forEach(({ card, key }) => {
-    const tag = document.querySelector(`${card} .doc-required-tag`);
-    if (!tag) return;
-    const required = !!s[key];
+  document.querySelectorAll('.doc-required-tag[data-require-doc^="owner:"]').forEach((tag) => {
+    if (!OWNER_REQUIREMENT_PERMISSIONS.has(tag.dataset.requireDoc)) return;
+    const required = roleHasPermission(tag.dataset.requireDoc);
     tag.hidden = !required;
     const figure = tag.querySelector("figure.doc-required-figure");
     if (figure) figure.hidden = !required;
@@ -826,19 +831,27 @@ export function openDocViewer(entity, docKey, docObj = null) {
         el.setAttribute("sandbox", "");
         el.title = "Vista previa del documento";
         el.style.width = "100%";
-        el.style.height = "400px";
+        el.style.height = "min(60vh, 620px)";
       }
       el.src = previewUrl;
       el.alt = doc.title || doc.fileName;
       el.style.maxWidth = "100%";
-      el.style.maxHeight = "400px";
+      el.style.maxHeight = "min(60vh, 620px)";
       el.style.borderRadius = "6px";
       previewPane.append(el);
+      const fileActions = document.createElement("div");
+      fileActions.className = "doc-viewer-file-actions";
+      const openTab = document.createElement("a");
+      openTab.href = previewUrl;
+      openTab.target = "_blank";
+      openTab.rel = "noopener";
+      openTab.textContent = "Abrir en pantalla completa";
       const download = document.createElement("a");
       download.href = previewUrl;
       download.download = doc.fileName;
       download.textContent = "Descargar archivo";
-      previewPane.append(download);
+      fileActions.append(openTab, download);
+      previewPane.append(fileActions);
     } else {
       previewPane.textContent = "Este registro no contiene un archivo disponible en este momento.";
     }

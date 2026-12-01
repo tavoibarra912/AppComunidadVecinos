@@ -186,9 +186,22 @@ export function mountFeeShortcut(root, kind, id) {
   link.title = label;
   link.setAttribute("aria-label", label);
   link.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons.fees}</svg>`;
-  const params = new URLSearchParams({
-    [kind === "community" ? "comunidad" : "propietario"]: id,
-  });
+  const params = new URLSearchParams();
+  if (kind === "owner") {
+    params.set("propietario", id);
+  } else {
+    const communityId =
+      kind === "community"
+        ? id
+        : kind === "property"
+          ? state.properties.find((property) => property.id === id)?.communityId || ""
+          : state.properties.find(
+              (property) =>
+                property.id ===
+                state.tenants.find((tenant) => tenant.id === id)?.propertyId,
+            )?.communityId || "";
+    if (communityId) params.set("comunidad", communityId);
+  }
   link.href = feeRoute(params);
   link.addEventListener("click", (event) => {
     event.preventDefault();
@@ -645,7 +658,7 @@ function guide(root, data, manage) {
       done: configured,
       title: "Configura el acuerdo de cuotas",
       state: configured
-        ? `Acuerdo vigente: ${money(plan.annualAmount)} al año en ${plural(periodsPerYear, "periodo", "periodos")} (${periodLabel}), vence el día ${plan.dueDay}.`
+        ? `Acuerdo vigente${plan.label ? ` · ${plan.label}` : ""}: ${money(plan.annualAmount)} al año en ${plural(periodsPerYear, "periodo", "periodos")} (${periodLabel}), vence el día ${plan.dueDay}.`
         : "Pendiente: todavía no hay importe ni reparto aprobado.",
       text: "Importe anual que necesita la comunidad, reparto por coeficiente o importes por inmueble, periodicidad y día de vencimiento.",
     },
@@ -2484,9 +2497,10 @@ function planSummary(plan) {
   const perPeriod = Math.round((plan.annualAmount * months) / 12);
   const box = el("div", undefined, "fee-plan-summary");
   const title = el("p", undefined, "fee-plan-summary-title");
-  title.textContent = `Acuerdo aplicable desde ${date(plan.effectiveFrom)}`;
+  title.textContent = `${plan.label ? `${plan.label} · ` : ""}Acuerdo aplicable desde ${date(plan.effectiveFrom)}`;
   const list = el("dl");
   for (const [label, value] of [
+    ...(plan.label ? [["Nombre de la cuota", plan.label]] : []),
     ["Recaudación anual", money(plan.annualAmount)],
     ["Total por periodo", money(perPeriod)],
     ["Periodicidad", periodicityLabel(months)],
@@ -2567,6 +2581,17 @@ function planDialog(ctx, plan = null) {
   body.append(grid);
   const total = el("p", undefined, "fee-plan-total");
   body.append(total);
+  const planName = field(
+    grid,
+    "Nombre de la cuota (opcional)",
+    "text",
+    plan?.label || latest?.label || "",
+  );
+  planName.maxLength = 80;
+  hint(
+    planName,
+    "Aparece como concepto en los recibos y en el resumen del acuerdo. Si lo dejas vacío se usa «Cuota <periodo>».",
+  );
   const annual = euroField(
     grid,
     "Importe anual a recaudar (€)",
@@ -2680,6 +2705,7 @@ function planDialog(ctx, plan = null) {
         plan ? `/communities/${ctx.id}/plans/${plan.id}` : `/communities/${ctx.id}/plans`,
         plan ? "PUT" : "POST",
         {
+          label: planName.value.trim(),
           annualAmount: annual.value,
           months: Number(months.value),
           effectiveFrom: `${from.value}-01`,

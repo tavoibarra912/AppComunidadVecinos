@@ -1,5 +1,5 @@
 import { openCascadeWizard } from "./cascade-wizard.js";
-import { sanitizeHtml, richTextHtml, htmlToText } from "../html.js";
+import { sanitizeHtml, richTextHtml } from "../html.js";
 import { api } from "../api.js";
 import { mountFeeShortcut } from "./fees.js";
 import {
@@ -389,30 +389,16 @@ export function renderCommunities() {
           value: (community) => community.name,
           defaultVisible: true,
           render: (community) => {
-            const wrap = document.createElement("div");
             const name = document.createElement("span");
             name.className = "community-name";
             name.textContent = community.name;
-            wrap.append(name);
-            if (community.notes) {
-              const notes = document.createElement("span");
-              notes.className = "community-notes";
-              notes.textContent = htmlToText(community.notes);
-              wrap.append(notes);
-            }
-            return wrap;
+            return name;
           },
         },
         {
           key: "nif",
           label: "NIF",
           value: (community) => community.nif,
-          render: (community) => {
-            const badge = document.createElement("span");
-            badge.className = "dni-badge";
-            badge.textContent = community.nif;
-            return badge;
-          },
         },
         {
           key: "address",
@@ -443,6 +429,20 @@ export function renderCommunities() {
             String(
               state.properties.filter((property) => property.communityId === community.id).length,
             ),
+        },
+        {
+          key: "documents",
+          label: "Documentación",
+          value: (community) => String((community.documents || []).length),
+          render: (community) => {
+            const count = (community.documents || []).length;
+            const badge = document.createElement("span");
+            badge.className = "status-badge " + (count ? "doc-approved" : "doc-none");
+            badge.textContent = count
+              ? "✓ " + count + (count === 1 ? " documento" : " documentos")
+              : "⚪ Sin documentos";
+            return badge;
+          },
         },
         {
           key: "actions",

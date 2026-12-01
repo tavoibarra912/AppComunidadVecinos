@@ -1717,6 +1717,14 @@ function renderSettings() {
   settingsForm.elements.otpReenvioSegundos.value = s.otpReenvioSegundos ?? 60;
   settingsForm.elements.notificacionesEmail.checked = s.notificacionesEmail !== false;
   settingsForm.elements.avisosCambiosEmail.value = s.avisosCambiosEmail || "";
+  settingsForm.elements.avisosCambiosPropietarios.checked =
+    s.avisosCambiosPropietarios !== false;
+  settingsForm.elements.avisosCambiosInquilinos.checked = s.avisosCambiosInquilinos !== false;
+  settingsForm.elements.avisosCambiosCuentas.checked = s.avisosCambiosCuentas !== false;
+  settingsForm.elements.avisosCambiosComunidades.checked =
+    s.avisosCambiosComunidades !== false;
+  settingsForm.elements.avisosCambiosConfiguracion.checked =
+    s.avisosCambiosConfiguracion !== false;
   settingsForm.elements.feeBeforeDays.value = s.feeBeforeDays ?? 3;
   settingsForm.elements.feeAfterDays.value = s.feeAfterDays ?? 7;
   settingsForm.elements.feeRepeatDays.value = s.feeRepeatDays ?? 0;
@@ -1746,11 +1754,6 @@ function renderSettings() {
   settingsForm.elements.monedaPorDefecto.value = s.monedaPorDefecto || "EUR";
   settingsForm.elements.diasAvisoVencimientoContrato.value = s.diasAvisoVencimientoContrato ?? 30;
   settingsForm.elements.filasPorPagina.value = s.filasPorPagina ?? 10;
-  settingsForm.elements.requireOwnerDni.checked = !!s.requireOwnerDni;
-  settingsForm.elements.requireOwnerBankReceipt.checked = !!s.requireOwnerBankReceipt;
-  settingsForm.elements.requireOwnerPropertyDeed.checked = !!s.requireOwnerPropertyDeed;
-  settingsForm.elements.requireTenantDni.checked = !!s.requireTenantDni;
-  settingsForm.elements.requireTenantContract.checked = !!s.requireTenantContract;
   settingsForm.elements.mantenimiento.checked = !!s.mantenimiento;
   settingsForm.elements.mensajeMantenimiento.value = s.mensajeMantenimiento || "";
   const marca = s.marca || {};
@@ -1879,6 +1882,11 @@ settingsForm?.addEventListener("submit", async (event) => {
         }, {}),
         notificacionesEmail: settingsForm.elements.notificacionesEmail.checked,
         avisosCambiosEmail: settingsForm.elements.avisosCambiosEmail.value.trim(),
+        avisosCambiosPropietarios: settingsForm.elements.avisosCambiosPropietarios.checked,
+        avisosCambiosInquilinos: settingsForm.elements.avisosCambiosInquilinos.checked,
+        avisosCambiosCuentas: settingsForm.elements.avisosCambiosCuentas.checked,
+        avisosCambiosComunidades: settingsForm.elements.avisosCambiosComunidades.checked,
+        avisosCambiosConfiguracion: settingsForm.elements.avisosCambiosConfiguracion.checked,
         feeBeforeDays: Number(settingsForm.elements.feeBeforeDays.value),
         feeAfterDays: Number(settingsForm.elements.feeAfterDays.value),
         feeRepeatDays: Number(settingsForm.elements.feeRepeatDays.value),
@@ -1910,11 +1918,6 @@ settingsForm?.addEventListener("submit", async (event) => {
           365,
         ),
         filasPorPagina: Number(settingsForm.elements.filasPorPagina.value) || 10,
-        requireOwnerDni: settingsForm.elements.requireOwnerDni.checked,
-        requireOwnerBankReceipt: settingsForm.elements.requireOwnerBankReceipt.checked,
-        requireOwnerPropertyDeed: settingsForm.elements.requireOwnerPropertyDeed.checked,
-        requireTenantDni: settingsForm.elements.requireTenantDni.checked,
-        requireTenantContract: settingsForm.elements.requireTenantContract.checked,
         mantenimiento: settingsForm.elements.mantenimiento.checked,
         mensajeMantenimiento: settingsForm.elements.mensajeMantenimiento.value.trim(),
         marca: await readMarca(),

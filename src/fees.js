@@ -252,9 +252,10 @@ export function receiptById(id) {
 export function receiptConcept(row, snapshot = JSON.parse(row.snapshot)) {
   if (row.serviceBillId)
     return `Servicio de ${snapshot.serviceLabel || snapshot.service || "suministro"} · ${snapshot.servicePeriod || row.period}`;
-  return row.assessmentId
-    ? `Derrama "${snapshot.assessmentName}" · plazo ${snapshot.installment}/${snapshot.installmentCount}`
-    : `Cuota ${row.period}`;
+  if (row.assessmentId)
+    return `Derrama "${snapshot.assessmentName}" · plazo ${snapshot.installment}/${snapshot.installmentCount}`;
+  const planLabel = String(snapshot.planLabel || "").trim();
+  return planLabel ? `${planLabel} · ${row.period}` : `Cuota ordinaria ${row.period}`;
 }
 /** Artículo correcto para anteponer al concepto: el servicio o la cuota/derrama. */
 export function receiptArticle(row) {
@@ -493,6 +494,7 @@ export function feeCommunity(communityId) {
 export function savePlan(communityId, input, actor, id = "") {
   feeCommunity(communityId);
   const annualAmount = money(input.annualAmount, "El importe anual");
+  const label = typeof input.label === "string" ? input.label.trim().slice(0, 80) : "";
   if (![1, 3, 6, 12].includes(input.months)) throw problem("Periodicidad no válida.");
   if (!validDate(input.effectiveFrom) || !input.effectiveFrom.endsWith("-01"))
     throw problem("La aplicación debe comenzar el primer día de un mes.");
@@ -517,6 +519,7 @@ export function savePlan(communityId, input, actor, id = "") {
       throw problem("La suma de importes anuales por inmueble debe coincidir con el total anual.");
   }
   const data = {
+    label,
     annualAmount,
     months: input.months,
     effectiveFrom: input.effectiveFrom,
@@ -800,6 +803,7 @@ export function preview(communityId, period) {
         coefficient: e.property.participationCoef,
         months: plan.months,
         agreement: plan.agreement,
+        planLabel: plan.label || "",
       },
     };
   });

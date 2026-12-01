@@ -503,6 +503,18 @@ export function getCurrentUserRole() {
   return getCurrentUser()?.rol || "";
 }
 
+/**
+ * Permiso concedido explícitamente al rol actual, sin el bypass de super_admin.
+ * Se usa para los requisitos de documentación: el superadministrador solo los
+ * exige si se los marca expresamente en su rol.
+ */
+export function roleHasPermission(permission) {
+  const user = getCurrentUser();
+  if (!user?.activo) return false;
+  const role = state.roles.find((item) => item.id === user.rol || item.nombre === user.rol);
+  return Array.isArray(role?.permisos) && role.permisos.includes(permission);
+}
+
 /** Perfiles del usuario: vínculos con registros del dominio. */
 export function getUserProfiles(user = getCurrentUser()) {
   if (!user) return { ownerIds: [], tenantIds: [], adminCommunityIds: [] };
