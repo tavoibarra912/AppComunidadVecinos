@@ -15,6 +15,7 @@ import {
 } from "../account-deletion.js";
 export const PERMISOS_VALIDOS = PERMISSIONS;
 import { avisarCambioPerfil } from "../avisos-cambios.js";
+import { acceptanceSummary, publishNotice } from "../privacy-notice.js";
 
 const router = Router();
 const roleFor = (value) =>
@@ -153,6 +154,24 @@ router.post("/users/deletion-requests/:id/reject", (req, res, next) => {
     return res.status(400).json({ error: "La nota no puede superar los 500 caracteres." });
   try {
     res.json({ request: rejectDeletionRequest(req.params.id, req.user, note) });
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+// Aviso de privacidad: estado agregado y por cuenta (solo admin:users) y
+// publicación de una versión nueva, que nunca modifica las anteriores.
+router.get("/users/privacy-acceptances", (_req, res) => res.json(acceptanceSummary()));
+router.post("/users/privacy-notices", (req, res, next) => {
+  try {
+    res.status(201).json(
+      publishNotice({
+        summary: req.body?.summary,
+        text: req.body?.text,
+        actor: req.user,
+        req,
+      }),
+    );
   } catch (error) {
     if (error.status) res.status(error.status).json({ error: error.message });
     else next(error);

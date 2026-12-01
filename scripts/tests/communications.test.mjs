@@ -125,6 +125,7 @@ before(async () => {
         usuario: "sin-vinculo",
         email: "sin-vinculo@example.test",
         password: "test-password-new",
+        aceptaPrivacidad: true,
       })
     ).status,
     201,
@@ -1498,4 +1499,50 @@ test("oposición: «no contactar» prevalece sobre el consentimiento y queda reg
   });
   assert.equal(restored.status, 200);
   assert.equal(destination(me, "sms"), null);
+});
+
+test("la ficha en solo lectura muestra el consentimiento por canal de la cuenta vinculada", async () => {
+  const ownerUser = user("urucp1");
+  db.prepare(
+    "INSERT INTO communication_preferences(userId,data) VALUES (?,?) ON CONFLICT(userId) DO UPDATE SET data=excluded.data",
+  ).run(
+    ownerUser.id,
+    JSON.stringify({
+      email: ownerUser.email,
+      phone: "",
+      emailEnabled: true,
+      smsEnabled: true,
+      whatsappEnabled: false,
+      noContact: true,
+    }),
+  );
+
+  const own = await owner("/communications/consent?ownerId=own-seed-1");
+  assert.equal(own.status, 200);
+  assert.deepEqual(own.data, {
+    linked: true,
+    consents: { email: true, sms: true, whatsapp: false, noContact: true },
+  });
+  const asAdmin = await admin("/communications/consent?ownerId=own-seed-1");
+  assert.equal(asAdmin.status, 200);
+  assert.deepEqual(asAdmin.data.consents, own.data.consents);
+
+  // Solo se consulta la ficha a la que se tiene acceso y nunca dos a la vez.
+  assert.equal((await owner("/communications/consent?ownerId=own-seed-2")).status, 403);
+  assert.equal((await client()("/communications/consent?ownerId=own-seed-1")).status, 401);
+  assert.equal(
+    (await admin("/communications/consent?ownerId=own-seed-1&tenantId=tenant-seed-1")).status,
+    400,
+  );
+
+  // Inquilino vinculado y ficha sin cuenta de usuario.
+  const linked = await admin("/communications/consent?tenantId=tenant-seed-1");
+  assert.equal(linked.status, 200);
+  assert.equal(linked.data.linked, true);
+  const unlinked = await admin("/communications/consent?ownerId=own-seed-2");
+  assert.equal(unlinked.status, 200);
+  assert.equal(unlinked.data.linked, false);
+  assert.equal(unlinked.data.consents, null);
+
+  db.prepare("DELETE FROM communication_preferences WHERE userId=?").run(ownerUser.id);
 });

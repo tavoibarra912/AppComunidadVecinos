@@ -67,6 +67,7 @@ import {
 import { openTenantEditor, openTenantDetail, openTenantDelete } from "./inquilinos.js";
 import { openPropertyDetail, openPropertyEditor } from "./inmuebles.js";
 import { openCommunityEditor } from "./comunidades.js";
+import { renderConsentSummary, resetConsentSummary } from "./consent-summary.js";
 
 let ownerTable = null;
 // Inmuebles asociados en el editor de propietario (modelo N:M) + % de titularidad por inmueble
@@ -143,6 +144,7 @@ const ownerDetailPropertyCount = document.querySelector("#owner-detail-property-
 const ownerDetailViewPropertyBtn = document.querySelector("#owner-detail-view-property");
 const ownerDetailTenantList = document.querySelector("#owner-detail-tenant-list");
 const ownerDetailTenantEmpty = document.querySelector("#owner-detail-tenant-empty");
+const ownerConsentSummary = document.querySelector("#owner-consent-summary");
 
 // El diálogo de edición se reutiliza en modo lectura para «Ver» propietario.
 let ownerDialogReadOnly = false;
@@ -900,6 +902,10 @@ export function openOwnerEditor(id = null, defaultTab = "general", { readOnly = 
 
   applyOwnerDialogReadOnly(readOnly);
   switchOwnerDialogTab(defaultTab);
+  // El consentimiento por canal solo se muestra al consultar la ficha, nunca
+  // al editarla: la administración no puede modificarlo desde aquí.
+  if (readOnly && o) void renderConsentSummary(ownerConsentSummary, { ownerId: o.id });
+  else resetConsentSummary(ownerConsentSummary);
   // La foto del formulario se toma una vez cargados todos los datos: así abrir
   // el editor sin tocar nada no se interpreta como cambios pendientes.
   armarGuardia(ownerForm, ownerDialog);
@@ -936,6 +942,7 @@ function updateOwnerUserSelect(selectedUserId = "") {
 export function closeOwnerEditor() {
   applyOwnerDialogReadOnly(false);
   ownerDialog.close();
+  resetConsentSummary(ownerConsentSummary);
   if (ownerDialogReadOnly) {
     state.ui.viewingOwnerId = null;
   }

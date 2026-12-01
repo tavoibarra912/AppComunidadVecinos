@@ -153,10 +153,169 @@ function openDeletionDialog() {
   deletionForm.elements.password.focus();
 }
 
+// ---------- Aviso de privacidad versionado ----------
 const privacyNoticeDialog = document.querySelector("#privacy-notice-dialog");
 const privacyNoticeButton = document.querySelector("#account-privacy-notice-btn");
-privacyNoticeButton?.addEventListener("click", () => privacyNoticeDialog?.showModal());
-privacyNoticeDialog?.addEventListener("close", () => privacyNoticeButton?.focus());
+const loginPrivacyNoticeButton = document.querySelector("#login-privacy-notice-btn");
+const privacyNoticeMeta = document.querySelector("#privacy-notice-meta");
+const privacyNoticeText = document.querySelector("#privacy-notice-text");
+const privacyVersionSelect = document.querySelector("#privacy-notice-version");
+const privacyAcceptStatus = document.querySelector("#privacy-notice-accept-status");
+const privacyAcceptButton = document.querySelector("#privacy-notice-accept-btn");
+let privacyCurrentVersion = null;
+let privacyNoticeStatus = null;
+// La aceptación pertenece a una cuenta concreta: si se cambia de sesión hay
+// que descartarla en vez de mostrar la de la cuenta anterior.
+let privacyStatusUserId = null;
+
+// El texto puede venir del responsable: se pinta con textContent, nunca como HTML.
+function renderNoticeSections(sections) {
+  const fragment = document.createDocumentFragment();
+  for (const section of sections || []) {
+    const block = document.createElement("section");
+    const heading = document.createElement("h3");
+    heading.textContent = section.title;
+    block.append(heading);
+    for (const paragraph of section.paragraphs || []) {
+      const element = document.createElement("p");
+      element.textContent = paragraph;
+      block.append(element);
+    }
+    if (section.items?.length) {
+      const list = document.createElement("ul");
+      for (const item of section.items) {
+        const element = document.createElement("li");
+        element.textContent = item;
+        list.append(element);
+      }
+      block.append(list);
+    }
+    fragment.append(block);
+  }
+  privacyNoticeText.replaceChildren(fragment);
+}
+
+async function refreshPrivacyStatus() {
+  const userId = state.currentUserId;
+  if (!userId) {
+    privacyNoticeStatus = null;
+    privacyStatusUserId = null;
+    return null;
+  }
+  try {
+    const status = await api.privacyStatus();
+    // Otra sesión pudo cambiar mientras se resolvía la petición: no se guarda
+    // una aceptación ajena en la caché del panel.
+    if (state.currentUserId !== userId) return null;
+    privacyNoticeStatus = status;
+  } catch {
+    if (state.currentUserId !== userId) return null;
+    privacyNoticeStatus = null;
+  }
+  privacyStatusUserId = userId;
+  return privacyNoticeStatus;
+}
+
+async function loadPrivacyNotice(version = null) {
+  if (!version) {
+    const data = await api.privacyNotices();
+    privacyCurrentVersion = data.current;
+    privacyVersionSelect.replaceChildren(
+      ...(data.notices || []).map(
+        (notice) =>
+          new Option(
+            `Versión ${notice.version} · ${accountDate(notice.publishedAt)}`,
+            String(notice.version),
+          ),
+      ),
+    );
+    privacyVersionSelect.value = String(data.current);
+    version = data.current;
+  }
+  const { notice } = await api.privacyNoticeVersion(version);
+  privacyNoticeMeta.textContent = `Versión ${notice.version}, publicada el ${accountDate(notice.publishedAt)}. ${notice.summary}`;
+  renderNoticeSections(notice.sections);
+  const isCurrent = notice.version === privacyCurrentVersion;
+  const pending = isCurrent && !!privacyNoticeStatus?.pending;
+  privacyAcceptButton.hidden = !pending;
+  if (!isCurrent) {
+    privacyAcceptStatus.textContent = `Estás consultando una versión anterior. La vigente es la ${privacyCurrentVersion}.`;
+  } else if (privacyNoticeStatus?.accepted) {
+    privacyAcceptStatus.textContent = `Aceptaste esta versión el ${accountDate(privacyNoticeStatus.accepted.acceptedAt)}.`;
+  } else if (pending) {
+    privacyAcceptStatus.textContent =
+      "Aún no has aceptado esta versión. Puedes seguir usando la aplicación: la aceptación no condiciona el acceso a las funciones que se apoyan en obligaciones legales o en la relación con la comunidad.";
+  } else {
+    privacyAcceptStatus.textContent = "";
+  }
+  privacyAcceptStatus.hidden = !privacyAcceptStatus.textContent;
+}
+
+async function openPrivacyNotice() {
+  if (!privacyNoticeDialog) return;
+  try {
+    await refreshPrivacyStatus();
+    await loadPrivacyNotice();
+    if (!privacyNoticeDialog.open) privacyNoticeDialog.showModal();
+  } catch (error) {
+    toast(error.message, "warning");
+  }
+}
+
+async function renderPrivacyNoticeStatus() {
+  const box = document.querySelector("#account-privacy-notice-status");
+  if (!box) return;
+  box.replaceChildren();
+  if (!state.currentUserId) return;
+  const status =
+    privacyNoticeStatus && privacyStatusUserId === state.currentUserId
+      ? privacyNoticeStatus
+      : await refreshPrivacyStatus();
+  if (!status?.current) return;
+  if (status.accepted) {
+    box.textContent = `Aviso de privacidad: aceptaste la versión ${status.accepted.version} el ${accountDate(status.accepted.acceptedAt)}.`;
+    return;
+  }
+  box.textContent = `Aviso de privacidad: aún no has aceptado la versión vigente (${status.current.version}). `;
+  box.append(privacyButton("Leer y aceptar", () => openPrivacyNotice()));
+}
+
+privacyNoticeButton?.addEventListener("click", () => openPrivacyNotice());
+loginPrivacyNoticeButton?.addEventListener("click", () => openPrivacyNotice());
+privacyVersionSelect?.addEventListener("change", () => {
+  void loadPrivacyNotice(privacyVersionSelect.value).catch((error) =>
+    toast(error.message, "warning"),
+  );
+});
+privacyAcceptButton?.addEventListener("click", async () => {
+  if (privacyAcceptButton.disabled) return;
+  privacyAcceptButton.disabled = true;
+  try {
+    await api.acceptPrivacy(privacyCurrentVersion);
+    await refreshPrivacyStatus();
+    await loadPrivacyNotice(privacyVersionSelect.value);
+    await renderPrivacyNoticeStatus();
+    toast("Aviso de privacidad aceptado.");
+  } catch (error) {
+    toast(error.message, "warning");
+  } finally {
+    privacyAcceptButton.disabled = false;
+  }
+});
+privacyNoticeDialog?.addEventListener("close", () => {
+  (state.currentUserId ? privacyNoticeButton : loginPrivacyNoticeButton)?.focus();
+});
+// Aviso interno al entrar con una cuenta que no aceptó la versión vigente.
+window.addEventListener("privacy:pending", () => {
+  if (!state.currentUserId || privacyNoticeDialog?.open) return;
+  void openPrivacyNotice();
+});
+// Al cerrar sesión se descarta la situación de la cuenta que se va.
+window.addEventListener("auth:expired", () => {
+  privacyNoticeStatus = null;
+  privacyStatusUserId = null;
+  privacyCurrentVersion = null;
+});
 
 async function cancelDeletion() {
   if (!confirm("¿Cancelar tu solicitud de baja? Tu cuenta seguirá activa.")) return;
@@ -193,6 +352,7 @@ async function renderPrivacy() {
   const status = document.querySelector("#account-privacy-status");
   const actions = document.querySelector("#account-privacy-actions");
   if (!status || !actions) return;
+  void renderPrivacyNoticeStatus();
   status.textContent = "Cargando tu situación de baja…";
   actions.replaceChildren(privacyButton("Descargar mis datos", downloadMyData));
   let request = null;

@@ -76,7 +76,9 @@ y el consentimiento del destinatario en sus preferencias de comunicación. La
 oposición **«no contactar»** prevalece sobre cualquier canal consentido y cada alta
 o baja queda en el historial de consentimientos (`communication_consent_log`), que
 el titular consulta en el mismo diálogo; la revisión de destinatarios indica cuántas
-cuentas se han opuesto. El email
+cuentas se han opuesto. La ficha de propietario o inquilino en solo lectura muestra el
+consentimiento por canal y la oposición de la cuenta vinculada, sin permitir modificarlos
+desde ahí. El email
 de cuotas está desactivado inicialmente. Los fallos e interrupciones de envío no se
 reintentan automáticamente; quedan en auditoría. La aceptación por el proveedor no
 confirma entrega. Los justificantes se guardan dentro de `uploads/fee-proofs/` y
@@ -506,6 +508,19 @@ las actividades que la aplicación trata realmente, con finalidad, base legal,
 destinatarios y conservación. `docs/rat-actividades-tratamiento.md` es la plantilla
 cumplimentable del registro y la guía para el responsable; no se implementa un
 módulo de cumplimiento.
+
+### Aviso de privacidad versionado (art. 13 RGPD)
+
+El aviso se guarda en `privacy_notice_versions`: cada publicación tiene número
+de versión, fecha, resumen de cambios y texto. Una versión publicada no se
+edita; se publica otra y las anteriores quedan consultables. El alta exige
+aceptarla y deja el registro en `privacy_notice_acceptances` (cuenta, versión,
+fecha y origen: registro, primer acceso o cambio de versión); las aceptaciones
+no se borran al publicar una versión nueva. En _Mi perfil → Privacidad y datos_
+el titular ve la versión aceptada y puede leer las vigentes y anteriores, y la
+administración (`admin:users`) ve el recuento y el detalle por cuenta y publica
+nuevas versiones. La app no usa cookies de analítica ni de terceros: solo la
+cookie de sesión, por lo que no hay banner de cookies.
 
 ### Recuperación de contraseña
 

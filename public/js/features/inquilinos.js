@@ -42,6 +42,7 @@ import {
   parseNotificationChannels,
   serializeNotificationChannels,
 } from "../notification-channels.js";
+import { renderConsentSummary, resetConsentSummary } from "./consent-summary.js";
 
 import { DocumentValidator, openDocViewer } from "../docs-engine.js";
 
@@ -87,6 +88,8 @@ const tenantDetailDialog = document.querySelector("#tenant-detail-dialog");
 const tenantDeleteDialog = document.querySelector("#tenant-delete-dialog");
 const tenantDocumentLibraryHost = document.querySelector("#tenant-document-library");
 const tenantDetailDocumentLibraryHost = document.querySelector("#tenant-detail-document-library");
+const tenantConsentSummary = document.querySelector("#tenant-consent-summary");
+const tenantDetailConsent = document.querySelector("#tenant-detail-consent");
 
 let tenantTable = null;
 let tenantEditingDocs = {};
@@ -697,6 +700,9 @@ export function openTenantEditor(
   syncTenantNotificationPreference();
   if (tenantForm.elements.userId)
     tenantForm.elements.userId.disabled = readonly || !hasPermission("admin:users");
+  if (readonly && tenant)
+    void renderConsentSummary(tenantConsentSummary, { tenantId: tenant.id });
+  else resetConsentSummary(tenantConsentSummary);
   armarGuardia(tenantForm, tenantDialog);
   tenantDocumentsLibrary?.setEntity(id);
   if (!tenantDialog.open) tenantDialog.showModal();
@@ -729,6 +735,7 @@ function updateTenantUserSelect(selectedUserId = "") {
 
 export function closeTenantEditor() {
   tenantDialog.close();
+  resetConsentSummary(tenantConsentSummary);
   tenantDialogReadOnly = false;
   state.ui.editingTenantId = null;
   tenantEditingDocs = {};
@@ -1516,6 +1523,7 @@ export function openTenantDetail(ownerId, tenantId) {
       tenantNotesEl.innerHTML = richTextHtml(tenant.authorizationNotes);
     else tenantNotesEl.textContent = "Sin observaciones.";
   }
+  void renderConsentSummary(tenantDetailConsent, { tenantId: tenant.id });
   const docsListEl = document.querySelector("#tenant-detail-docs-list");
   if (docsListEl) {
     docsListEl.replaceChildren();
@@ -1608,6 +1616,7 @@ document
 
 export function closeTenantDetail() {
   tenantDetailDialog.close();
+  resetConsentSummary(tenantDetailConsent);
   state.ui.viewingTenantId = null;
 }
 

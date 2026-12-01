@@ -324,7 +324,93 @@ function renderUsers() {
   });
   userTable.setExportControl?.(exportWrap);
   void renderDeletionRequests();
+  void renderPrivacyPanel();
 }
+
+// ---------- Aviso de privacidad y aceptaciones (RGPD) ----------
+function noticeTextFromSections(sections) {
+  return (sections || [])
+    .map((section) => {
+      const parts = [`## ${section.title}`];
+      for (const paragraph of section.paragraphs || []) parts.push(paragraph);
+      for (const item of section.items || []) parts.push(`- ${item}`);
+      return parts.join("\n\n");
+    })
+    .join("\n\n");
+}
+
+async function renderPrivacyPanel() {
+  const panel = document.querySelector("#privacy-notice-panel");
+  const summary = document.querySelector("#privacy-notice-admin-summary");
+  const list = document.querySelector("#privacy-notice-acceptances");
+  const form = document.querySelector("#privacy-publish-form");
+  if (!panel || !summary || !list) return;
+  if (!hasPermission("admin:users")) {
+    panel.hidden = true;
+    return;
+  }
+  let data;
+  try {
+    data = await api.privacyAcceptances();
+  } catch {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  if (!data.current) {
+    summary.textContent = "No hay ninguna versión del aviso publicada.";
+    list.replaceChildren();
+    return;
+  }
+  summary.textContent = `Versión ${data.current.version}, publicada el ${new Date(data.current.publishedAt).toLocaleDateString("es-ES")}. ${data.accepted} de ${data.total} cuentas han aceptado esta versión; ${data.pending} pendientes.`;
+  const items = data.accounts.map((account) => {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent =
+      [account.usuario, account.email].filter(Boolean).join(" · ") || account.id;
+    const stateLabel = document.createElement("span");
+    stateLabel.className = account.acceptedAt ? "doc-approved" : "community-notes";
+    stateLabel.textContent = account.acceptedAt
+      ? `Aceptada el ${new Date(account.acceptedAt).toLocaleDateString("es-ES")}`
+      : "Pendiente";
+    li.append(name, stateLabel);
+    return li;
+  });
+  list.replaceChildren(...items);
+  // El texto se precarga una sola vez: mientras se edita no se pisa.
+  if (form && !form.elements.text.value.trim()) {
+    try {
+      const { notice } = await api.privacyNoticeVersion(data.current.version);
+      form.elements.text.value = noticeTextFromSections(notice.sections);
+    } catch {
+      // Sin el texto se puede seguir viendo el recuento; el formulario queda vacío.
+    }
+  }
+}
+
+const privacyPublishForm = document.querySelector("#privacy-publish-form");
+privacyPublishForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!requirePermission("admin:users")) return;
+  const errorBox = document.querySelector("#privacy-publish-error");
+  const submit = document.querySelector("#privacy-publish-submit");
+  if (submit.disabled) return;
+  errorBox.textContent = "";
+  submit.disabled = true;
+  try {
+    const result = await api.publishPrivacyNotice({
+      summary: privacyPublishForm.elements.summary.value,
+      text: privacyPublishForm.elements.text.value,
+    });
+    privacyPublishForm.reset();
+    toast(`Aviso de privacidad: publicada la versión ${result.notice.version}.`);
+    await renderPrivacyPanel();
+  } catch (error) {
+    errorBox.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
 
 function iconBtn(className, title, ariaLabel, svg) {
   const btn = document.createElement("button");
