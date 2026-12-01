@@ -13,6 +13,7 @@ import {
   tenantAuthorizationDescription,
   PROPERTY_TYPE_LABELS,
   hasPermission,
+  roleHasPermission,
   requirePermission,
 } from "../state.js";
 import {
@@ -35,6 +36,7 @@ import { createRichText } from "../rich-text.js";
 import { openPropertyDetail, applyEditorReturnContext } from "./inmuebles.js";
 import { openOwnerDetail, openOwnerEditor } from "./propietarios.js";
 import { createDocumentLibrary } from "../document-library.js";
+import { REQUIRED_DOCUMENTS, missingRequiredDocuments } from "../document-requirements.js";
 import { ownerHasSameDocument } from "../tenant-form.js";
 import {
   parseNotificationChannels,
@@ -258,6 +260,19 @@ function tenantRecords() {
     }));
 }
 
+function tenantDocBadge(tenant) {
+  const docs = tenant?.documents || {};
+  const values = ["dni", "contract"].map((key) => docs[key]).filter(Boolean);
+  const count = values.length;
+  if (!count) return { text: "⚪ Sin documentos (0/2)", className: "doc-none" };
+  if (values.some((doc) => doc.adminApproval?.status === "rejected"))
+    return { text: "❌ Rechazada", className: "doc-rejected" };
+  if (count === 2 && values.every((doc) => doc.adminApproval?.status === "approved"))
+    return { text: "✓ Aprobada (2/2)", className: "doc-approved" };
+  if (count === 2) return { text: "⏳ Pendiente Admin (2/2)", className: "doc-pending-admin" };
+  return { text: "⚠️ Incompleta (" + count + "/2)", className: "doc-incomplete" };
+}
+
 export function renderTenants() {
   if (newTenantBtn)
     newTenantBtn.hidden = state.activeRole === "owner" || !hasPermission("tenant:create");
@@ -324,19 +339,27 @@ export function renderTenants() {
         {
           key: "contract",
           label: "Contrato",
-          value: ({ tenant }) => `${tenant.contractStart} ${tenant.contractEnd}`,
+          value: ({ tenant }) => getTenantContractStatus(tenant),
           defaultVisible: true,
           render: ({ tenant }) => {
-            const cell = document.createElement("div");
-            const dates = document.createElement("span");
-            dates.textContent = `${formatContractDate(tenant.contractStart)} – ${formatContractDate(tenant.contractEnd)}`;
             const badge = document.createElement("span");
             const status = getTenantContractStatus(tenant);
             const key = status === "Próximo" ? "proximo" : status.toLocaleLowerCase("es");
             badge.className = `status-badge tenant-contract-${key}`;
             badge.textContent = status;
-            cell.append(dates, badge);
-            return cell;
+            return badge;
+          },
+        },
+        {
+          key: "docs",
+          label: "Documentación",
+          value: ({ tenant }) => tenantDocBadge(tenant).text,
+          render: ({ tenant }) => {
+            const status = tenantDocBadge(tenant);
+            const badge = document.createElement("span");
+            badge.className = `status-badge ${status.className}`;
+            badge.textContent = status.text;
+            return badge;
           },
         },
         {
@@ -926,6 +949,25 @@ function renderTenantDialogDocs() {
   }
   const badgeTab = document.querySelector("#tenant-tab-docs-badge");
   if (badgeTab) badgeTab.textContent = `${count}/${totalDocs}`;
+
+  syncTenantRequiredTags();
+}
+
+/**
+ * Muestra u oculta la insignia «Obligatorio» (y su figura) de cada documento
+ * del expediente del inquilino según los requisitos activos en
+ * Roles → Inquilinos. Se activan por rol y, por defecto, están desactivados.
+ */
+const TENANT_REQUIREMENT_PERMISSIONS = new Set(["tenant:require-dni", "tenant:require-contract"]);
+
+function syncTenantRequiredTags() {
+  document.querySelectorAll('.doc-required-tag[data-require-doc^="tenant:"]').forEach((tag) => {
+    if (!TENANT_REQUIREMENT_PERMISSIONS.has(tag.dataset.requireDoc)) return;
+    const required = roleHasPermission(tag.dataset.requireDoc);
+    tag.hidden = !required;
+    const figure = tag.querySelector("figure.doc-required-figure");
+    if (figure) figure.hidden = !required;
+  });
 }
 
 async function handleTenantDocUpload(file, docType) {
@@ -1300,6 +1342,30 @@ tenantForm.addEventListener("submit", async (event) => {
     );
   // verification checks
   // Verificación de email opcional para inquilinos (solo se valida formato)
+  // Documentación obligatoria según los permisos del rol en Roles → Inquilinos.
+  // Cuenta tanto el expediente fijo como los archivos de la biblioteca del
+  // inquilino (por nombre de archivo o de carpeta).
+  const docsPane = document.querySelector("[data-tenant-pane='docs']");
+  const editingTenant = state.tenants.find(
+    (tenant) => tenant.id === state.ui.editingTenantId,
+  );
+  const tenantPermissions = new Set(
+    REQUIRED_DOCUMENTS.tenant
+      .filter((requirement) => roleHasPermission(requirement.permission))
+      .map((requirement) => requirement.permission),
+  );
+  const missingTenantDocs = missingRequiredDocuments("tenant", tenantPermissions, {
+    embeddedDocuments: tenantEditingDocs,
+    libraryDocuments: editingTenant?.libraryDocuments,
+    folders: editingTenant?.documentFolders,
+  });
+  for (const label of missingTenantDocs) {
+    addProblem(
+      `El documento “${label}” es obligatorio. Súbalo antes de guardar.`,
+      docsPane || tenantForm,
+    );
+  }
+
   if (problems.length) {
     revealTenantValidationProblems(problems);
     return;

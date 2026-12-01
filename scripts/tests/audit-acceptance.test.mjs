@@ -47,13 +47,14 @@ const AUDITED_PERMISSIONS = [
 function client() {
   let cookie = "";
   return async (route, method = "GET", body) => {
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const response = await fetch(base + route, {
       method,
       headers: {
         ...(cookie ? { Cookie: cookie } : {}),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(body === undefined || isForm ? {} : { "Content-Type": "application/json" }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
     if (response.headers.get("set-cookie"))
       cookie = response.headers.get("set-cookie").split(";")[0];
@@ -189,6 +190,211 @@ test("H-01: guardar un rol conserva los 12 permisos antes invisibles", async () 
     assert.ok(fromUi.data.permisos.includes(permission), `el guardado perdió ${permission}`);
 
   assert.equal((await admin(`/admin/roles/${created.data.id}`, "DELETE")).status, 200);
+});
+
+test("H-01: los permisos de impuestos del inmueble se asignan por rol", async () => {
+  const role = await admin("/admin/roles", "POST", {
+    nombre: "Impuestos limitados",
+    descripcion: "Rol temporal de la prueba de aceptación",
+    permisos: ["property:read", "property:tax:ibi"],
+  });
+  assert.equal(role.status, 201, JSON.stringify(role.data));
+  assert.deepEqual([...role.data.permisos].sort(), ["property:read", "property:tax:ibi"]);
+
+  const saved = await admin(`/admin/roles/${role.data.id}`, "PUT", {
+    ...role.data,
+    permisos: ["property:read", "property:tax:ibi", "property:tax:basura"],
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.ok(saved.data.permisos.includes("property:tax:ibi"));
+  assert.ok(saved.data.permisos.includes("property:tax:basura"));
+  assert.ok(!saved.data.permisos.includes("property:tax:plusvalia"));
+  assert.equal((await admin(`/admin/roles/${role.data.id}`, "DELETE")).status, 200);
+});
+
+test("H-01: un rol con owner:require-dni no guarda el propietario sin DNI", async () => {
+  const role = await admin("/admin/roles", "POST", {
+    nombre: "Altas con DNI obligatorio",
+    descripcion: "Rol temporal de la prueba de aceptación",
+    permisos: ["owner:read", "owner:create", "owner:require-dni"],
+  });
+  assert.equal(role.status, 201, JSON.stringify(role.data));
+  const user = await admin("/admin/users", "POST", {
+    usuario: "altas-con-dni",
+    rol: role.data.id,
+    password: "temporary-password",
+  });
+  assert.equal(user.status, 201, JSON.stringify(user.data));
+  const request = client();
+  assert.equal(
+    (
+      await request("/auth/signin", "POST", {
+        usuario: "altas-con-dni",
+        password: "temporary-password",
+      })
+    ).status,
+    200,
+  );
+  const payload = {
+    name: "Requisito",
+    surname: "Documental",
+    dni: "87654321X",
+    phone: "612345679",
+    email: "requisito.documental@example.test",
+    address: "Calle de prueba 1",
+    city: "Madrid",
+  };
+  const denied = await request("/owners", "POST", payload);
+  assert.equal(denied.status, 400, JSON.stringify(denied.data));
+  assert.match(denied.data.error, /Faltan documentos obligatorios/);
+  assert.match(denied.data.error, /Copia de DNI/);
+
+  const allowed = await request("/owners", "POST", {
+    ...payload,
+    documents: {
+      dni: { fileName: "dni.pdf", dataUrl: "data:application/pdf;base64,JVBERi0xLjQKJSVFT0Y=" },
+    },
+  });
+  assert.equal(allowed.status, 201, JSON.stringify(allowed.data));
+  assert.equal((await admin(`/owners/${allowed.data.id}`, "DELETE")).status, 200);
+  assert.equal((await admin(`/admin/users/${user.data.id}`, "DELETE")).status, 200);
+  assert.equal((await admin(`/admin/roles/${role.data.id}`, "DELETE")).status, 200);
+});
+
+test("H-01b: un DNI en la biblioteca también satisface el requisito", async () => {
+  const created = await admin("/owners", "POST", {
+    name: "Biblioteca",
+    surname: "Documental",
+    dni: "87654322B",
+    phone: "612345680",
+    email: "biblioteca.documental@example.test",
+    address: "Calle de prueba 2",
+    city: "Madrid",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+
+  const form = new FormData();
+  form.append("entityType", "owner");
+  form.append("entityId", created.data.id);
+  form.append("category", "document");
+  form.append(
+    "files",
+    new Blob(["%PDF-1.4\n%%EOF\n"], { type: "application/pdf" }),
+    "DNI_anverso.pdf",
+  );
+  const uploaded = await admin("/documents", "POST", form);
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.data));
+
+  const role = await admin("/admin/roles", "POST", {
+    nombre: "Biblioteca con DNI obligatorio",
+    descripcion: "Rol temporal de la prueba de aceptación",
+    permisos: ["owner:read", "owner:create", "owner:manage", "owner:require-dni"],
+  });
+  assert.equal(role.status, 201, JSON.stringify(role.data));
+  const user = await admin("/admin/users", "POST", {
+    usuario: "biblioteca-con-dni",
+    rol: role.data.id,
+    password: "temporary-password",
+  });
+  assert.equal(user.status, 201, JSON.stringify(user.data));
+  const request = client();
+  assert.equal(
+    (
+      await request("/auth/signin", "POST", {
+        usuario: "biblioteca-con-dni",
+        password: "temporary-password",
+      })
+    ).status,
+    200,
+  );
+
+  const current = await request(`/owners/${created.data.id}`);
+  assert.equal(current.status, 200, JSON.stringify(current.data));
+  const saved = await request(`/owners/${created.data.id}`, "PUT", {
+    ...current.data,
+    documents: {},
+    version: current.data.version,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+
+  assert.equal((await admin(`/owners/${created.data.id}`, "DELETE")).status, 200);
+  assert.equal((await admin(`/admin/users/${user.data.id}`, "DELETE")).status, 200);
+  assert.equal((await admin(`/admin/roles/${role.data.id}`, "DELETE")).status, 200);
+});
+
+test("H-02: property:tax:ibi alcanza para gestionar el recibo de IBI", async () => {
+  const property = db
+    .prepare("SELECT id FROM properties WHERE communityId = ? ORDER BY id")
+    .get("com-seed-1");
+  assert.ok(property);
+  const role = await admin("/admin/roles", "POST", {
+    nombre: "Impuestos IBI",
+    descripcion: "Rol temporal de la prueba de aceptación",
+    permisos: ["property:read", "property:tax:ibi"],
+  });
+  assert.equal(role.status, 201, JSON.stringify(role.data));
+  const user = await admin("/admin/users", "POST", {
+    usuario: "impuestos-ibi",
+    rol: role.data.id,
+    password: "temporary-password",
+  });
+  assert.equal(user.status, 201, JSON.stringify(user.data));
+  const request = client();
+  assert.equal(
+    (
+      await request("/auth/signin", "POST", {
+        usuario: "impuestos-ibi",
+        password: "temporary-password",
+      })
+    ).status,
+    200,
+  );
+
+  const yearFolder = await request("/documents/folders", "POST", {
+    entityType: "property",
+    entityId: property.id,
+    category: "tax",
+    name: "2099",
+  });
+  assert.equal(yearFolder.status, 201, JSON.stringify(yearFolder.data));
+  const otherType = await request("/documents/folders", "POST", {
+    entityType: "property",
+    entityId: property.id,
+    category: "tax",
+    name: "Plusvalía",
+    parentId: yearFolder.data.id,
+  });
+  assert.equal(otherType.status, 403, JSON.stringify(otherType.data));
+  const typeFolder = await request("/documents/folders", "POST", {
+    entityType: "property",
+    entityId: property.id,
+    category: "tax",
+    name: "IBI",
+    parentId: yearFolder.data.id,
+  });
+  assert.equal(typeFolder.status, 201, JSON.stringify(typeFolder.data));
+
+  const form = new FormData();
+  form.append("entityType", "property");
+  form.append("entityId", property.id);
+  form.append("category", "tax");
+  form.append("folderId", typeFolder.data.id);
+  form.append(
+    "files",
+    new Blob(["%PDF-1.4\n%%EOF\n"], { type: "application/pdf" }),
+    "IBI_2099.pdf",
+  );
+  const uploaded = await request("/documents", "POST", form);
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.data));
+  const deleted = await request(`/documents/${uploaded.data[0].id}`, "DELETE");
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.data));
+
+  assert.equal(
+    (await admin(`/documents/folders/${yearFolder.data.id}?confirm=1`, "DELETE")).status,
+    200,
+  );
+  assert.equal((await admin(`/admin/users/${user.data.id}`, "DELETE")).status, 200);
+  assert.equal((await admin(`/admin/roles/${role.data.id}`, "DELETE")).status, 200);
 });
 
 test("R-01: una votación por coeficiente no se crea con el censo incompleto", async () => {

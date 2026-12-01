@@ -1061,6 +1061,18 @@ td {
   margin-bottom: 16px;
 }
 
+/* Botón de impresión: solo icono, pegado al borde derecho de la barra. */
+.reports-print-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+}
+
 .reports-filter-label {
   display: inline-flex;
   align-items: center;
@@ -1575,6 +1587,10 @@ dialog .dialog-content {
 
 .form-grid .full {
   grid-column: 1 / -1;
+}
+
+.field-label-text {
+  display: block;
 }
 
 .community-property-search {
@@ -2576,6 +2592,18 @@ select {
   white-space: nowrap;
 }
 
+.doc-required-tag figure.doc-required-figure {
+  margin: 0 0 0 7px;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+}
+
 .doc-card-title {
   font-size: 14.5px;
   font-weight: 700;
@@ -3496,9 +3524,17 @@ select {
 }
 
 /* Visor de Documento */
+#doc-viewer-dialog {
+  width: min(1200px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
 .viewer-modal-content {
-  max-width: 880px;
+  max-width: none;
   padding: 24px 30px;
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
 }
 
 .doc-viewer-body {
@@ -3506,6 +3542,8 @@ select {
   grid-template-columns: 1fr 320px;
   gap: 24px;
   margin: 16px 0 20px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .doc-viewer-preview-pane {
@@ -3521,9 +3559,26 @@ select {
 
 .doc-viewer-preview-pane img {
   max-width: 100%;
-  max-height: 400px;
+  max-height: min(60vh, 620px);
   border-radius: 4px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+
+#property-editor-fees.fee-shortcut {
+  margin: 0;
+}
+
+.doc-viewer-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.doc-viewer-file-actions a {
+  color: #bfdbfe;
 }
 
 .doc-viewer-info-pane {
@@ -4979,6 +5034,31 @@ select {
   margin-left: auto;
 }
 
+/* Moneda y atajo de cuotas en la misma fila, con el atajo a la derecha. */
+.owner-banking-currency {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 20px;
+}
+
+.owner-banking-currency > label {
+  flex: 0 1 260px;
+  min-width: 200px;
+}
+
+.owner-banking-currency .fee-shortcut {
+  flex: 1 1 320px;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.owner-banking-currency .fee-shortcut-row {
+  justify-content: flex-end;
+}
+
 .community-edit-link-panel {
   display: flex;
   align-items: flex-end;
@@ -6363,6 +6443,144 @@ dialog {
 }
 
 /* --- Biblioteca documental reutilizable (comunidades, inmuebles, inquilinos) --- */
+/* Impuestos del inmueble: histórico anual en una sección propia, separada de
+   la documentación tradicional. */
+/* Ejercicio fiscal y ayuda a todo el ancho, en una sola columna. */
+.property-tax-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 2px 0 14px;
+}
+
+.property-tax-toolbar label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.property-tax-toolbar select {
+  width: 100%;
+  min-width: 0;
+}
+
+.property-tax-cards {
+  margin-top: 4px;
+}
+
+.property-tax-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.property-tax-card-icon {
+  color: #475569;
+}
+
+.property-tax-card .doc-card-header {
+  margin-bottom: 10px;
+}
+
+.property-tax-files {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.property-tax-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid #e8eef3;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12px;
+}
+
+.property-tax-file-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.property-tax-file-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.property-tax-file-main a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.property-tax-file-main a:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+.property-tax-file-meta {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.property-tax-file-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #fff;
+  color: #b91c1c;
+  cursor: pointer;
+}
+
+.property-tax-file-delete:hover {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.property-tax-empty {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+  font-style: italic;
+}
+
+@media (max-width: 900px) {
+  .property-tax-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.property-tax-hint {
+  margin: 0 0 4px;
+  max-width: none;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.property-docs-divider {
+  margin: 22px 0 16px;
+  border-top: 1px solid #e8eef3;
+}
+
 .doc-library-host {
   margin-top: 12px;
 }
@@ -6415,8 +6633,18 @@ dialog {
   font-weight: 700;
 }
 
+.doc-pane-heading .doc-pane-title {
+  flex: 1 1 auto;
+}
+
+.doc-pane-heading .doc-pane-title > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .doc-pane-heading .detail-section-subtitle {
   margin-top: 3px;
+  max-width: none;
 }
 
 .doc-library {
@@ -7003,16 +7231,38 @@ dialog {
   background: #b02a2a;
 }
 
+dialog.doc-preview-dialog {
+  width: min(1200px, calc(100vw - 24px));
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px);
+}
+
 .doc-preview-dialog .dialog-content {
-  width: min(1000px, calc(100vw - 32px));
+  width: auto;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-preview-dialog .dialog-header,
+.doc-preview-dialog .dialog-actions {
+  flex: 0 0 auto;
+}
+
+.doc-preview-dialog .doc-library-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
 }
 
 .doc-library-preview {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 50vh;
-  max-height: 70vh;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
   background: #f1f5f9;
   border-radius: 8px;
@@ -7020,14 +7270,14 @@ dialog {
 
 .doc-library-preview-frame {
   width: 100%;
-  height: 65vh;
+  height: 100%;
   border: 0;
   background: #fff;
 }
 
 .doc-library-preview-image {
   max-width: 100%;
-  max-height: 65vh;
+  max-height: 100%;
   object-fit: contain;
 }
 
@@ -8142,4 +8392,69 @@ input[type="reset"],
   margin: 0 10px 0 0;
   gap: 6px;
   min-height: 30px;
+}
+
+/* Impresión del informe completo (cabecera, KPIs, gráfica y tabla). */
+.reports-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  body.printing-report {
+    background: #fff;
+  }
+  body.printing-report > *:not(.reports-print-sheet) {
+    display: none !important;
+  }
+  body.printing-report .reports-print-sheet {
+    display: block;
+    color: #0f172a;
+  }
+  .reports-print-header {
+    margin-bottom: 14px;
+  }
+  .reports-print-header h1 {
+    margin: 4px 0 6px;
+    font-size: 20px;
+  }
+  .reports-print-meta {
+    color: #475569;
+    font-size: 11px;
+  }
+  .reports-print-insights {
+    margin: 10px 0 16px;
+  }
+  .reports-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9px;
+  }
+  .reports-print-table th,
+  .reports-print-table td {
+    border: 1px solid #cbd5e1;
+    padding: 4px 6px;
+    text-align: left;
+    vertical-align: top;
+  }
+  .reports-print-table th {
+    background: #f1f5f9;
+  }
+  .reports-print-table tr {
+    break-inside: avoid;
+  }
+  .reports-print-table thead {
+    display: table-header-group;
+  }
+  .reports-kpis,
+  .reports-chart,
+  .reports-bar-fill {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .reports-print-empty {
+    color: #475569;
+  }
 }

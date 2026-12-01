@@ -14,6 +14,8 @@ import {
   rejectDeletionRequest,
 } from "../account-deletion.js";
 export const PERMISOS_VALIDOS = PERMISSIONS;
+import { avisarCambioPerfil } from "../avisos-cambios.js";
+
 const router = Router();
 const roleFor = (value) =>
   db.prepare("SELECT * FROM roles WHERE id = ? OR nombre = ?").get(value, value);
@@ -108,7 +110,21 @@ router.put("/users/:id", (req, res) => {
     db.prepare("DELETE FROM password_recovery_mail WHERE userId=?").run(existing.id);
   }
   if (!data.activo) db.prepare("DELETE FROM sessions WHERE userId=?").run(existing.id);
-  res.json(publicUser(db.prepare("SELECT * FROM users WHERE id=?").get(existing.id)));
+  const updatedRow = db.prepare("SELECT * FROM users WHERE id=?").get(existing.id);
+  res.once("finish", () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    avisarCambioPerfil({
+      tipo: "user",
+      antes: existing,
+      despues: updatedRow,
+      actor: req.user,
+      contexto: {
+        ownerName: `${updatedRow.nombre || ""} ${updatedRow.apellido || ""}`.trim() || updatedRow.usuario,
+        ownerDni: updatedRow.email || updatedRow.usuario || "",
+      },
+    }).catch((error) => console.error("[avisos] cambio de cuenta:", error.message));
+  });
+  res.json(publicUser(updatedRow));
 });
 router.delete("/users/:id", async (req, res, next) => {
   try {
@@ -292,6 +308,11 @@ router.put("/settings", (req, res) => {
     "permitirRecuperacion",
     "notificacionesEmail",
     "mantenimiento",
+    "avisosCambiosPropietarios",
+    "avisosCambiosInquilinos",
+    "avisosCambiosCuentas",
+    "avisosCambiosComunidades",
+    "avisosCambiosConfiguracion",
   ])
     if (data[key] !== undefined && typeof data[key] !== "boolean")
       return res.status(400).json({ error: "La configuración booleana no es válida." });
@@ -381,6 +402,16 @@ router.put("/settings", (req, res) => {
   db.prepare(
     "INSERT INTO settings (id,data) VALUES ('general',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
   ).run(JSON.stringify(next));
-  res.json(getSettings());
+  const guardado = getSettings();
+  res.once("finish", () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    avisarCambioPerfil({
+      tipo: "settings",
+      antes: current,
+      despues: guardado,
+      actor: req.user,
+    }).catch((error) => console.error("[avisos] cambio de configuración:", error.message));
+  });
+  res.json(guardado);
 });
 export default router;

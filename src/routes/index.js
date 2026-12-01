@@ -118,6 +118,9 @@ router.get("/bootstrap", (req, res) => {
   );
   const communityFolders = groupByEntity(listDocumentFoldersForEntities("community", communityIds));
   const propertyDocuments = groupByEntity(listDocumentsForEntities("property", propertyIds));
+  const propertyTaxDocuments = groupByEntity(
+    listDocumentsForEntities("property", propertyIds, "tax"),
+  );
   const propertyFolders = groupByEntity(listDocumentFoldersForEntities("property", propertyIds));
   const tenantDocuments = groupByEntity(listDocumentsForEntities("tenant", tenantIds));
   const tenantFolders = groupByEntity(listDocumentFoldersForEntities("tenant", tenantIds));
@@ -141,6 +144,7 @@ router.get("/bootstrap", (req, res) => {
     properties: visible.properties.map((property) => ({
       ...property,
       documents: propertyDocuments.get(property.id) || [],
+      taxDocuments: propertyTaxDocuments.get(property.id) || [],
       documentFolders: propertyFolders.get(property.id) || [],
     })),
     parcels: listParcels().filter((parcel) => parcelIds.has(parcel.id)),

@@ -204,6 +204,50 @@ const REPORTS = [
       },
     ],
   },
+  {
+    id: "report_members",
+    title: "Censo de socios y propietarios",
+    description:
+      "Lista a todas las personas propietarias con su condición de socio, sus datos de contacto y los inmuebles que tienen. Es el censo de trabajo para juntas, notificaciones y convocatorias.",
+    tips: [
+      "La condición «Asociado» procede de la ficha de cada propietario; «No asociado» indica que no figura como socio.",
+      "Cada fila es una persona: un mismo propietario con varios inmuebles aparece una sola vez.",
+      "Usa el filtro de comunidad para preparar el censo de una junta concreta.",
+    ],
+    formulas: "Censo = propietarios visibles con condición de socio, contacto e inmuebles vinculados",
+    units: "Personas, Inmuebles",
+    source: "Fichas de propietarios, inmuebles y comunidades",
+    columns: [
+      {
+        key: "community",
+        label: "Comunidad",
+        value: (r) => r.community,
+        defaultVisible: true,
+      },
+      { key: "member", label: "Condición", value: (r) => r.member, defaultVisible: true },
+      { key: "name", label: "Propietario", value: (r) => r.name, defaultVisible: true },
+      {
+        key: "documentType",
+        label: "Tipo de documento",
+        value: (r) => r.documentType,
+        defaultVisible: false,
+      },
+      { key: "document", label: "Documento", value: (r) => r.document, defaultVisible: true },
+      { key: "email", label: "Email", value: (r) => r.email, defaultVisible: true },
+      { key: "phone", label: "Teléfono", value: (r) => r.phone, defaultVisible: true },
+      { key: "address", label: "Dirección", value: (r) => r.address, defaultVisible: false },
+      { key: "city", label: "Municipio", value: (r) => r.city, defaultVisible: false },
+      { key: "province", label: "Provincia", value: (r) => r.province, defaultVisible: false },
+      { key: "postalCode", label: "C. Postal", value: (r) => r.postalCode, defaultVisible: false },
+      { key: "properties", label: "Inmuebles", value: (r) => r.properties, defaultVisible: true },
+      {
+        key: "propertiesCount",
+        label: "Nº inmuebles",
+        value: (r) => r.propertiesCount,
+        defaultVisible: true,
+      },
+    ],
+  },
 ];
 
 let activeReportIndex = 0;
@@ -218,6 +262,9 @@ let reportError = "";
 
 /** Pinta KPIs y gráfica con los datos ya cargados; lo fija renderInformesPage. */
 let insightsPainter = null;
+
+/** Nodo con KPIs y gráfica del informe activo, para imprimirlo junto a la tabla. */
+let insightsElement = null;
 
 const MONEY = new Intl.NumberFormat("es-ES", {
   style: "currency",
@@ -380,6 +427,53 @@ function buildInsights(report, rows) {
             parts: [{ tone: "info", value: group.amount }],
             valueLabel: money(group.amount),
             metaLabel: `${group.count} ${group.count === 1 ? "factura" : "facturas"}`,
+          })),
+      },
+    };
+  }
+
+  if (report.id === "report_members") {
+    const socios = rows.filter((row) => row.member === "Asociado");
+    const communityOf = (row) => row.communityName || row.community || "Sin comunidad";
+    const communityNames = [...new Set(rows.map(communityOf))];
+    const groups = communityNames.map((name) => {
+      const list = rows.filter((row) => communityOf(row) === name);
+      return {
+        name,
+        socios: list.filter((row) => row.member === "Asociado").length,
+        total: list.length,
+      };
+    });
+    return {
+      kpis: [
+        { label: "Socios", value: number(socios.length), hint: "Figuran como asociados" },
+        { label: "Propietarios", value: number(rows.length), hint: "Personas en el censo" },
+        {
+          label: "Comunidades",
+          value: number(communityNames.length),
+          hint: "Con censo visible",
+        },
+        {
+          label: "Inmuebles",
+          value: number(total(rows, "propertiesCount")),
+          hint: "Unidades vinculadas",
+        },
+      ],
+      chart: {
+        title: "Socios por comunidad",
+        description:
+          "Cada barra muestra cuántos socios figuran en el censo de la comunidad. Pasa el cursor para ver el total de propietarios.",
+        legend: [{ tone: "info", label: "Socios" }],
+        bars: groups
+          .filter((group) => group.socios > 0)
+          .sort((a, b) => b.socios - a.socios)
+          .slice(0, 8)
+          .map((group) => ({
+            name: group.name,
+            total: group.socios,
+            parts: [{ tone: "info", value: group.socios }],
+            valueLabel: number(group.socios),
+            metaLabel: number(group.total) + " propietarios",
           })),
       },
     };
@@ -590,6 +684,94 @@ async function fetchReportRows(reportId, communityId) {
   }
 }
 
+/** Imprime el informe activo completo: cabecera, KPIs, gráfica y todas las filas. */
+function printActiveReport() {
+  const report = REPORTS[activeReportIndex];
+  if (!report) return;
+  const sheet = document.createElement("div");
+  sheet.className = "reports-print-sheet";
+
+  const header = document.createElement("header");
+  header.className = "reports-print-header";
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "INFORMES Y ANALÍTICA";
+  const title = document.createElement("h1");
+  title.textContent = report.title;
+  const meta = document.createElement("p");
+  meta.className = "reports-print-meta";
+  const communityName = selectedCommunityId
+    ? state.communities?.find((community) => community.id === selectedCommunityId)?.name ||
+      "Comunidad seleccionada"
+    : "Todas las comunidades";
+  const user = getCurrentUser();
+  meta.textContent =
+    communityName +
+    " · " +
+    cachedRows.length +
+    (cachedRows.length === 1 ? " registro" : " registros") +
+    " · Generado el " +
+    new Date().toLocaleString("es-ES") +
+    (user ? " por " + (user.nombre || user.usuario || "usuario") : "");
+  header.append(eyebrow, title, meta);
+  sheet.append(header);
+
+  if (insightsElement) {
+    const snapshot = insightsElement.cloneNode(true);
+    snapshot.classList.add("reports-print-insights");
+    sheet.append(snapshot);
+  }
+
+  const visibleKeys = dataTableInstance?.getExportState()?.columns;
+  const columns = (visibleKeys?.length ? visibleKeys : report.columns.map((col) => col.key))
+    .map((key) => report.columns.find((col) => col.key === key))
+    .filter(Boolean);
+  if (cachedRows.length && columns.length) {
+    const table = document.createElement("table");
+    table.className = "reports-print-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    columns.forEach((column) => {
+      const th = document.createElement("th");
+      th.textContent = column.label;
+      headRow.append(th);
+    });
+    thead.append(headRow);
+    const tbody = document.createElement("tbody");
+    cachedRows.forEach((row) => {
+      const tr = document.createElement("tr");
+      columns.forEach((column) => {
+        const td = document.createElement("td");
+        const value = column.value(row);
+        td.textContent = value === null || value === undefined ? "" : String(value);
+        tr.append(td);
+      });
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    sheet.append(table);
+  } else if (!cachedRows.length) {
+    const empty = document.createElement("p");
+    empty.className = "reports-print-empty";
+    empty.textContent = "Sin datos para este informe.";
+    sheet.append(empty);
+  }
+
+  document.body.append(sheet);
+  document.body.classList.add("printing-report");
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    document.body.classList.remove("printing-report");
+    sheet.remove();
+    window.removeEventListener("afterprint", cleanup);
+  };
+  window.addEventListener("afterprint", cleanup, { once: true });
+  window.print();
+  setTimeout(cleanup, 60000);
+}
+
 export function renderInformesPage() {
   const root = document.querySelector("#informes-page");
   if (!root) return;
@@ -690,6 +872,18 @@ export function renderInformesPage() {
     getFilters: () => ({ communityId: selectedCommunityId }),
   });
 
+  const printBtn = document.createElement("button");
+  printBtn.type = "button";
+  printBtn.className = "secondary-button reports-print-btn";
+  printBtn.title = "Imprimir el informe completo: encabezado, gráfica y todos los detalles.";
+  printBtn.setAttribute("aria-label", "Imprimir informe completo");
+  printBtn.innerHTML =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />' +
+    '<rect x="6" y="14" width="12" height="8" /></svg>';
+  printBtn.addEventListener("click", printActiveReport);
+  toolbar.appendChild(printBtn);
+
   root.appendChild(toolbar);
 
   // 4. Guía en lenguaje claro + detalle de cálculo
@@ -734,6 +928,7 @@ export function renderInformesPage() {
   const insights = document.createElement("div");
   insights.className = "reports-insights";
   root.appendChild(insights);
+  insightsElement = insights;
   insightsPainter = () => paintInsights(insights, report);
 
   // 6. Contenedor de la tabla (detalle completo)

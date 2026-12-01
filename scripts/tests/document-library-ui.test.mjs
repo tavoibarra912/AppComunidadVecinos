@@ -31,13 +31,23 @@ function fixture(t, folders = [], extra = {}) {
       .replace(/"/g, "&quot;");
   w.createExportDropdown = () => null;
   w.toast = () => {};
-  w.validateDocumentFiles = () => null;
+  w.validateDocumentFiles = () => [];
   w.api = {
     createDocumentFolder: async (payload) => {
       calls.push(payload);
       const row = { id: "new", ...payload };
       folders.push(row);
       return row;
+    },
+    uploadDocuments: async (files, entityType, entityId, options = {}) => {
+      const names = [...files].map((file) => file.name);
+      calls.push({ upload: { entityType, entityId, ...options, names } });
+      return names.map((name, index) => ({
+        id: `uploaded-${index}`,
+        fileName: name,
+        folderId: options.folderId || "",
+        category: options.category || "document",
+      }));
     },
     updateDocumentFolder: async (id, payload) => {
       calls.push({ id, ...payload });

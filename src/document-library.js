@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { db, documentFolderFromRow, documentFromRow, listDocumentFolders } from "./db.js";
 
-export const DOCUMENT_CATEGORIES = Object.freeze(["document", "statutes"]);
+export const DOCUMENT_CATEGORIES = Object.freeze(["document", "statutes", "tax"]);
 export const DOCUMENT_ENTITY_TABLES = Object.freeze({
   community: "communities",
   property: "properties",

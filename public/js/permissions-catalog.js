@@ -92,6 +92,24 @@ export const PERMISOS_CATALOGO = [
     hint: "Permite al propietario adjuntar sus propios documentos.",
   },
   {
+    key: "owner:require-dni",
+    label: "Exigir DNI a los propietarios",
+    grupo: "Propietarios",
+    hint: "Obliga a adjuntar el DNI para guardar propietarios con este rol.",
+  },
+  {
+    key: "owner:require-bank-receipt",
+    label: "Exigir recibo bancario o certificado de titularidad",
+    grupo: "Propietarios",
+    hint: "Obliga a adjuntar el recibo bancario o el certificado de titularidad para guardar propietarios con este rol.",
+  },
+  {
+    key: "owner:require-property-deed",
+    label: "Exigir copia de la escritura del inmueble",
+    grupo: "Propietarios",
+    hint: "Obliga a adjuntar la copia de la escritura del inmueble para guardar propietarios con este rol.",
+  },
+  {
     key: "property:read",
     label: "Ver inmuebles",
     grupo: "Inmuebles",
@@ -122,6 +140,30 @@ export const PERMISOS_CATALOGO = [
     hint: "Eliminar inmuebles existentes.",
   },
   {
+    key: "property:tax:ibi",
+    label: "Cargar recibos de IBI",
+    grupo: "Inmuebles",
+    hint: "Subir y eliminar los recibos de IBI desde la pestaña Documentación del inmueble.",
+  },
+  {
+    key: "property:tax:plusvalia",
+    label: "Cargar recibos de plusvalía",
+    grupo: "Inmuebles",
+    hint: "Subir y eliminar los recibos de plusvalía municipal del inmueble.",
+  },
+  {
+    key: "property:tax:basura",
+    label: "Cargar recibos de tasa de basura",
+    grupo: "Inmuebles",
+    hint: "Subir y eliminar los recibos de la tasa de basura o residuos.",
+  },
+  {
+    key: "property:tax:otros",
+    label: "Cargar otros impuestos y tasas",
+    grupo: "Inmuebles",
+    hint: "Subir y eliminar otros impuestos, tasas o certificados del inmueble.",
+  },
+  {
     key: "tenant:read",
     label: "Ver inquilinos",
     grupo: "Inquilinos",
@@ -150,6 +192,18 @@ export const PERMISOS_CATALOGO = [
     label: "Conservar historial propio de antiguo inquilino",
     grupo: "Inquilinos",
     hint: "Tras finalizar el contrato, permite consultar su ficha y descargar sus documentos. No da acceso a la comunidad ni a los inmuebles.",
+  },
+  {
+    key: "tenant:require-dni",
+    label: "Exigir DNI / NIE / CIF a los inquilinos",
+    grupo: "Inquilinos",
+    hint: "Obliga a adjuntar el DNI, NIE o CIF para guardar inquilinos con este rol.",
+  },
+  {
+    key: "tenant:require-contract",
+    label: "Exigir contrato de arrendamiento",
+    grupo: "Inquilinos",
+    hint: "Obliga a adjuntar el contrato de arrendamiento para guardar inquilinos con este rol.",
   },
   {
     key: "document:read",

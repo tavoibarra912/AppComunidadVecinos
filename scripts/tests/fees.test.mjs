@@ -869,3 +869,23 @@ test("cuotas: modo mixto para derramas (coeficiente + importe fijo)", async () =
   );
   assert.equal(issued.ids.length, 2);
 });
+
+test("cuota ordinaria: el nombre del acuerdo se usa como concepto del recibo", () => {
+  const communityId = "fee-label-community";
+  db.prepare("INSERT INTO communities(id,name,nif,currency) VALUES(?,?,?,?)").run(
+    communityId,
+    "Comunidad etiqueta",
+    "H-FEE-LABEL",
+    "EUR",
+  );
+  db.prepare(
+    "INSERT INTO properties(id,communityId,plot,ownerIds,participationCoef) VALUES(?,?,?,?,?)",
+  ).run("fee-label-property", communityId, "Unidad etiqueta", JSON.stringify([o1]), "100");
+  const actor = db.prepare("SELECT * FROM users WHERE usuario='super_admin'").get();
+  fees.savePlan(communityId, { ...plan, label: "Cuota de mantenimiento" }, actor);
+  const batch = fees.preview(communityId, "2026-03");
+  const result = fees.issue(communityId, { period: batch.period, token: batch.token }, actor);
+  const receipt = fees.receiptById(result.ids[0]);
+  assert.equal(fees.receiptConcept(receipt), "Cuota de mantenimiento · 2026-03");
+  assert.equal(fees.receiptView(receipt).concept, "Cuota de mantenimiento · 2026-03");
+});

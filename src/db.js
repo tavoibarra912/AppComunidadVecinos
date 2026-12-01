@@ -193,7 +193,8 @@ db.exec(`
     date TEXT NOT NULL DEFAULT '',
     timestamp INTEGER NOT NULL DEFAULT 0,
     read INTEGER NOT NULL DEFAULT 0,
-    docs TEXT NOT NULL DEFAULT '[]'
+    docs TEXT NOT NULL DEFAULT '[]',
+    detalle TEXT NOT NULL DEFAULT ''
   );
 
   CREATE TABLE IF NOT EXISTS owner_notifications (
@@ -340,6 +341,7 @@ db.exec(`
 `);
 
 ensureColumns("properties", { parcelId: "TEXT NOT NULL DEFAULT ''" });
+ensureColumns("admin_emails", { detalle: "TEXT NOT NULL DEFAULT ''" });
 db.exec("CREATE INDEX IF NOT EXISTS idx_properties_parcel ON properties(parcelId)");
 
 // La tabla de marcas se crea también más abajo para bases antiguas; aquí hace
@@ -410,6 +412,10 @@ if (!db.prepare("SELECT id FROM roles WHERE nombre = 'super_admin'").get()) {
       "property:create",
       "property:manage",
       "property:delete",
+      "property:tax:ibi",
+      "property:tax:plusvalia",
+      "property:tax:basura",
+      "property:tax:otros",
       "tenant:read",
       "tenant:create",
       "tenant:manage",
@@ -467,6 +473,10 @@ if (!db.prepare("SELECT id FROM roles WHERE nombre = 'super_admin'").get()) {
       "property:read",
       "property:create",
       "property:manage",
+      "property:tax:ibi",
+      "property:tax:plusvalia",
+      "property:tax:basura",
+      "property:tax:otros",
       "tenant:read",
       "tenant:create",
       "tenant:manage",
@@ -513,6 +523,10 @@ if (!db.prepare("SELECT id FROM roles WHERE nombre = 'super_admin'").get()) {
       "property:read",
       "property:create",
       "property:manage",
+      "property:tax:ibi",
+      "property:tax:plusvalia",
+      "property:tax:basura",
+      "property:tax:otros",
       "tenant:read",
       "tenant:create",
       "tenant:manage",
@@ -661,6 +675,27 @@ if (!db.prepare("SELECT id FROM schema_migrations WHERE id = 'user-fee-read-v1'"
       role.id,
     );
   db.prepare("INSERT INTO schema_migrations (id) VALUES ('user-fee-read-v1')").run();
+}
+// Impuestos del inmueble (v1): quien ya gestiona inmuebles conserva la carga de
+// los cuatro tipos de recibo. Después puede quitarse por rol desde Roles.
+if (!db.prepare("SELECT id FROM schema_migrations WHERE id = 'property-tax-permissions-v1'").get()) {
+  const taxPermissions = [
+    "property:tax:ibi",
+    "property:tax:plusvalia",
+    "property:tax:basura",
+    "property:tax:otros",
+  ];
+  for (const role of db.prepare("SELECT id, permisos FROM roles").all()) {
+    const permisos = JSON.parse(role.permisos || "[]");
+    if (!permisos.includes("property:manage")) continue;
+    const next = [...new Set([...permisos, ...taxPermissions])];
+    if (next.length !== permisos.length)
+      db.prepare("UPDATE roles SET permisos = ? WHERE id = ?").run(
+        JSON.stringify(next),
+        role.id,
+      );
+  }
+  db.prepare("INSERT INTO schema_migrations (id) VALUES ('property-tax-permissions-v1')").run();
 }
 // Biblioteca documental (v1): los documentos existentes quedan en la raíz y
 // los roles que pueden gestionar archivos conservan también la lectura.
@@ -1505,6 +1540,7 @@ export function adminEmailFromRow(row) {
     timestamp: row.timestamp,
     read: !!row.read,
     docs: parseJson(row.docs, []),
+    detalle: row.detalle || "",
     ...(row.feeReceiptId ? { feeReceiptId: row.feeReceiptId } : {}),
   };
 }
@@ -1650,6 +1686,11 @@ export function getSettings() {
     serviceInternal: true,
     serviceEmail: false,
     avisosCambiosEmail: "",
+    avisosCambiosPropietarios: true,
+    avisosCambiosInquilinos: true,
+    avisosCambiosCuentas: true,
+    avisosCambiosComunidades: true,
+    avisosCambiosConfiguracion: true,
     documentosMaxSizeMb: 15,
     documentosMaxArchivos: 20,
     documentosTiposPermitidos: [...DOCUMENT_TYPES],

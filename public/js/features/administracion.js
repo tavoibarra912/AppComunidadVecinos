@@ -1717,6 +1717,14 @@ function renderSettings() {
   settingsForm.elements.otpReenvioSegundos.value = s.otpReenvioSegundos ?? 60;
   settingsForm.elements.notificacionesEmail.checked = s.notificacionesEmail !== false;
   settingsForm.elements.avisosCambiosEmail.value = s.avisosCambiosEmail || "";
+  settingsForm.elements.avisosCambiosPropietarios.checked =
+    s.avisosCambiosPropietarios !== false;
+  settingsForm.elements.avisosCambiosInquilinos.checked = s.avisosCambiosInquilinos !== false;
+  settingsForm.elements.avisosCambiosCuentas.checked = s.avisosCambiosCuentas !== false;
+  settingsForm.elements.avisosCambiosComunidades.checked =
+    s.avisosCambiosComunidades !== false;
+  settingsForm.elements.avisosCambiosConfiguracion.checked =
+    s.avisosCambiosConfiguracion !== false;
   settingsForm.elements.feeBeforeDays.value = s.feeBeforeDays ?? 3;
   settingsForm.elements.feeAfterDays.value = s.feeAfterDays ?? 7;
   settingsForm.elements.feeRepeatDays.value = s.feeRepeatDays ?? 0;
@@ -1874,6 +1882,11 @@ settingsForm?.addEventListener("submit", async (event) => {
         }, {}),
         notificacionesEmail: settingsForm.elements.notificacionesEmail.checked,
         avisosCambiosEmail: settingsForm.elements.avisosCambiosEmail.value.trim(),
+        avisosCambiosPropietarios: settingsForm.elements.avisosCambiosPropietarios.checked,
+        avisosCambiosInquilinos: settingsForm.elements.avisosCambiosInquilinos.checked,
+        avisosCambiosCuentas: settingsForm.elements.avisosCambiosCuentas.checked,
+        avisosCambiosComunidades: settingsForm.elements.avisosCambiosComunidades.checked,
+        avisosCambiosConfiguracion: settingsForm.elements.avisosCambiosConfiguracion.checked,
         feeBeforeDays: Number(settingsForm.elements.feeBeforeDays.value),
         feeAfterDays: Number(settingsForm.elements.feeAfterDays.value),
         feeRepeatDays: Number(settingsForm.elements.feeRepeatDays.value),

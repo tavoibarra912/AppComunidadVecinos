@@ -19,8 +19,8 @@ router.post("/admin-emails", (req, res) => {
   // poder crear un aviso ya leído ni colisionar con un id existente.
   const id = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO admin_emails (id, ownerId, ownerName, ownerDni, ownerCommunity, ownerPlot, subject, date, timestamp, read, docs)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO admin_emails (id, ownerId, ownerName, ownerDni, ownerCommunity, ownerPlot, subject, date, timestamp, read, docs, detalle)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     data.ownerId || "",
@@ -33,6 +33,7 @@ router.post("/admin-emails", (req, res) => {
     Date.now(),
     0,
     JSON.stringify(Array.isArray(data.docs) ? data.docs : []),
+    typeof data.detalle === "string" ? data.detalle.slice(0, 4000) : "",
   );
   const row = db.prepare("SELECT * FROM admin_emails WHERE id = ?").get(id);
   res.status(201).json(adminEmailFromRow(row));

@@ -1945,6 +1945,51 @@ test("biblioteca documental: iconos ampliados y colores persisten y se normaliza
   await admin(`/documents/folders/${created.data.id}?confirm=1`, "DELETE");
 });
 
+test("impuestos del inmueble: categoría propia, carpeta anual y bootstrap", async () => {
+  // Los recibos de impuestos son exclusivos de los inmuebles.
+  const onCommunity = await admin(
+    "/documents",
+    "POST",
+    pdfForm("community", "com-seed-1", "ibi.pdf", { category: "tax" }),
+  );
+  assert.equal(onCommunity.status, 400);
+
+  const year = await admin("/documents/folders", "POST", {
+    entityType: "property",
+    entityId: "prop-seed-1",
+    category: "tax",
+    name: "2026",
+    icon: "receipt",
+    color: "amber",
+  });
+  assert.equal(year.status, 201, JSON.stringify(year.data));
+
+  const uploaded = await admin(
+    "/documents",
+    "POST",
+    pdfForm("property", "prop-seed-1", "IBI_2026.pdf", {
+      category: "tax",
+      folderId: year.data.id,
+    }),
+  );
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.data));
+  assert.equal(uploaded.data[0].category, "tax");
+  assert.equal(uploaded.data[0].folderId, year.data.id);
+
+  const listing = await admin("/documents?entityType=property&entityId=prop-seed-1&category=tax");
+  assert.equal(listing.status, 200);
+  assert.ok(listing.data.documents.some((doc) => doc.id === uploaded.data[0].id));
+  assert.ok(listing.data.folders.some((folder) => folder.id === year.data.id));
+
+  const bootstrap = await admin("/bootstrap");
+  const property = bootstrap.data.properties.find((item) => item.id === "prop-seed-1");
+  assert.ok((property.taxDocuments || []).some((doc) => doc.id === uploaded.data[0].id));
+  assert.ok(!(property.documents || []).some((doc) => doc.id === uploaded.data[0].id));
+
+  await admin(`/documents/${uploaded.data[0].id}`, "DELETE");
+  await admin(`/documents/folders/${year.data.id}?confirm=1`, "DELETE");
+});
+
 test("biblioteca documental: carpetas, duplicados, mudanza y borrado en cascada", async () => {
   const before = readdirSync(UPLOADS_DIR).sort();
   const target = { entityType: "community", entityId: "com-seed-1" };

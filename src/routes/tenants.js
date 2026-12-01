@@ -1,12 +1,21 @@
 import { versionedUpdate } from "../entity-version.js";
 import { Router } from "express";
 import crypto from "node:crypto";
-import { db, tenantFromRow } from "../db.js";
+import {
+  db,
+  listDocumentFolders,
+  listDocuments,
+  listRoles,
+  tenantFromRow,
+} from "../db.js";
+import { missingRequiredDocuments } from "../document-requirements.js";
 import { normalizeStoredResidency, upsertTenant } from "../domain.js";
 import { contactError, dateError, identityDocumentError } from "../validation.js";
 import { entityRequiredError, trimEntityFields } from "../entity-validation.js";
 import { removeEntityFiles } from "./documents.js";
 import { registerCascadeRoutes } from "../cascade-delete.js";
+
+import { avisarCambioPerfil } from "../avisos-cambios.js";
 
 const router = Router();
 registerCascadeRoutes(router, "tenants");
@@ -64,6 +73,18 @@ router.post("/", (req, res) => {
   trimEntityFields("tenant", data);
   const errorObligatorio = entityRequiredError("tenant", data) || validateTenantData(data);
   if (errorObligatorio) return res.status(400).json({ error: errorObligatorio });
+  const missingDocs = missingRequiredDocuments(
+    req.user,
+    "tenant",
+    data.documents,
+    [],
+    [],
+    listRoles(),
+  );
+  if (missingDocs.length)
+    return res
+      .status(400)
+      .json({ error: `Faltan documentos obligatorios: ${missingDocs.join(", ")}.` });
   const id = data.id || crypto.randomUUID();
   try {
     db.exec("BEGIN");
@@ -85,6 +106,18 @@ router.put(
     trimEntityFields("tenant", data);
     const errorObligatorio = entityRequiredError("tenant", data) || validateTenantData(data);
     if (errorObligatorio) return res.status(400).json({ error: errorObligatorio });
+    const missingDocs = missingRequiredDocuments(
+      req.user,
+      "tenant",
+      data.documents,
+      listDocuments("tenant", existing.id),
+      listDocumentFolders("tenant", existing.id),
+      listRoles(),
+    );
+    if (missingDocs.length)
+      return res
+        .status(400)
+        .json({ error: `Faltan documentos obligatorios: ${missingDocs.join(", ")}.` });
     try {
       db.exec("SAVEPOINT entity_update");
       upsertTenant(data, existing.id);
@@ -93,7 +126,30 @@ router.put(
       db.exec("ROLLBACK TO entity_update");
       return res.status(400).json({ error: error.message });
     }
-    res.json(tenantPayload(findTenant(existing.id)));
+    const actualizado = findTenant(existing.id);
+    const inmueble = actualizado.propertyId
+      ? db.prepare("SELECT plot, communityId FROM properties WHERE id=?").get(actualizado.propertyId)
+      : null;
+    const comunidad = inmueble?.communityId
+      ? db.prepare("SELECT name FROM communities WHERE id=?").get(inmueble.communityId)
+      : null;
+    res.once("finish", () => {
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      avisarCambioPerfil({
+        tipo: "tenant",
+        antes: existing,
+        despues: actualizado,
+        actor: req.user,
+        contexto: {
+          ownerId: actualizado.ownerId || "",
+          ownerName: `${actualizado.name || ""} ${actualizado.surname || ""}`.trim(),
+          ownerDni: actualizado.documentId || actualizado.email || "",
+          communityName: comunidad?.name || "",
+          plot: inmueble?.plot || "",
+        },
+      }).catch((error) => console.error("[avisos] cambio de inquilino:", error.message));
+    });
+    res.json(tenantPayload(actualizado));
   }),
 );
 

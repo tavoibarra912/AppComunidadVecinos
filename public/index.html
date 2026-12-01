@@ -1325,12 +1325,54 @@
                     placeholder="asociacionpenarubia@gmail.com, otra@gmail.com"
                   />
                   <span class="field-hint"
-                    >Recibe un correo cada vez que se crea o modifica un propietario o un inquilino.
-                    Separa varias direcciones con comas; vacío = desactivado. Para enviar los
+                    >Recibe un correo cada vez que se crea o modifica un propietario, un inquilino
+                    o una cuenta de usuario. Separa varias direcciones con comas; vacío = no se
+                    envía correo, pero el cambio queda registrado en el Buzón. Para enviar los
                     avisos, activa «Habilitar correo electrónico» y configura el correo en
                     Proveedores de comunicación.</span
                   >
                 </label>
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="avisosCambiosPropietarios" /><span
+                    >Avisar cambios de propietarios
+                    <span class="field-hint"
+                      >Alta o modificación de datos personales, bancarios o de contacto.</span
+                    ></span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="avisosCambiosInquilinos" /><span
+                    >Avisar cambios de inquilinos
+                    <span class="field-hint"
+                      >Contrato, contacto, renta, fianza o autorizaciones del inquilino.</span
+                    ></span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="avisosCambiosCuentas" /><span
+                    >Avisar cambios de cuentas de usuario
+                    <span class="field-hint"
+                      >Nombre, usuario, correo, rol o estado de la cuenta de acceso.</span
+                    ></span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="avisosCambiosComunidades" /><span
+                    >Avisar cambios de comunidades
+                    <span class="field-hint"
+                      >Datos fiscales, contacto, presidente, administrador o cuenta asignada.</span
+                    ></span
+                  ></label
+                >
+                <label class="full checkbox-line"
+                  ><input type="checkbox" name="avisosCambiosConfiguracion" /><span
+                    >Avisar cambios de configuración
+                    <span class="field-hint"
+                      >Ajustes generales, notificaciones, cuotas por defecto, documentos o
+                      mantenimiento.</span
+                    ></span
+                  ></label
+                >
 
                 <p class="form-section-title full">Cuotas ordinarias</p>
                 <p class="form-intro full">
@@ -1692,6 +1734,7 @@
                     <option value="CHF">Franco suizo (CHF)</option>
                   </select>
                 </label>
+
                 <label class="full checkbox-line">
                   <input type="checkbox" name="mantenimiento" />
                   Modo mantenimiento (bloquea el acceso a usuarios no administradores)
@@ -3491,6 +3534,7 @@
             </svg>
           </button>
         </div>
+        <p class="form-intro">Los campos marcados con * son obligatorios.</p>
         <p class="form-intro owner-readonly-note" id="owner-readonly-note" hidden>
           Ficha en modo lectura. Pulsa el lápiz para editar los datos.
         </p>
@@ -3970,7 +4014,6 @@
           data-owner-pane="banking"
           hidden
         >
-          <div id="owner-editor-fees"></div>
           <div class="form-grid">
             <label class="full"
               >IBAN (opcional)
@@ -3982,12 +4025,15 @@
                 autocomplete="off"
               />
             </label>
-            <label
-              >Moneda (opcional)
-              <select name="currency">
-                <option value="">Cargando monedas…</option>
-              </select>
-            </label>
+            <div class="owner-banking-currency full">
+              <label
+                >Moneda (opcional)
+                <select name="currency">
+                  <option value="">Cargando monedas…</option>
+                </select>
+              </label>
+              <div id="owner-editor-fees"></div>
+            </div>
           </div>
         </section>
 
@@ -4093,7 +4139,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Copia de DNI (ambas caras)</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="owner:require-dni">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Documento Nacional de Identidad español vigente (PDF o JPG/PNG). Debe incluir
@@ -4178,7 +4229,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Recibo bancario o certificado de titularidad</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="owner:require-bank-receipt">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Documento bancario donde se domiciliará el pago de cuotas. Debe figurar el
@@ -4269,7 +4325,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Copia de la escritura del inmueble</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="owner:require-property-deed">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Copia simple o escritura notarial de compraventa/propiedad que acredite la
@@ -4860,6 +4921,7 @@
             </svg>
           </button>
         </div>
+        <p class="form-intro">Los campos marcados con * son obligatorios.</p>
         <nav class="community-editor-tabs" aria-label="Secciones del inquilino">
           <button
             class="community-editor-tab active"
@@ -5400,7 +5462,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Copia de DNI / NIE / CIF</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="tenant:require-dni">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">
                       Documento de identidad del inquilino (PDF o JPG/PNG).
@@ -5477,7 +5544,12 @@
                   <div>
                     <div class="doc-card-title-row">
                       <h3 class="doc-card-title">Contrato de arrendamiento</h3>
-                      <span class="doc-required-tag">Obligatorio</span>
+                      <span class="doc-required-tag" data-require-doc="tenant:require-contract">
+                        Obligatorio
+                        <figure class="doc-required-figure" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                        </figure>
+                      </span>
                     </div>
                     <p class="doc-card-desc">Contrato firmado (PDF o JPG/PNG).</p>
                   </div>
@@ -6203,10 +6275,10 @@
                   aria-multiline="true"
                   aria-labelledby="property-notes-label"
                   data-placeholder="Escribe observaciones sobre el inmueble…"
-                  data-maxlength="500"
+                  data-maxlength="20000"
                 ></div>
               </div>
-              <textarea name="notes" id="property-notes-input" hidden maxlength="500"></textarea>
+              <textarea name="notes" id="property-notes-input" hidden maxlength="20000"></textarea>
             </div>
           </div>
         </section>
@@ -6283,10 +6355,9 @@
         </section>
         <section class="property-editor-pane" data-property-pane="finance" hidden>
           <div class="form-grid">
-            <p class="form-intro full">
-              La cuota y el estado de los pagos se calculan a partir de los recibos. Gestiona los
-              cobros desde el menú Cuotas, seleccionando la comunidad.
-            </p>
+            <div class="full">
+              <div id="property-editor-fees"></div>
+            </div>
             <label
               >Moneda (opcional)
               <select name="currency">
@@ -6299,7 +6370,7 @@
               >
             </label>
             <label
-              >Coeficiente de participación (%)<span data-coef-required> *</span>
+              ><span class="field-label-text">Coeficiente de participación (%)<span data-coef-required> *</span></span>
               <input
                 name="participationCoef"
                 inputmode="decimal"
@@ -6594,6 +6665,47 @@
                   stroke-linecap="round"
                   stroke-linejoin="round"
                 >
+                  <path d="M4 2h16v20l-4-2-4 2-4-2-4 2z"></path>
+                  <path d="M8 7h8"></path>
+                  <path d="M8 12h8"></path>
+                  <path d="M8 17h5"></path>
+                </svg>
+              </span>
+              <div>
+                <h3>
+                  Impuestos y recibos del inmueble
+                  <span class="doc-pane-count" id="property-tax-doc-count">0</span>
+                </h3>
+                <p class="detail-section-subtitle">
+                  IBI, plusvalía, tasa de basura y otros impuestos. Indicá el ejercicio antes de
+                  subir: cada recibo se archiva en la carpeta de ese año.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div class="property-tax-toolbar">
+            <label for="property-tax-year">Ejercicio fiscal</label>
+            <p class="property-tax-hint" id="property-tax-hint">
+              Elegí el año y subí cada recibo en su tarjeta. Podés cargar varios impuestos del mismo
+              ejercicio; el histórico queda separado por año (2026, 2025…).
+            </p>
+            <select id="property-tax-year" aria-describedby="property-tax-hint"></select>
+          </div>
+          <div class="property-tax-cards" id="property-tax-cards"></div>
+          <div class="property-docs-divider" aria-hidden="true"></div>
+          <div class="detail-section-heading doc-pane-heading">
+            <div class="doc-pane-title">
+              <span class="doc-pane-icon" aria-hidden="true">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
                   <path d="M3 21h18"></path>
                   <path d="M5 21V7l7-4 7 4v14"></path>
                   <path d="M9 21v-6h6v6"></path>
@@ -6601,7 +6713,7 @@
               </span>
               <div>
                 <h3>
-                  Documentación del inmueble
+                  Documentación tradicional
                   <span class="doc-pane-count" id="property-doc-count">0</span>
                 </h3>
                 <p class="detail-section-subtitle">
@@ -6875,6 +6987,46 @@
                   stroke-linecap="round"
                   stroke-linejoin="round"
                 >
+                  <path d="M4 2h16v20l-4-2-4 2-4-2-4 2z"></path>
+                  <path d="M8 7h8"></path>
+                  <path d="M8 12h8"></path>
+                  <path d="M8 17h5"></path>
+                </svg>
+              </span>
+              <div>
+                <h3>
+                  Impuestos del inmueble
+                  <span class="doc-pane-count" id="property-detail-tax-doc-count">0</span>
+                </h3>
+                <p class="detail-section-subtitle">
+                  Recibos de IBI, plusvalía, tasa de basura y otros impuestos, ordenados por
+                  ejercicio (sólo lectura).
+                </p>
+              </div>
+            </div>
+          </div>
+          <div class="property-tax-toolbar">
+            <label for="property-detail-tax-year">Ejercicio fiscal</label>
+            <p class="property-tax-hint" id="property-detail-tax-hint">
+              Consultá los recibos cargados en cada ejercicio (solo lectura).
+            </p>
+            <select id="property-detail-tax-year" aria-describedby="property-detail-tax-hint"></select>
+          </div>
+          <div class="property-tax-cards" id="property-detail-tax-cards"></div>
+          <div class="property-docs-divider" aria-hidden="true"></div>
+          <div class="detail-section-heading doc-pane-heading">
+            <div class="doc-pane-title">
+              <span class="doc-pane-icon" aria-hidden="true">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
                   <path d="M3 21h18"></path>
                   <path d="M5 21V7l7-4 7 4v14"></path>
                   <path d="M9 21v-6h6v6"></path>
@@ -6882,7 +7034,7 @@
               </span>
               <div>
                 <h3>
-                  Documentación del inmueble
+                  Documentación tradicional
                   <span class="doc-pane-count" id="property-detail-doc-count">0</span>
                 </h3>
                 <p class="detail-section-subtitle">
@@ -7535,6 +7687,7 @@
               <span class="email-badge-tag">EXPEDIENTE DE ASOCIADO</span>
             </div>
             <p class="email-salutation">Estimado Administrador,</p>
+            <div id="email-docs-body">
             <p>
               El usuario propietario <strong id="email-owner-name">Carlos Ruiz Mendoza</strong> con
               DNI <code id="email-owner-dni">47895231P</code>, perteneciente a la comunidad
@@ -7569,6 +7722,18 @@
                 <strong>Acción requerida:</strong> Por favor, acceda a la plataforma para verificar
                 el contenido documental y proceder a su <strong>aprobación oficial</strong> o, si
                 procede, solicitar subsanación al propietario.
+              </p>
+            </div>
+            </div>
+            <div id="email-change-body" hidden>
+              <p>
+                Se han modificado datos personales en un perfil. Este es el detalle de los cambios
+                registrados:
+              </p>
+              <div class="email-change-detail" id="email-change-detail"></div>
+              <p>
+                Revisa la ficha del propietario, inquilino o cuenta para comprobar que la
+                modificación es correcta.
               </p>
             </div>
           </div>

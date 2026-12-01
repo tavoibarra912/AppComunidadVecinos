@@ -479,6 +479,7 @@ test("finanzas: usa céntimos, cobros aplicados y repartos reales sin inventar e
     "report_arrears",
     "report_services",
     "report_comparison",
+    "report_members",
   ]) {
     const data = previewDataset(input(tableId));
     assert.ok(data.rows.length, tableId);
@@ -486,6 +487,16 @@ test("finanzas: usa céntimos, cobros aplicados y repartos reales sin inventar e
       const file = await exportDataset(input(tableId, { format, itemIds: [data.rows[0].id] }));
       assert.ok(file.buffer.length > 20, tableId + " " + format);
     }
+  }
+});
+
+test("informe censo de socios: una fila por propietario con condición e inmuebles", () => {
+  const data = previewDataset(input("report_members"));
+  assert.ok(data.rows.length);
+  for (const row of data.rows) {
+    assert.ok(row.name, "nombre");
+    assert.ok(["Asociado", "No asociado"].includes(row.member), "condición");
+    assert.equal(typeof row.propertiesCount, "number");
   }
 });
 

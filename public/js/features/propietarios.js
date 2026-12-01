@@ -1,5 +1,5 @@
 import { openCascadeWizard } from "./cascade-wizard.js";
-import { sanitizeHtml, escapeHtml, htmlToText } from "../html.js";
+import { sanitizeHtml, escapeHtml } from "../html.js";
 
 import { api } from "../api.js";
 import { mountFeeShortcut } from "./fees.js";
@@ -14,6 +14,7 @@ import {
   getCurrencies,
   PROPERTY_TYPE_LABELS,
   hasPermission,
+  roleHasPermission,
   requirePermission,
 } from "../state.js";
 import {
@@ -36,6 +37,7 @@ import {
   intentarCerrar,
 } from "../utils.js";
 import { setupTerritory, getLocationById, isValidPostalCode } from "../territory.js";
+import { REQUIRED_DOCUMENTS, missingRequiredDocuments } from "../document-requirements.js";
 import {
   ownerPropertyEditingLocked,
   ownershipChanged,
@@ -316,30 +318,16 @@ export function renderOwners() {
           value: (owner) => `${owner.name} ${owner.surname}`,
           defaultVisible: true,
           render: (owner) => {
-            const wrap = document.createElement("div");
             const name = document.createElement("span");
             name.className = "community-name";
             name.textContent = `${owner.name} ${owner.surname}`;
-            wrap.append(name);
-            if (owner.notes) {
-              const notes = document.createElement("span");
-              notes.className = "community-notes";
-              notes.textContent = htmlToText(owner.notes);
-              wrap.append(notes);
-            }
-            return wrap;
+            return name;
           },
         },
         {
           key: "dni",
           label: "DNI / NIE / CIF",
           value: (owner) => owner.dni,
-          render: (owner) => {
-            const badge = document.createElement("span");
-            badge.className = "dni-badge";
-            badge.textContent = owner.dni;
-            return badge;
-          },
         },
         {
           key: "address",
@@ -1759,6 +1747,25 @@ export function collectOwnerErrors() {
       "El IBAN debe tener formato español y superar la validación de control (ES + 22 dígitos).",
     );
     marks.push("iban");
+  }
+
+  // 7. Documentación obligatoria según los permisos del rol en Roles → Propietarios.
+  // Cuenta tanto el expediente fijo como los archivos de la biblioteca del
+  // propietario (por nombre de archivo o de carpeta).
+  const editingOwner = state.owners.find((owner) => owner.id === state.ui.editingOwnerId);
+  const ownerPermissions = new Set(
+    REQUIRED_DOCUMENTS.owner
+      .filter((requirement) => roleHasPermission(requirement.permission))
+      .map((requirement) => requirement.permission),
+  );
+  const missingOwnerDocs = missingRequiredDocuments("owner", ownerPermissions, {
+    embeddedDocuments: editingDocs.current,
+    libraryDocuments: editingOwner?.libraryDocuments,
+    folders: editingOwner?.documentFolders,
+  });
+  for (const label of missingOwnerDocs) {
+    errors.push(`El documento “${label}” es obligatorio. Súbalo antes de guardar.`);
+    marks.push("__tab:docs");
   }
 
   return { errors, marks, selectedLocation };

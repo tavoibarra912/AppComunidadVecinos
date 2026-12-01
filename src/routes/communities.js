@@ -15,6 +15,7 @@ import { entityRequiredError, trimEntityFields } from "../entity-validation.js";
 import { validateBrand } from "../branding.js";
 import { legalConfigFromValue, mergeLegalConfig, validateLegalConfig } from "../legal-config.js";
 import { registerCascadeRoutes } from "../cascade-delete.js";
+import { avisarCambioPerfil } from "../avisos-cambios.js";
 
 const router = Router();
 registerCascadeRoutes(router, "communities");
@@ -127,7 +128,23 @@ router.post("/", (req, res) => {
     data.emailVerified ? 1 : 0,
     data.emailVerifiedAt || "",
   );
-  res.status(201).json(findCommunity(id));
+  const creada = findCommunity(id);
+  res.once("finish", () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    avisarCambioPerfil({
+      tipo: "community",
+      antes: {},
+      despues: creada,
+      actor: req.user,
+      contexto: {
+        ownerId: "",
+        ownerName: creada.name,
+        ownerDni: creada.nif || "",
+        communityName: creada.name,
+      },
+    }).catch((error) => console.error("[avisos] alta de comunidad:", error.message));
+  });
+  res.status(201).json(creada);
 });
 
 router.put(
@@ -200,7 +217,23 @@ router.put(
       data.emailVerifiedAt || "",
       existing.id,
     );
-    res.json(findCommunity(existing.id));
+    const actualizada = findCommunity(existing.id);
+    res.once("finish", () => {
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      avisarCambioPerfil({
+        tipo: "community",
+        antes: existing,
+        despues: actualizada,
+        actor: req.user,
+        contexto: {
+          ownerId: "",
+          ownerName: actualizada.name,
+          ownerDni: actualizada.nif || "",
+          communityName: actualizada.name,
+        },
+      }).catch((error) => console.error("[avisos] cambio de comunidad:", error.message));
+    });
+    res.json(actualizada);
   }),
 );
 
