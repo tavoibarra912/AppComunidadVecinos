@@ -1139,7 +1139,17 @@ function renderPanel(root, ctx) {
             .slice((ctx.page - 1) * ctx.pageSize, ctx.page * ctx.pageSize)
             .map((r) => [
               `<strong>${esc(r.snapshot.property)}</strong><small>${esc(r.snapshot.community)}</small>`,
-              `${esc(r.concept || r.period)}<small>${esc(date(r.dueDate))}</small>`,
+              `${esc(r.concept || r.period)}<small>${esc(date(r.dueDate))}</small>${
+                r.kind === "service"
+                  ? serviceReadingsHtml([
+                      {
+                        previous: r.snapshot.serviceReadingPrevious,
+                        current: r.snapshot.serviceReadingCurrent,
+                        consumption: r.snapshot.serviceReadingConsumption,
+                      },
+                    ])
+                  : ""
+              }`,
               money(r.amount),
               money(r.outstanding),
               status(r),
@@ -1278,6 +1288,35 @@ function formatReading(value) {
     })
     .replace(/\u00a0/g, " ");
 }
+/** Lectura de contador legible: anterior → actual · consumo. */
+function serviceReadingLine(previous, current, consumption) {
+  const values = [previous, current, consumption];
+  if (values.every((value) => value === null || value === undefined)) return "";
+  const text = (value) =>
+    value === null || value === undefined ? "—" : `${formatReading(value)} m³`;
+  return `${text(previous)} → ${text(current)} · consumo ${text(consumption)}`;
+}
+
+/**
+ * Descripción con la lectura de cada inmueble dentro del listado de Servicios.
+ * Se usa la misma línea en la fila del recibo de servicio, que ya es de un inmueble.
+ */
+function serviceReadingsHtml(items) {
+  const rows = (items || [])
+    .map((item) => ({
+      plot: item?.plot || "",
+      text: serviceReadingLine(item?.previous, item?.current, item?.consumption),
+    }))
+    .filter((row) => row.text);
+  if (!rows.length) return "";
+  return `<span class="fee-service-readings" title="Lectura anterior → lectura actual · consumo por inmueble">${rows
+    .map(
+      (row) =>
+        `<span class="fee-service-reading">${row.plot ? `<strong>${esc(row.plot)}</strong> ` : ""}${row.text}</span>`,
+    )
+    .join("")}</span>`;
+}
+
 function defaultAssessmentDueDate() {
   const due = new Date(`${madridDate()}T12:00:00Z`);
   due.setUTCDate(due.getUTCDate() + 30);
@@ -1642,7 +1681,7 @@ function serviceSection(root, ctx) {
       table(
         ["Servicio", "Periodo / vencimiento", "Total", "Reparto", "Recibos", "Estado", "Acción"],
         list.map((service) => [
-          `<strong>${esc(service.serviceLabel)}</strong><small>${esc(service.supplier || service.invoiceNumber || service.concept)}</small>`,
+          `<strong>${esc(service.serviceLabel)}</strong><small>${esc(service.supplier || service.invoiceNumber || service.concept)}</small>${serviceReadingsHtml(service.readingSummary)}`,
           `${esc(service.period)}<small>Vence ${esc(date(service.dueDate))}</small>`,
           money(service.totalAmount),
           `${esc(serviceMethods[service.method] || service.method)}<small>${esc(serviceBillings[service.billing] || service.billing)}</small>`,
@@ -2090,7 +2129,7 @@ function informativeServiceSection(root, data, ctx) {
       list.map((service) => {
         const mine = (service.properties || []).reduce((sum, property) => sum + property.amount, 0);
         return [
-          `<strong>${esc(service.serviceLabel)}</strong><small>${esc(service.supplier || service.invoiceNumber || service.concept)}</small>`,
+          `<strong>${esc(service.serviceLabel)}</strong><small>${esc(service.supplier || service.invoiceNumber || service.concept)}</small>${serviceReadingsHtml(service.properties)}`,
           `${esc(service.period)}<small>Vence ${esc(date(service.dueDate))}</small>`,
           money(service.totalAmount),
           `${money(mine)}<small>${esc(

@@ -1163,6 +1163,34 @@ test("servicios UI: pestaña propia, listado y editor integrado que conserva el 
   }
 });
 
+test("servicios UI: el listado muestra la lectura anterior, actual y consumo de cada inmueble", async () => {
+  const f = serviceFixture();
+  try {
+    f.data.services[0].method = "reading";
+    f.data.services[0].readingSummary = [
+      {
+        propertyId: "p1",
+        plot: "Parcela 1",
+        previous: 100000,
+        current: 120000,
+        consumption: 20000,
+      },
+      { propertyId: "p2", plot: "Parcela 2", previous: 5000, current: 12000, consumption: 7000 },
+    ];
+    f.data.receipts.push(f.serviceReceipt);
+    await openServices(f);
+    const list = f.w.document.querySelector(".fee-services");
+    const readings = [...list.querySelectorAll(".fee-service-reading")];
+    assert.equal(readings.length, 2, "faltaron las lecturas por inmueble en el listado");
+    assert.match(readings[0].textContent, /Parcela 1 100 m³ → 120 m³ · consumo 20 m³/);
+    assert.match(readings[1].textContent, /Parcela 2 5 m³ → 12 m³ · consumo 7 m³/);
+    const receipts = f.w.document.querySelector(".fee-receipts-results");
+    assert.match(receipts.textContent, /100 m³ → 120 m³ · consumo 20 m³/);
+  } finally {
+    f.dom.window.close();
+  }
+});
+
 test("servicios UI: carga lecturas, propone la anterior, calcula consumo y guarda el reparto", async () => {
   const f = serviceFixture();
   try {
