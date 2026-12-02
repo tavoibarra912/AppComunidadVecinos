@@ -1001,7 +1001,21 @@
           >
             <h3 id="privacy-notice-admin-title">Aviso de privacidad y aceptaciones</h3>
             <p class="form-intro" id="privacy-notice-admin-summary"></p>
-            <div id="privacy-notice-acceptances" class="privacy-acceptance-wrap"></div>
+            <div class="privacy-acceptance-wrap" id="privacy-acceptance-wrap">
+              <table class="privacy-acceptance-table" id="privacy-acceptance-table">
+                <caption class="sr-only">
+                  Aceptaciones de la versión vigente del aviso de privacidad
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Cuenta</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Fecha de aceptación</th>
+                  </tr>
+                </thead>
+                <tbody id="privacy-notice-acceptances"></tbody>
+              </table>
+            </div>
             <details id="privacy-notice-publish">
               <summary>Publicar una versión nueva</summary>
               <form id="privacy-publish-form" class="form-grid" novalidate>
