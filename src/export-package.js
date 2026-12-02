@@ -22,7 +22,7 @@ const parse = (value, fallback) => {
 
 function publicCommunity(row) {
   if (!row) return null;
-  const { logoDataUrl: _logo, ...community } = row;
+  const { logoDataUrl: _logo, documents: _documents, ...community } = row;
   return {
     ...community,
     legalConfig: parse(row.legalConfig, {}),

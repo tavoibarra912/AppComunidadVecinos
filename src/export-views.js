@@ -151,18 +151,23 @@ export const TABLE_VIEWS = {
     ],
     (user) => {
       const { visible, permits } = context(user);
-      return visible.communities.map((c) => ({
-        ...c,
-        ...Object.fromEntries(
-          ["id", "name", "nif", "address", "city", "province", "postalCode", "email", "phone"].map(
-            (k) => [k, c[k] || ""],
+      return visible.communities.map((c) => {
+        // La configuración viaja en su propio bloque; la tabla no debe repetir
+        // adjuntos embebidos ni el logo en base64.
+        const { documents: _documents, logoDataUrl: _logo, ...community } = c;
+        return {
+          ...community,
+          ...Object.fromEntries(
+            ["id", "name", "nif", "address", "city", "province", "postalCode", "email", "phone"].map(
+              (k) => [k, c[k] || ""],
+            ),
           ),
-        ),
-        communityId: c.id,
-        __groupValues: { name: c.name },
-        name: c.name + (c.notes ? "\n" + richTextToPlainText(c.notes) : ""),
-        properties: visible.properties.filter((p) => p.communityId === c.id).length,
-      }));
+          communityId: c.id,
+          __groupValues: { name: c.name },
+          name: c.name + (c.notes ? "\n" + richTextToPlainText(c.notes) : ""),
+          properties: visible.properties.filter((p) => p.communityId === c.id).length,
+        };
+      });
     },
   ),
   properties: table(
@@ -261,39 +266,73 @@ export const TABLE_VIEWS = {
       ["docs", "Documentación"],
       ["contact", "Contacto"],
     ],
-    (user) => {
+    (user, filters = {}) => {
       const { visible, permits } = context(user);
+      const targetCommunityId =
+        typeof filters.communityId === "string" ? filters.communityId : "";
+      const communityName = (id) =>
+        visible.communities.find((community) => community.id === id)?.name || "";
       return visible.owners
         .filter((o) => permits("owner:read", o.id))
-        .map((o) => {
-          const props = linkedProperties(o, visible);
-          return {
-            ...o,
-            id: o.id,
-            __groupValues: { name: `${o.name} ${o.surname}` },
-            communityIds: [...new Set(props.map((p) => p.communityId))],
-            community:
-              [
-                ...new Set(
-                  props
-                    .map(
-                      (p) =>
-                        p.communityName ||
-                        visible.communities.find((c) => c.id === p.communityId)?.name,
-                    )
-                    .filter(Boolean),
-                ),
-              ].join(", ") || "Sin comunidad",
-            properties: props.map((p) => p.plot).join(", ") || "Sin inmuebles",
-            name: name(o),
-            notes: o.notes ? richTextToPlainText(o.notes) : "",
-            dni: o.dni,
-            address: o.address,
-            city: o.city,
-            member: o.isMember ? "Asociado" : "No asociado",
-            docs: docStatus(o),
-            contact: `${o.phone || ""} ${o.email || ""}`,
-          };
+        .flatMap((o) => {
+          const allProperties = linkedProperties(o, visible);
+          const properties = targetCommunityId
+            ? allProperties.filter((p) => p.communityId === targetCommunityId)
+            : allProperties;
+          // Un socio sin inmueble sigue perteneciendo a su comunidad; un titular
+          // con inmuebles en varias solo entra en el paquete donde los tiene.
+          if (
+            targetCommunityId &&
+            !properties.length &&
+            o.communityId !== targetCommunityId
+          )
+            return [];
+          const primary =
+            properties.find((p) => p.id === o.propertyId) || properties[0] || null;
+          const { documents: _documents, ...owner } = o;
+          return [
+            {
+              ...owner,
+              id: o.id,
+              __groupValues: { name: `${o.name} ${o.surname}` },
+              communityIds: targetCommunityId
+                ? [targetCommunityId]
+                : [...new Set(allProperties.map((p) => p.communityId).filter(Boolean))],
+              communityId: targetCommunityId || o.communityId,
+              communityName: targetCommunityId
+                ? communityName(targetCommunityId)
+                : o.communityName,
+              community: targetCommunityId
+                ? communityName(targetCommunityId) || "Sin comunidad"
+                : [
+                    ...new Set(
+                      allProperties
+                        .map((p) => p.communityName || communityName(p.communityId))
+                        .filter(Boolean),
+                    ),
+                  ].join(", ") || "Sin comunidad",
+              properties: properties.map((p) => p.plot).join(", ") || "Sin inmuebles",
+              propertyIds: properties.map((p) => p.id),
+              propertyId: primary?.id || "",
+              plot: primary?.plot || "",
+              propertyType: primary?.propertyType || "",
+              cadastralRef: primary?.cadastralRef || "",
+              registryNumber: primary?.registryNumber || "",
+              floor: primary?.floor || "",
+              door: primary?.door || "",
+              areaM2: primary?.areaM2 || "",
+              participationCoef: primary?.participationCoef || "",
+              propertyUse: primary?.propertyUse || "",
+              name: name(o),
+              notes: o.notes ? richTextToPlainText(o.notes) : "",
+              dni: o.dni,
+              address: o.address,
+              city: o.city,
+              member: o.isMember ? "Asociado" : "No asociado",
+              docs: docStatus(o),
+              contact: `${o.phone || ""} ${o.email || ""}`,
+            },
+          ];
         });
     },
   ),
@@ -312,8 +351,9 @@ export const TABLE_VIEWS = {
       const { visible, permits } = context(user);
       return visible.tenants.map((t) => {
         const p = visible.properties.find((p) => p.id === t.propertyId);
+        const { documents: _documents, ...tenant } = t;
         return {
-          ...t,
+          ...tenant,
           id: t.id,
           __groupValues: { name: `${t.name} ${t.surname} ${t.documentId || ""}` },
           communityId: p?.communityId || "",
@@ -599,6 +639,8 @@ export const TABLE_VIEWS = {
     (user, filters = {}) => {
       const { visible, permits } = context(user);
       const output = [];
+      const targetCommunityId =
+        typeof filters.communityId === "string" ? filters.communityId : "";
       const propertyCommunity = new Map(
         visible.properties.map((property) => [property.id, property.communityId]),
       );
@@ -606,8 +648,8 @@ export const TABLE_VIEWS = {
         if (!entity) return [];
         if (kind === "community") return [entity.id];
         if (kind === "property") return [entity.communityId].filter(Boolean);
-        if (kind === "owner")
-          return [
+        if (kind === "owner") {
+          const ids = [
             ...new Set(
               [
                 entity.communityId,
@@ -615,6 +657,8 @@ export const TABLE_VIEWS = {
               ].filter(Boolean),
             ),
           ];
+          return targetCommunityId ? ids.filter((id) => id === targetCommunityId) : ids;
+        }
         return [propertyCommunity.get(entity.propertyId)].filter(Boolean);
       };
       for (const [kind, entities] of [
@@ -623,7 +667,11 @@ export const TABLE_VIEWS = {
         ["owner", visible.owners],
         ["tenant", visible.tenants],
       ]) {
-        const ids = entities.filter((e) => permits("document:read", e.id)).map((e) => e.id);
+        const byId = new Map(entities.map((entity) => [entity.id, entity]));
+        const scopedEntities = targetCommunityId
+          ? entities.filter((entity) => communityIdsFor(kind, entity).includes(targetCommunityId))
+          : entities;
+        const ids = scopedEntities.filter((e) => permits("document:read", e.id)).map((e) => e.id);
         for (const category of ["document", "statutes"]) {
           if (kind !== "community" && category === "statutes") continue;
           output.push(
@@ -631,14 +679,8 @@ export const TABLE_VIEWS = {
               id: d.id,
               entityType: kind,
               entityId: d.entityId,
-              communityId: communityIdsFor(
-                kind,
-                entities.find((entity) => entity.id === d.entityId),
-              )[0] || "",
-              communityIds: communityIdsFor(
-                kind,
-                entities.find((entity) => entity.id === d.entityId),
-              ),
+              communityId: communityIdsFor(kind, byId.get(d.entityId))[0] || "",
+              communityIds: communityIdsFor(kind, byId.get(d.entityId)),
               category,
               folderId: d.folderId,
               fileName: d.fileName,
@@ -654,15 +696,8 @@ export const TABLE_VIEWS = {
             id: f.id,
             entityType: kind,
             entityId: f.entityId,
-            communityId:
-              communityIdsFor(
-                kind,
-                entities.find((entity) => entity.id === f.entityId),
-              )[0] || "",
-            communityIds: communityIdsFor(
-              kind,
-              entities.find((entity) => entity.id === f.entityId),
-            ),
+            communityId: communityIdsFor(kind, byId.get(f.entityId))[0] || "",
+            communityIds: communityIdsFor(kind, byId.get(f.entityId)),
             category: f.category,
             folderId: f.parentId,
             fileName: f.name,

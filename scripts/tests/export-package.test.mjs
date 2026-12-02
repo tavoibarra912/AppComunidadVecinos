@@ -127,3 +127,116 @@ test("paquete completo: aísla comunidades y añade los bloques de plataforma so
   assert.ok(platformZip.file("json/audit.json"));
   assert.ok(platformZip.file("json/platform-communities.json"));
 });
+
+test("paquete completo: un propietario con inmuebles en dos comunidades no arrastra la otra", async () => {
+  const ownerId = "own-seed-1";
+  const homePropertyId = "prop-seed-1";
+  const crossPropertyId = "prop-cross-community-2";
+  const owner = db.prepare("SELECT * FROM owners WHERE id=?").get(ownerId);
+  assert.ok(owner, "la prueba necesita el propietario demo");
+
+  db.prepare(
+    `INSERT INTO properties
+       (id, communityId, communityName, ownerIds, ownerPercentages, propertyType, plot,
+        address, cadastralRef, registryNumber, floor, door, areaM2, participationCoef,
+        propertyUse, city, province, postalCode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    crossPropertyId,
+    "com-seed-2",
+    "Edificio Los Olivos",
+    JSON.stringify([ownerId]),
+    JSON.stringify({ [ownerId]: 100 }),
+    "vivienda",
+    "Piso Cruzado 99",
+    "Avenida de Otra Comunidad, 99",
+    "CROSS-COMMUNITY-99",
+    "999",
+    "9",
+    "C",
+    "90",
+    "9.0000",
+    "residencial",
+    "Pozuelo de Alarcón",
+    "Madrid",
+    "28224",
+  );
+  db.prepare("UPDATE owners SET propertyIds=? WHERE id=?").run(
+    JSON.stringify([...new Set([...JSON.parse(owner.propertyIds || "[]"), crossPropertyId])]),
+    ownerId,
+  );
+
+  const insertDocument = db.prepare(
+    `INSERT INTO documents
+       (id, entityType, entityId, folderId, category, fileName, fileType, fileSize,
+        uploadedAt, uploadedBy, uploadedByName, storedName)
+     VALUES (?, ?, ?, '', 'document', ?, 'application/pdf', 123, ?, 'admin', 'Administrador', ?)`,
+  );
+  insertDocument.run(
+    "doc-cross-owner",
+    "owner",
+    ownerId,
+    "Documento del titular en dos comunidades.pdf",
+    "2026-12-02T10:00:00.000Z",
+    "stored-doc-cross-owner",
+  );
+  insertDocument.run(
+    "doc-cross-property-2",
+    "property",
+    crossPropertyId,
+    "Documento privado de la otra comunidad.pdf",
+    "2026-12-02T10:01:00.000Z",
+    "stored-doc-cross-property-2",
+  );
+
+  const first = await buildExportPackage({
+    user: admin,
+    scope: "community",
+    communityId: "com-seed-1",
+  });
+  const firstZip = await JSZip.loadAsync(first.buffer);
+  const firstOwners = await readJson(firstZip, "json/owners.json");
+  const firstOwner = firstOwners.rows.find((row) => row.id === ownerId);
+  assert.ok(firstOwner, "el propietario debe seguir en su comunidad de origen");
+  assert.deepEqual(firstOwner.propertyIds, [homePropertyId]);
+  assert.deepEqual(firstOwner.communityIds, ["com-seed-1"]);
+  assert.equal(firstOwner.communityId, "com-seed-1");
+  assert.equal(firstOwner.community, "Residencial Peñarrubia");
+  assert.equal(firstOwner.propertyId, homePropertyId);
+  assert.equal(firstOwner.plot, "Parcela 14");
+  assert.ok(!firstOwner.properties.includes("Piso Cruzado 99"));
+  assert.equal(firstOwner.documents, undefined, "no debe incluir adjuntos embebidos");
+
+  const firstDocuments = await readJson(firstZip, "json/documents.json");
+  const firstOwnerDocument = firstDocuments.rows.find((row) => row.id === "doc-cross-owner");
+  assert.ok(firstOwnerDocument, "el documento del titular debe estar en su comunidad");
+  assert.equal(firstOwnerDocument.communityId, "com-seed-1");
+  assert.deepEqual(firstOwnerDocument.communityIds, ["com-seed-1"]);
+  assert.ok(
+    !firstDocuments.rows.some((row) => row.id === "doc-cross-property-2"),
+    "el documento del inmueble de la otra comunidad no debe viajar",
+  );
+
+  const second = await buildExportPackage({
+    user: admin,
+    scope: "community",
+    communityId: "com-seed-2",
+  });
+  const secondZip = await JSZip.loadAsync(second.buffer);
+  const secondOwners = await readJson(secondZip, "json/owners.json");
+  const secondOwner = secondOwners.rows.find((row) => row.id === ownerId);
+  assert.ok(secondOwner, "el propietario debe aparecer en la segunda comunidad");
+  assert.deepEqual(secondOwner.propertyIds, [crossPropertyId]);
+  assert.deepEqual(secondOwner.communityIds, ["com-seed-2"]);
+  assert.equal(secondOwner.communityId, "com-seed-2");
+  assert.equal(secondOwner.community, "Edificio Los Olivos");
+  assert.equal(secondOwner.plot, "Piso Cruzado 99");
+  assert.ok(!secondOwner.properties.includes("Parcela 14"));
+
+  const secondDocuments = await readJson(secondZip, "json/documents.json");
+  assert.ok(secondDocuments.rows.some((row) => row.id === "doc-cross-property-2"));
+  assert.deepEqual(
+    secondDocuments.rows.find((row) => row.id === "doc-cross-owner").communityIds,
+    ["com-seed-2"],
+  );
+});
