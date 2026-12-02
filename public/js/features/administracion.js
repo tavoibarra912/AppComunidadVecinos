@@ -364,9 +364,9 @@ async function renderPrivacyPanel() {
   const panel = document.querySelector("#privacy-notice-panel");
   const summary = document.querySelector("#privacy-notice-admin-summary");
   const list = document.querySelector("#privacy-notice-acceptances");
-  list?.classList.add("privacy-acceptance-list");
+  const table = document.querySelector("#privacy-acceptance-table");
   const form = document.querySelector("#privacy-publish-form");
-  if (!panel || !summary || !list) return;
+  if (!panel || !summary || !list || !table) return;
   if (!hasPermission("admin:users")) {
     panel.hidden = true;
     return;
@@ -379,26 +379,38 @@ async function renderPrivacyPanel() {
     return;
   }
   panel.hidden = false;
+  table.hidden = !data.current;
   if (!data.current) {
     summary.textContent = "No hay ninguna versión del aviso publicada.";
     list.replaceChildren();
     return;
   }
   summary.textContent = `Versión ${data.current.version}, publicada el ${new Date(data.current.publishedAt).toLocaleDateString("es-ES")}. ${data.accepted} de ${data.total} cuentas han aceptado esta versión; ${data.pending} pendientes.`;
-  const items = data.accounts.map((account) => {
-    const li = document.createElement("li");
-    const name = document.createElement("span");
-    name.textContent =
-      [account.usuario, account.email].filter(Boolean).join(" · ") || account.id;
+  const rows = data.accounts.map((account) => {
+    const row = document.createElement("tr");
+    const accountCell = document.createElement("td");
+    const accountBox = document.createElement("span");
+    accountBox.className = "privacy-acceptance-account";
+    const username = document.createElement("strong");
+    username.textContent = account.usuario || account.email || account.id;
+    const email = document.createElement("span");
+    email.textContent = account.email || "Sin correo";
+    accountBox.append(username, email);
+    accountCell.append(accountBox);
+    const stateCell = document.createElement("td");
     const stateLabel = document.createElement("span");
-    stateLabel.className = account.acceptedAt ? "doc-approved" : "community-notes";
-    stateLabel.textContent = account.acceptedAt
-      ? `Aceptada el ${new Date(account.acceptedAt).toLocaleDateString("es-ES")}`
-      : "Pendiente";
-    li.append(name, stateLabel);
-    return li;
+    stateLabel.className = `status-badge ${account.acceptedAt ? "doc-approved" : "doc-pending-admin"}`;
+    stateLabel.textContent = account.acceptedAt ? "Aceptada" : "Pendiente";
+    stateCell.append(stateLabel);
+    const dateCell = document.createElement("td");
+    dateCell.className = "privacy-acceptance-date";
+    dateCell.textContent = account.acceptedAt
+      ? new Date(account.acceptedAt).toLocaleDateString("es-ES")
+      : "—";
+    row.append(accountCell, stateCell, dateCell);
+    return row;
   });
-  list.replaceChildren(...items);
+  list.replaceChildren(...rows);
   // El texto se precarga una sola vez: mientras se edita no se pisa.
   if (form && !form.elements.text.value.trim()) {
     try {
