@@ -3392,18 +3392,29 @@ select {
 }
 
 /* Modal de Correo Electrónico Recibido por el Administrador */
-.email-modal-content {
-  max-width: 680px;
+#admin-email-dialog {
+  width: min(820px, calc(100vw - 24px));
+}
+
+#admin-email-dialog .dialog-content.email-modal-content {
+  max-width: none;
+  width: 100%;
+  max-height: calc(100dvh - 32px);
   padding: 24px 30px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .email-envelope {
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  overflow: hidden;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .email-meta-bar {
@@ -3423,6 +3434,7 @@ select {
 
 .email-meta-label {
   width: 55px;
+  flex: 0 0 55px;
   color: #64748b;
   font-weight: 600;
 }
@@ -3447,14 +3459,17 @@ select {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   border-bottom: 2px solid #f1f5f9;
   padding-bottom: 12px;
   margin-bottom: 18px;
 }
 
 .email-brand-logo {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--nav);
 }
 
@@ -3470,6 +3485,8 @@ select {
   padding: 3px 8px;
   border-radius: 4px;
   letter-spacing: 0.05em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .email-salutation {
@@ -3484,15 +3501,30 @@ select {
 
 .email-docs-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 12px;
+}
+
+.email-docs-table th:nth-child(1) {
+  width: 32%;
+}
+
+.email-docs-table th:nth-child(2) {
+  width: 24%;
+}
+
+.email-docs-table th:nth-child(3),
+.email-docs-table th:nth-child(4) {
+  width: 22%;
 }
 
 .email-docs-table th,
 .email-docs-table td {
   border: 1px solid #e2e8f0;
-  padding: 8px 12px;
+  padding: 8px 10px;
   text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .email-docs-table th {
@@ -3513,6 +3545,32 @@ select {
 
 .email-alert-notice p {
   margin: 0;
+}
+
+#admin-email-dialog .email-dialog-actions {
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 0;
+  flex: 0 0 auto;
+}
+
+#admin-email-dialog .email-dialog-actions > * {
+  height: 38px;
+  min-height: 38px;
+}
+
+#admin-email-dialog .email-dialog-actions > .icon-action-btn {
+  width: 38px;
+  min-width: 38px;
+  padding: 0;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+#admin-email-dialog .email-dialog-actions .primary-button {
+  padding: 0 16px;
 }
 
 /* Buzón de Notificaciones */
