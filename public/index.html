@@ -19,7 +19,7 @@
     />
     <title>__BRAND_TITLE__</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="stylesheet" href="styles.css?v=18" />
+    <link rel="stylesheet" href="styles.css?v=19" />
     <link rel="stylesheet" href="communication.css?v=6" />
     <link rel="stylesheet" href="notifications.css?v=6" />
     <link rel="stylesheet" href="fees.css?v=6" />
@@ -948,6 +948,25 @@
         </nav>
 
         <section class="admin-pane" data-admin-pane="usuarios">
+          <nav class="community-editor-tabs admin-subtabs" aria-label="Secciones de usuarios">
+            <button
+              class="community-editor-tab active"
+              type="button"
+              data-users-tab="cuentas"
+              aria-selected="true"
+            >
+              Cuentas
+            </button>
+            <button
+              class="community-editor-tab"
+              type="button"
+              data-users-tab="privacidad"
+              aria-selected="false"
+            >
+              Aviso de privacidad y aceptaciones
+            </button>
+          </nav>
+          <div data-users-pane="cuentas">
           <div class="heading-actions">
             <button
               class="icon-action-btn btn-add"
@@ -972,6 +991,8 @@
               </svg>
             </button>
           </div>
+          </div>
+          <div data-users-pane="privacidad" hidden>
           <section
             class="deletion-requests privacy-notice-admin"
             id="privacy-notice-panel"
@@ -1010,6 +1031,8 @@
               </form>
             </details>
           </section>
+          </div>
+          <div data-users-pane="cuentas">
           <section
             class="deletion-requests"
             id="deletion-requests-panel"
@@ -1030,6 +1053,7 @@
             </label>
           </div>
           <div id="usuarios-table"></div>
+          </div>
         </section>
 
         <section class="admin-pane" data-admin-pane="roles" hidden>

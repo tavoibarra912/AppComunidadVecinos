@@ -109,6 +109,16 @@ const projectionReceipt = (r) => ({
   outstanding: euro(r.outstanding),
   status: receiptLabels[r.status],
   owners: r.snapshot.owners.map((o) => o.name).join(", "),
+  proofs: (r.proofs || []).map((proof) => ({
+    id: proof.id,
+    ownerId: proof.ownerId,
+    fileName: proof.fileName,
+    mime: proof.mime,
+    status: proof.status,
+    note: proof.note,
+    createdAt: proof.createdAt,
+    reviewedAt: proof.reviewedAt,
+  })),
 });
 const receiptColumns = [
   ["location", "Comunidad / inmueble"],
@@ -142,6 +152,7 @@ export const TABLE_VIEWS = {
     (user) => {
       const { visible, permits } = context(user);
       return visible.communities.map((c) => ({
+        ...c,
         ...Object.fromEntries(
           ["id", "name", "nif", "address", "city", "province", "postalCode", "email", "phone"].map(
             (k) => [k, c[k] || ""],
@@ -190,6 +201,7 @@ export const TABLE_VIEWS = {
         const unitIndex = units.findIndex((item) => item.id === p.id);
         const parcelRef = parcelById.get(p.parcelId)?.cadastralRef || p.cadastralRef || "";
         return {
+          ...p,
           id: p.id,
           __groupValues: { parcelRef, plot: p.plot },
           communityId: p.communityId,
@@ -256,6 +268,7 @@ export const TABLE_VIEWS = {
         .map((o) => {
           const props = linkedProperties(o, visible);
           return {
+            ...o,
             id: o.id,
             __groupValues: { name: `${o.name} ${o.surname}` },
             communityIds: [...new Set(props.map((p) => p.communityId))],
@@ -300,6 +313,7 @@ export const TABLE_VIEWS = {
       return visible.tenants.map((t) => {
         const p = visible.properties.find((p) => p.id === t.propertyId);
         return {
+          ...t,
           id: t.id,
           __groupValues: { name: `${t.name} ${t.surname} ${t.documentId || ""}` },
           communityId: p?.communityId || "",
@@ -524,6 +538,7 @@ export const TABLE_VIEWS = {
         .filter((c) => canManage(user, c.id, policy))
         .flatMap((c) =>
           plans(c.id).map((p) => ({
+            ...p,
             id: p.id,
             communityId: c.id,
             effectiveFrom: p.effectiveFrom,
@@ -554,6 +569,7 @@ export const TABLE_VIEWS = {
       return allPosts()
         .filter((p) => canRead(user, p, policy))
         .map((p) => ({
+          ...p,
           id: p.id,
           communityId: p.communityId,
           title: p.title,
@@ -583,6 +599,24 @@ export const TABLE_VIEWS = {
     (user, filters = {}) => {
       const { visible, permits } = context(user);
       const output = [];
+      const propertyCommunity = new Map(
+        visible.properties.map((property) => [property.id, property.communityId]),
+      );
+      const communityIdsFor = (kind, entity) => {
+        if (!entity) return [];
+        if (kind === "community") return [entity.id];
+        if (kind === "property") return [entity.communityId].filter(Boolean);
+        if (kind === "owner")
+          return [
+            ...new Set(
+              [
+                entity.communityId,
+                ...(entity.propertyIds || []).map((id) => propertyCommunity.get(id)),
+              ].filter(Boolean),
+            ),
+          ];
+        return [propertyCommunity.get(entity.propertyId)].filter(Boolean);
+      };
       for (const [kind, entities] of [
         ["community", visible.communities],
         ["property", visible.properties],
@@ -597,6 +631,14 @@ export const TABLE_VIEWS = {
               id: d.id,
               entityType: kind,
               entityId: d.entityId,
+              communityId: communityIdsFor(
+                kind,
+                entities.find((entity) => entity.id === d.entityId),
+              )[0] || "",
+              communityIds: communityIdsFor(
+                kind,
+                entities.find((entity) => entity.id === d.entityId),
+              ),
               category,
               folderId: d.folderId,
               fileName: d.fileName,
@@ -612,6 +654,15 @@ export const TABLE_VIEWS = {
             id: f.id,
             entityType: kind,
             entityId: f.entityId,
+            communityId:
+              communityIdsFor(
+                kind,
+                entities.find((entity) => entity.id === f.entityId),
+              )[0] || "",
+            communityIds: communityIdsFor(
+              kind,
+              entities.find((entity) => entity.id === f.entityId),
+            ),
             category: f.category,
             folderId: f.parentId,
             fileName: f.name,
@@ -795,6 +846,8 @@ TABLE_VIEWS.receipt_payments = table(
     receiptRows(user).flatMap((r) =>
       r.payments.map((p) => ({
         id: `${r.id}:${p.id}`,
+        receiptId: r.id,
+        paymentId: p.id,
         communityId: r.communityId,
         paidOn: p.paidOn,
         method:

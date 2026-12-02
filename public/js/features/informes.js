@@ -1,6 +1,7 @@
 import { state, getCurrentUser, hasPermission } from "../state.js";
 import { createDataTable } from "../table.js";
 import { createExportDropdown } from "../export-client.js";
+import { toast } from "../utils.js";
 
 const REPORTS = [
   {
@@ -685,6 +686,57 @@ async function fetchReportRows(reportId, communityId) {
 }
 
 /** Imprime el informe activo completo: cabecera, KPIs, gráfica y todas las filas. */
+async function downloadCompletePackage(button) {
+  const user = getCurrentUser();
+  const scope = selectedCommunityId ? "community" : "platform";
+  if (!selectedCommunityId && user?.rol !== "super_admin") {
+    toast("Elegí una comunidad para descargar su paquete completo.");
+    return;
+  }
+  const communityName = selectedCommunityId
+    ? state.communities?.find((community) => community.id === selectedCommunityId)?.name ||
+      "la comunidad seleccionada"
+    : "toda la plataforma";
+  if (
+    !window.confirm(
+      `Se generará un ZIP con los datos autorizados de ${communityName}. Puede contener datos personales y financieros confidenciales. ¿Continuar?`,
+    )
+  )
+    return;
+
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Generando paquete…";
+  try {
+    const response = await fetch("/api/export/package", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope, communityId: selectedCommunityId }),
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(detail.error || "No se pudo generar el paquete completo.");
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const filename = /filename="([^"]+)"/.exec(disposition)?.[1] || "paquete-completo.zip";
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Paquete completo descargado.");
+  } catch (error) {
+    toast(error.message || "No se pudo generar el paquete completo.");
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
 function printActiveReport() {
   const report = REPORTS[activeReportIndex];
   if (!report) return;
@@ -742,6 +794,8 @@ function printActiveReport() {
       const tr = document.createElement("tr");
       columns.forEach((column) => {
         const td = document.createElement("td");
+        // Nombre y dirección se imprimen sin partirse en dos líneas.
+        td.className = `reports-print-cell-${column.key}`;
         const value = column.value(row);
         td.textContent = value === null || value === undefined ? "" : String(value);
         tr.append(td);
@@ -883,6 +937,17 @@ export function renderInformesPage() {
     '<rect x="6" y="14" width="12" height="8" /></svg>';
   printBtn.addEventListener("click", printActiveReport);
   toolbar.appendChild(printBtn);
+
+  if (hasPermission("export:read")) {
+    const packageBtn = document.createElement("button");
+    packageBtn.type = "button";
+    packageBtn.className = "secondary-button reports-package-btn";
+    packageBtn.textContent = "Paquete completo";
+    packageBtn.title =
+      "Descarga un ZIP con todos los datos autorizados de la comunidad o de la plataforma.";
+    packageBtn.addEventListener("click", () => downloadCompletePackage(packageBtn));
+    toolbar.appendChild(packageBtn);
+  }
 
   root.appendChild(toolbar);
 

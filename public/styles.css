@@ -1407,6 +1407,14 @@ td {
   color: #64748b;
 }
 
+/* El censo necesita nombre y dirección en una sola línea también en pantalla. */
+@media (min-width: 900px) {
+  .reports-table-mount td[data-col="name"],
+  .reports-table-mount td[data-col="address"] {
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 640px) {
   .reports-bar-row {
     grid-template-columns: minmax(80px, 110px) minmax(60px, 1fr) auto;
@@ -4953,6 +4961,11 @@ select {
   margin-top: 22px;
 }
 
+/* Subpestañas dentro de Usuarios: cuentas y aviso de privacidad */
+.admin-subtabs {
+  margin-bottom: 16px;
+}
+
 /* Subpestañas dentro de Estilos: estilo global de la app y marcas por comunidad */
 #settings-estilo-subtabs {
   margin-bottom: 16px;
@@ -8478,6 +8491,11 @@ input[type="reset"],
   }
   .reports-print-table th {
     background: #f1f5f9;
+  }
+  /* El censo necesita nombre y dirección en una sola línea al imprimir. */
+  .reports-print-table td.reports-print-cell-name,
+  .reports-print-table td.reports-print-cell-address {
+    white-space: nowrap;
   }
   .reports-print-table tr {
     break-inside: avoid;

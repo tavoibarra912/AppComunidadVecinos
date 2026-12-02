@@ -176,8 +176,9 @@ const ownerDocumentsLibrary = ownerDocumentLibraryHost
       countEl: "#owner-doc-count",
       // Editar la ficha no autoriza a tocar el expediente: el servidor exige
       // owner:manage o owner:documents:submit además de document:upload.
+      // El expediente documental se rige por sus propios permisos: el titular
+      // puede subir archivos aunque la ficha de datos esté en solo lectura.
       canWrite: () =>
-        !ownerDialogReadOnly &&
         !!state.ui.editingOwnerId &&
         (hasPermission("owner:manage", state.ui.editingOwnerId) ||
           hasPermission("owner:documents:submit", state.ui.editingOwnerId)) &&
@@ -964,7 +965,8 @@ function applyOwnerDialogReadOnly(readOnly) {
   ownerDialog.classList.toggle("is-property-locked", propertyLocked);
   ownerNotes?.setReadOnly?.(readOnly);
   ownerForm.querySelectorAll("input, select, textarea").forEach((control) => {
-    if (control.closest(".fee-panel")) return;
+    // La biblioteca documental conserva su propia edición y permisos.
+    if (control.closest(".fee-panel") || control.closest(".doc-library")) return;
     if (readOnly) {
       if (control.dataset.readonlyWasDisabled === undefined) {
         control.dataset.readonlyWasDisabled = control.disabled ? "1" : "0";

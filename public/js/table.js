@@ -513,6 +513,7 @@ function crearInstancia(options) {
     const tr = el("tr");
     visibleCols.forEach((col) => {
       const td = el("td");
+      td.dataset.col = col.key;
       // En móvil la tabla se muestra como tarjetas: cada celda necesita su
       // etiqueta impresa para no perder el contexto de la columna.
       if (col.label && !col.srOnlyLabel) td.dataset.label = col.label;

@@ -1914,13 +1914,17 @@ function meterSection(root, ctx) {
   section.setAttribute("aria-labelledby", "fee-meters-title");
   heading.append(
     copy,
+    iconButton("Nuevo servicio con lecturas", () => serviceForm(ctx)),
     iconButton("Actualizar contadores", () => load(root, ctx), "info", "refresh"),
   );
   section.append(heading);
   if (!meters.length) {
     info(
       section,
-      "Todavía no hay lecturas de contador. Crea un servicio con reparto por lecturas o mixto para cargar los contadores.",
+      "Todavía no hay lecturas de contador. Las lecturas se cargan al crear un servicio con reparto «Por lecturas» o «Mixto»; después puedes adjuntar las fotos en la columna Imagen.",
+    );
+    section.append(
+      button("Crear servicio con lecturas", () => serviceForm(ctx), true),
     );
     root.append(section);
     return;
@@ -2708,6 +2712,31 @@ function planDialog(ctx, plan = null) {
         ? `Cada ${count === 1 ? "mes" : `${count} meses`} se emitirá un recibo por ${money(Math.round((entered * count * 100) / 12))} en total, repartido ${mode.value === "manual" ? "con los importes por inmueble que indiques" : "según el coeficiente de cada inmueble"}.`
         : "Completa el importe anual para ver cuánto se emitirá en cada periodo.";
   };
+  const uniform = el("div", undefined, "fee-form-grid");
+  body.append(uniform);
+  const initialManual = data.properties.map(
+    (p) => plan?.manual?.[p.id] ?? latest?.manual?.[p.id] ?? "",
+  );
+  const sameAmount =
+    initialManual.length > 1 &&
+    initialManual.every((value) => String(value || "").trim()) &&
+    initialManual.every((value) => value === initialManual[0]);
+  const sameForAll = field(
+    uniform,
+    "Mismo importe anual en todos los inmuebles",
+    "checkbox",
+    sameAmount,
+  );
+  const uniformAmount = euroField(
+    uniform,
+    "Importe anual por inmueble (€)",
+    sameAmount ? initialManual[0] : "",
+  );
+  uniformAmount.closest(".fee-field").hidden = !sameAmount;
+  hint(
+    uniformAmount,
+    "Se copia a todos los inmuebles. La suma total debe coincidir con el importe anual a recaudar.",
+  );
   const manual = el("div", undefined, "fee-form-grid");
   body.append(manual);
   const manualInputs = {};
@@ -2717,14 +2746,34 @@ function planDialog(ctx, plan = null) {
       `${p.plot} · importe anual (€)`,
       plan?.manual?.[p.id] ?? latest?.manual?.[p.id] ?? "",
     );
-  const toggle = () => {
-    manual.hidden = mode.value !== "manual";
+  const syncManual = () => {
+    const manualMode = mode.value === "manual";
+    sameForAll.closest(".fee-check").hidden = !manualMode;
+    uniformAmount.closest(".fee-field").hidden = !(manualMode && sameForAll.checked);
+    manual.hidden = !manualMode || sameForAll.checked;
+    if (manualMode && sameForAll.checked) {
+      for (const input of Object.values(manualInputs)) input.value = uniformAmount.value;
+    }
     computeAmount();
   };
-  mode.addEventListener("change", toggle);
+  sameForAll.addEventListener("change", () => {
+    if (sameForAll.checked && !uniformAmount.value.trim()) {
+      uniformAmount.value =
+        Object.values(manualInputs)
+          .map((input) => input.value.trim())
+          .find(Boolean) || "";
+    }
+    syncManual();
+  });
+  uniformAmount.addEventListener("input", () => {
+    if (sameForAll.checked)
+      for (const input of Object.values(manualInputs)) input.value = uniformAmount.value;
+    computeAmount();
+  });
+  mode.addEventListener("change", syncManual);
   annual.addEventListener("input", computeAmount);
   months.addEventListener("change", computeAmount);
-  toggle();
+  syncManual();
   if (!plan && data.receipts.length) {
     const previous = data.receipts
       .filter((r) => !r.cancelledAt && (r.kind || "ordinary") === "ordinary")

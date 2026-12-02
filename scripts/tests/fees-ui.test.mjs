@@ -285,6 +285,57 @@ test("cuotas UI: pantalla independiente con estados e importes escapados", async
     f.dom.window.close();
   }
 });
+test("acuerdos UI: el importe único se replica y se guarda en todos los inmuebles", async () => {
+  const f = fixture();
+  try {
+    f.data.plans = [];
+    f.data.receipts = [];
+    f.data.properties = [
+      { id: "p1", plot: "Parcela 1", coefficient: "60" },
+      { id: "p2", plot: "Parcela 2", coefficient: "40" },
+    ];
+    f.w.feeTest.renderFeesPage();
+    await flush();
+    click(f.w, "1 · Configurar acuerdo");
+    click(f.w, "Nuevo acuerdo");
+
+    const annual = control(f.w, "Importe anual a recaudar (€)");
+    annual.value = "300";
+    annual.dispatchEvent(new f.w.Event("input"));
+    const mode = control(f.w, "Reparto");
+    mode.value = "manual";
+    mode.dispatchEvent(new f.w.Event("change"));
+    const same = control(f.w, "Mismo importe anual en todos los inmuebles");
+    same.checked = true;
+    same.dispatchEvent(new f.w.Event("change"));
+    const uniform = control(f.w, "Importe anual por inmueble (€)");
+    uniform.value = "150";
+    uniform.dispatchEvent(new f.w.Event("input"));
+
+    assert.equal(control(f.w, "Parcela 1 · importe anual (€)").value, "150");
+    assert.equal(control(f.w, "Parcela 2 · importe anual (€)").value, "150");
+
+    control(f.w, "Aplicar desde (mes)").value = "2027-01";
+    control(f.w, "Referencia del acuerdo de Junta").value = "Acta 1/2027";
+    click(f.w, "Guardar acuerdo");
+    await flush();
+
+    const request = f.calls.find(
+      (call) => call[0] === "/communities/c1/plans" && call[1] === "POST",
+    );
+    assert.ok(request, "no se envió el acuerdo");
+    assert.equal(request[2].annualAmount, "300");
+    assert.equal(request[2].mode, "manual");
+    assert.equal(request[2].effectiveFrom, "2027-01-01");
+    assert.deepEqual(JSON.parse(JSON.stringify(request[2].manual)), {
+      p1: "150",
+      p2: "150",
+    });
+  } finally {
+    f.dom.window.close();
+  }
+});
+
 test("cuotas UI: una comunidad que no usa euros no ofrece configurar ni emitir", async () => {
   const f = fixture();
   try {

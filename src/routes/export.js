@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { exportDataset, getExportableInventory, previewDataset } from "../export-service.js";
+import { buildExportPackage } from "../export-package.js";
 
 const router = Router();
 
@@ -11,6 +12,28 @@ router.get("/inventory", (req, res, next) => {
     const list = getExportableInventory(req.user);
     res.json(list);
   } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Genera el paquete completo de una comunidad o de la plataforma. El ZIP se
+ * construye en memoria y respeta los permisos de cada bloque.
+ */
+router.post("/package", async (req, res, next) => {
+  try {
+    const result = await buildExportPackage({
+      user: req.user,
+      scope: req.body?.scope,
+      communityId: req.body?.communityId,
+      req,
+    });
+    res.setHeader("Content-Type", result.contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(result.buffer);
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     next(error);
   }
 });

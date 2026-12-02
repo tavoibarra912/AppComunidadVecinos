@@ -36,6 +36,7 @@ const ADMIN_TABS = {
 
 let userTable = null;
 let adminTabActual = "usuarios";
+let usersTab = "cuentas";
 let editingUserId = null;
 let editingRoleId = null;
 let editingRoleOriginalPermissions = [];
@@ -89,6 +90,25 @@ function switchAdminTab(tab) {
 
 document.querySelectorAll("#administracion [data-admin-tab]").forEach((btn) => {
   btn.addEventListener("click", () => switchAdminTab(btn.dataset.adminTab));
+});
+
+// ---------- Sub-tabs de Usuarios ----------
+function switchUsersTab(tab) {
+  if (tab === "privacidad" && !hasPermission("admin:users")) return;
+  usersTab = tab;
+  document.querySelectorAll("#administracion [data-users-tab]").forEach((btn) => {
+    const active = btn.dataset.usersTab === tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll("#administracion [data-users-pane]").forEach((pane) => {
+    pane.hidden = pane.dataset.usersPane !== tab;
+  });
+  if (tab === "privacidad") void renderPrivacyPanel();
+}
+
+document.querySelectorAll("#administracion [data-users-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => switchUsersTab(btn.dataset.usersTab));
 });
 
 // ---------- Sub-tabs de Configuración ----------
@@ -324,7 +344,8 @@ function renderUsers() {
   });
   userTable.setExportControl?.(exportWrap);
   void renderDeletionRequests();
-  void renderPrivacyPanel();
+  // El aviso solo se consulta al abrir su sub-pestaña, no al cargar Usuarios.
+  if (usersTab === "privacidad") void renderPrivacyPanel();
 }
 
 // ---------- Aviso de privacidad y aceptaciones (RGPD) ----------
@@ -343,6 +364,7 @@ async function renderPrivacyPanel() {
   const panel = document.querySelector("#privacy-notice-panel");
   const summary = document.querySelector("#privacy-notice-admin-summary");
   const list = document.querySelector("#privacy-notice-acceptances");
+  list?.classList.add("privacy-acceptance-list");
   const form = document.querySelector("#privacy-publish-form");
   if (!panel || !summary || !list) return;
   if (!hasPermission("admin:users")) {
@@ -2042,6 +2064,8 @@ export function renderAdministracion() {
   if (!visible) return;
   if (!conPermisoTab(adminTabActual))
     adminTabActual = Object.keys(ADMIN_TABS).find(conPermisoTab) || "usuarios";
+  if (usersTab === "privacidad" && !hasPermission("admin:users")) usersTab = "cuentas";
+  switchUsersTab(usersTab);
   switchAdminTab(adminTabActual);
 }
 
