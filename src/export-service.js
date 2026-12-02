@@ -32,7 +32,7 @@ export function getExportableInventory(user) {
     )
     .map(({ fetchData, ...entry }) => entry);
 }
-function select({
+export function select({
   user,
   tableId,
   filters = {},
