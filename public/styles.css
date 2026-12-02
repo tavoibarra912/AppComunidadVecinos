@@ -339,7 +339,7 @@ legend,
 }
 .privacy-acceptance-table {
   width: 100%;
-  min-width: 520px;
+  min-width: 0;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 13px;
@@ -394,6 +394,15 @@ legend,
 .privacy-acceptance-date {
   color: var(--muted);
   white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .privacy-acceptance-table th,
+  .privacy-acceptance-table td {
+    padding: 8px 10px;
+  }
+  .privacy-acceptance-table th:first-child {
+    width: auto;
+  }
 }
 .privacy-notice-admin summary {
   cursor: pointer;

@@ -365,6 +365,7 @@ async function renderPrivacyPanel() {
   const summary = document.querySelector("#privacy-notice-admin-summary");
   const list = document.querySelector("#privacy-notice-acceptances");
   const table = document.querySelector("#privacy-acceptance-table");
+  const wrap = document.querySelector("#privacy-acceptance-wrap");
   const form = document.querySelector("#privacy-publish-form");
   if (!panel || !summary || !list || !table) return;
   if (!hasPermission("admin:users")) {
@@ -380,6 +381,7 @@ async function renderPrivacyPanel() {
   }
   panel.hidden = false;
   table.hidden = !data.current;
+  if (wrap) wrap.hidden = !data.current;
   if (!data.current) {
     summary.textContent = "No hay ninguna versión del aviso publicada.";
     list.replaceChildren();
@@ -393,9 +395,12 @@ async function renderPrivacyPanel() {
     accountBox.className = "privacy-acceptance-account";
     const username = document.createElement("strong");
     username.textContent = account.usuario || account.email || account.id;
-    const email = document.createElement("span");
-    email.textContent = account.email || "Sin correo";
-    accountBox.append(username, email);
+    accountBox.append(username);
+    if (account.email && account.email !== username.textContent) {
+      const email = document.createElement("span");
+      email.textContent = account.email;
+      accountBox.append(email);
+    }
     accountCell.append(accountBox);
     const stateCell = document.createElement("td");
     const stateLabel = document.createElement("span");
