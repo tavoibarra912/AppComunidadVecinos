@@ -1,5 +1,5 @@
 import { sanitizeHtml } from "./html.js";
-import { pageItems } from "./pagination.js";
+import { renderPager } from "./pagination.js";
 /**
  * Motor de tablas reutilizable: orden por columna, filtro único de texto,
  * agrupación, mostrar/ocultar columnas y paginación compacta con iconos.
@@ -18,8 +18,6 @@ import { state } from "./state.js";
 const COLLATOR = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
 let tableSequence = 0;
 
-const ICON_CHEVRON_LEFT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>`;
-const ICON_CHEVRON_RIGHT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>`;
 const ICON_CHEVRON_DOWN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
 function el(tag, className, text) {
@@ -140,7 +138,6 @@ function crearInstancia(options) {
   let sortDir = "asc";
   let groupKey = "";
   let page = 1;
-  let lastTotalPages = 1;
   if (
     state.settings?.filasPorPagina &&
     pageSizeOptions.includes(Number(state.settings.filasPorPagina)) &&
@@ -308,15 +305,6 @@ function crearInstancia(options) {
 
   const pager = el("nav", "table-pager");
   pager.setAttribute("aria-label", "Paginación");
-  const prevBtn = el("button", "pager-btn");
-  prevBtn.type = "button";
-  prevBtn.innerHTML = sanitizeHtml(ICON_CHEVRON_LEFT);
-  prevBtn.setAttribute("aria-label", "Página anterior");
-  const nextBtn = el("button", "pager-btn");
-  nextBtn.type = "button";
-  nextBtn.innerHTML = sanitizeHtml(ICON_CHEVRON_RIGHT);
-  nextBtn.setAttribute("aria-label", "Página siguiente");
-  pager.append(prevBtn, nextBtn);
   footer.append(pager);
   mount.append(footer);
 
@@ -399,29 +387,6 @@ function crearInstancia(options) {
     refresh();
   });
 
-  // Al llegar a un extremo la flecha se deshabilita y el navegador suelta el
-  // foco: se devuelve a la página activa para no perder el lugar.
-  function keepPagerFocus(control) {
-    if (control.disabled) pager.querySelector(".pager-page.active")?.focus();
-  }
-
-  prevBtn.addEventListener("click", () => {
-    if (page > 1) {
-      page--;
-      refresh();
-      keepPagerFocus(prevBtn);
-    }
-  });
-
-  nextBtn.addEventListener("click", () => {
-    // totalPages se recalcula dentro de refresh; usamos el último valor conocido
-    if (page < lastTotalPages) {
-      page++;
-      refresh();
-      keepPagerFocus(nextBtn);
-    }
-  });
-
   if (searchInput) {
     searchInput.addEventListener("input", () => {
       page = 1;
@@ -473,7 +438,6 @@ function crearInstancia(options) {
     // 3. Paginación (sobre las filas filtradas; la agrupación se aplica dentro de la página)
     const totalItems = rows.length;
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-    lastTotalPages = totalPages;
     if (page > totalPages) page = totalPages;
     if (page < 1) page = 1;
     const start = (page - 1) * pageSize;
@@ -544,30 +508,14 @@ function crearInstancia(options) {
     sizeLabel.style.visibility = totalItems === 0 ? "hidden" : "visible";
     pager.style.visibility = totalItems === 0 || totalPages <= 1 ? "hidden" : "visible";
 
-    prevBtn.disabled = page <= 1;
-    nextBtn.disabled = page >= totalPages;
-    pager.querySelectorAll(".pager-page, .pager-ellipsis").forEach((node) => node.remove());
-    for (const item of pageItems(totalPages, page)) {
-      if (item === "…") {
-        const gap = el("span", "pager-ellipsis", "…");
-        gap.setAttribute("aria-hidden", "true");
-        pager.insertBefore(gap, nextBtn);
-        continue;
-      }
-      const pageBtn = el("button", "pager-btn pager-page", String(item));
-      pageBtn.type = "button";
-      pageBtn.setAttribute("aria-label", `Página ${item}`);
-      if (item === page) {
-        pageBtn.classList.add("active");
-        pageBtn.setAttribute("aria-current", "page");
-      }
-      pageBtn.addEventListener("click", () => {
-        page = item;
+    renderPager(pager, {
+      totalPages,
+      page,
+      onSelect: (target) => {
+        page = target;
         refresh();
-        pager.querySelector(".pager-page.active")?.focus();
-      });
-      pager.insertBefore(pageBtn, nextBtn);
-    }
+      },
+    });
 
     syncOrderButtons();
 

@@ -3,9 +3,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
-import { pageItems } from "../../public/js/pagination.js";
 
 const html = readFileSync("public/index.html", "utf8");
+// Los módulos compartidos se cargan en el propio window para que usen su DOM.
+const paginationSource = readFileSync("public/js/pagination.js", "utf8").replace(
+  /\bexport (?=(async )?function)/g,
+  "",
+);
+const noticeTextSource = readFileSync("public/js/notice-text.js", "utf8").replace(
+  /\bexport (?=(async )?function|const)/g,
+  "",
+);
 const adminSource = readFileSync("public/js/features/administracion.js", "utf8")
   .replace(/^import[\s\S]*?from\s+["'][^"']+["'];?\r?\n/gm, "")
   .replace(/^export \{[^}]*\};?\r?\n?/gm, "")
@@ -39,7 +47,6 @@ function fixture(t) {
     makeSelectSearchable: () => {},
     createDataTable: () => ({ render() {} }),
     aplicarFilasPorPagina: () => {},
-    pageItems,
     createExportDropdown: (options) => {
       exportCalls.push(options);
       return null;
@@ -122,7 +129,7 @@ function fixture(t) {
     },
   };
   vm.runInContext(
-    `${adminSource}\nwindow.adminTest={renderPrivacyPanel};`,
+    `${paginationSource}\n${noticeTextSource}\n${adminSource}\nwindow.adminTest={renderPrivacyPanel};`,
     dom.getInternalVMContext(),
   );
   return { w, publishPayloads, exportCalls };

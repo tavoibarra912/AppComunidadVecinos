@@ -7,8 +7,8 @@
 import crypto from "node:crypto";
 import { db } from "./db.js";
 import { recordAudit } from "./audit.js";
+import { parseNoticeSections } from "../public/js/notice-text.js";
 
-const TEXT_LIMIT = 20000;
 const SUMMARY_LIMIT = 300;
 const VERSION_LIMIT = 500;
 
@@ -143,54 +143,12 @@ export function noticeVersion(version) {
 /**
  * Formato sencillo para publicar: `## Título` abre una sección, `- texto` añade
  * una viñeta y el resto de líneas forma párrafos separados por líneas en blanco.
+ * La interpretación vive en `public/js/notice-text.js`, compartida con la vista
+ * previa del editor: aquí solo se convierte el primer problema en error.
  */
 export function parseNoticeText(text) {
-  if (typeof text !== "string" || !text.trim())
-    throw fail("El texto del aviso no puede estar vacío.");
-  if (text.length > TEXT_LIMIT)
-    throw fail(`El texto del aviso no puede superar los ${TEXT_LIMIT} caracteres.`);
-  const sections = [];
-  let section = null;
-  let paragraph = [];
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    const value = paragraph.join(" ").trim();
-    paragraph = [];
-    if (value && section) section.paragraphs.push(value);
-  };
-  for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
-    const line = raw.trim();
-    if (line.startsWith("## ")) {
-      flushParagraph();
-      const title = line.slice(3).trim();
-      if (!title) throw fail("Cada sección necesita un título.");
-      if (title.length > 120) throw fail("El título de una sección no puede superar 120 caracteres.");
-      if (sections.length >= 12) throw fail("El aviso no puede tener más de 12 secciones.");
-      section = { title, paragraphs: [], items: [] };
-      sections.push(section);
-      continue;
-    }
-    if (!line) {
-      flushParagraph();
-      continue;
-    }
-    if (!section) throw fail("El texto debe empezar por un título de sección (## Título).");
-    if (line.startsWith("- ")) {
-      flushParagraph();
-      const item = line.slice(2).trim();
-      if (!item) throw fail("Una viñeta del aviso está vacía.");
-      if (item.length > 600) throw fail("Una viñeta no puede superar 600 caracteres.");
-      section.items.push(item);
-      continue;
-    }
-    if (line.startsWith("#")) throw fail("Los títulos de sección se escriben con dos almohadillas (##).");
-    paragraph.push(line);
-  }
-  flushParagraph();
-  if (!sections.length) throw fail("El texto debe incluir al menos una sección.");
-  for (const item of sections)
-    if (item.title.length + item.paragraphs.join("").length + item.items.join("").length > TEXT_LIMIT)
-      throw fail("El aviso es demasiado largo.");
+  const { sections, error } = parseNoticeSections(text);
+  if (error) throw fail(error);
   return sections;
 }
 

@@ -17,7 +17,8 @@ import {
   makeSelectSearchable,
 } from "../utils.js";
 import { createDataTable, aplicarFilasPorPagina } from "../table.js";
-import { pageItems } from "../pagination.js";
+import { renderPager } from "../pagination.js";
+import { parseNoticeSections } from "../notice-text.js";
 import { createExportDropdown } from "../export-client.js";
 import { textosDe } from "../textos-envio.js";
 import { renderAudit } from "./audit.js";
@@ -361,42 +362,6 @@ function noticeTextFromSections(sections) {
     .join("\n\n");
 }
 
-/** Misma sintaxis que el servidor; solo para previsualizar mientras se edita. */
-function parseNoticeDraft(text) {
-  const sections = [];
-  let section = null;
-  let paragraph = [];
-  const flush = () => {
-    if (paragraph.length && section) section.paragraphs.push(paragraph.join(" "));
-    paragraph = [];
-  };
-  for (const raw of String(text || "")
-    .replace(/\r\n/g, "\n")
-    .split("\n")) {
-    const line = raw.trim();
-    if (line.startsWith("## ")) {
-      flush();
-      section = { title: line.slice(3).trim(), paragraphs: [], items: [] };
-      if (section.title) sections.push(section);
-      continue;
-    }
-    if (!line) {
-      flush();
-      continue;
-    }
-    if (!section) continue;
-    if (line.startsWith("- ")) {
-      flush();
-      const item = line.slice(2).trim();
-      if (item) section.items.push(item);
-      continue;
-    }
-    paragraph.push(line);
-  }
-  flush();
-  return sections;
-}
-
 /** Resumen honesto de cambios: líneas añadidas/quitadas y secciones afectadas. */
 function noticeDiff(baseText, draftText) {
   const lines = (text) =>
@@ -644,49 +609,14 @@ function renderPrivacyPager(total, totalPages, start, count, show) {
   }
   info.textContent = `Mostrando ${start + 1}–${start + count} de ${total}`;
   pager.hidden = totalPages <= 1;
-  pager.replaceChildren();
-  const pageButton = (label, page, { disabled = false, active = false, ariaLabel = "" } = {}) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `pager-btn${active ? " active pager-page" : ""}`;
-    button.textContent = label;
-    button.disabled = disabled;
-    if (ariaLabel) button.setAttribute("aria-label", ariaLabel);
-    if (active) button.setAttribute("aria-current", "page");
-    button.addEventListener("click", () => {
-      privacyPage = page;
+  renderPager(pager, {
+    totalPages,
+    page: privacyPage,
+    onSelect: (target) => {
+      privacyPage = target;
       renderPrivacyRows();
-      document.querySelector("#privacy-acceptance-pager .pager-page.active")?.focus();
-    });
-    return button;
-  };
-  pager.append(
-    pageButton("‹", privacyPage - 1, {
-      disabled: privacyPage <= 1,
-      ariaLabel: "Página anterior",
-    }),
-  );
-  for (const item of pageItems(totalPages, privacyPage)) {
-    if (item === "…") {
-      const ellipsis = document.createElement("span");
-      ellipsis.className = "pager-ellipsis";
-      ellipsis.textContent = "…";
-      pager.append(ellipsis);
-    } else {
-      pager.append(
-        pageButton(String(item), item, {
-          active: item === privacyPage,
-          ariaLabel: `Página ${item}`,
-        }),
-      );
-    }
-  }
-  pager.append(
-    pageButton("›", privacyPage + 1, {
-      disabled: privacyPage >= totalPages,
-      ariaLabel: "Página siguiente",
-    }),
-  );
+    },
+  });
 }
 
 async function renderPrivacyPanel() {
@@ -777,7 +707,9 @@ function renderPrivacyPreview() {
   const form = document.querySelector("#privacy-publish-form");
   if (!preview || !form) return;
   preview.replaceChildren();
-  const sections = parseNoticeDraft(form.elements.text.value);
+  // Misma interpretación que el servidor al publicar; aquí solo se ignoran los
+  // avisos de formato para poder previsualizar mientras se escribe.
+  const { sections } = parseNoticeSections(form.elements.text.value);
   if (!sections.length) {
     const hint = document.createElement("p");
     hint.textContent = "La vista previa aparecerá cuando el texto tenga una sección «## Título».";

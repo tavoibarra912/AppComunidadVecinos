@@ -2,7 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { pageItems } from "../../public/js/pagination.js";
+
+// El paginador compartido se carga en el window para que use su DOM.
+const paginationSource = readFileSync("public/js/pagination.js", "utf8").replace(
+  /\bexport (?=(async )?function)/g,
+  "",
+);
 
 const source = readFileSync("public/js/table.js", "utf8")
   .replace(/^import[\s\S]*?from\s+["'][^"']+["'];?\r?\n/gm, "")
@@ -17,8 +22,7 @@ function fixture(t, rows) {
   const w = dom.window;
   w.state = { settings: {} };
   w.sanitizeHtml = (value) => value;
-  w.pageItems = pageItems;
-  w.eval(source + "\nwindow.createDataTable=createDataTable;");
+  w.eval(paginationSource + "\n" + source + "\nwindow.createDataTable=createDataTable;");
   const table = w.createDataTable({
     mount: w.document.querySelector("#table"),
     searchInput: w.document.querySelector("#search"),
