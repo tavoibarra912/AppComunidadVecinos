@@ -167,6 +167,9 @@ let privacyNoticeStatus = null;
 // La aceptación pertenece a una cuenta concreta: si se cambia de sesión hay
 // que descartarla en vez de mostrar la de la cuenta anterior.
 let privacyStatusUserId = null;
+// Última versión por la que ya se avisó en esta sesión: el sondeo no vuelve a
+// abrir el diálogo que la persona acaba de cerrar.
+let privacyNotifiedVersion = null;
 
 // El texto puede venir del responsable: se pinta con textContent, nunca como HTML.
 function renderNoticeSections(sections) {
@@ -255,6 +258,8 @@ async function openPrivacyNotice() {
   if (!privacyNoticeDialog) return;
   try {
     await refreshPrivacyStatus();
+    if (privacyNoticeStatus?.pending && privacyNoticeStatus.current?.version)
+      privacyNotifiedVersion = privacyNoticeStatus.current.version;
     await loadPrivacyNotice();
     if (!privacyNoticeDialog.open) privacyNoticeDialog.showModal();
   } catch (error) {
@@ -307,14 +312,33 @@ privacyNoticeDialog?.addEventListener("close", () => {
 });
 // Aviso interno al entrar con una cuenta que no aceptó la versión vigente.
 window.addEventListener("privacy:pending", () => {
-  if (!state.currentUserId || privacyNoticeDialog?.open) return;
+  if (!state.currentUserId) return;
+  // Si el diálogo ya estaba abierto con una versión anterior, se recarga en el
+  // sitio para que la aceptación no se envíe contra una versión caducada.
   void openPrivacyNotice();
+});
+// El aviso también se refresca en sesiones ya abiertas: una versión nueva
+// publicada desde otra cuenta aparece al volver a la pestaña y cada minuto.
+async function pollPrivacyPending() {
+  if (!state.currentUserId || document.hidden) return;
+  const status = await refreshPrivacyStatus();
+  if (!status?.pending) return;
+  const version = status.current?.version;
+  if (!version || version === privacyNotifiedVersion) return;
+  privacyNotifiedVersion = version;
+  window.dispatchEvent(new Event("privacy:pending"));
+}
+setInterval(() => void pollPrivacyPending(), 60000);
+window.addEventListener("focus", () => void pollPrivacyPending());
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void pollPrivacyPending();
 });
 // Al cerrar sesión se descarta la situación de la cuenta que se va.
 window.addEventListener("auth:expired", () => {
   privacyNoticeStatus = null;
   privacyStatusUserId = null;
   privacyCurrentVersion = null;
+  privacyNotifiedVersion = null;
 });
 
 async function cancelDeletion() {

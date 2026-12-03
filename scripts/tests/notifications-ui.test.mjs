@@ -251,3 +251,42 @@ test("buzón: cada aviso se abre con el botón de ojo y anuncia «Ver detalle»"
     dom.window.close();
   }
 });
+
+test("buzones: una respuesta tardía de la cuenta A no se escribe en la sesión B", async (t) => {
+  const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  let resolveA;
+  const pendingA = new Promise((resolve) => {
+    resolveA = resolve;
+  });
+  Object.assign(w, {
+    state: {
+      currentUserId: "A",
+      adminEmails: [],
+      ownerNotifications: [],
+      owners: [],
+      settings: {},
+    },
+    hasPermission: () => true,
+    requirePermission: () => true,
+    createExportDropdown: () => null,
+    escapeHtml: (value) => String(value ?? ""),
+    toast: () => {},
+    openOwnerDetail: () => {},
+    api: {
+      adminEmails: () => (w.state.currentUserId === "A" ? pendingA : Promise.resolve([])),
+      ownerNotifications: async () => [],
+    },
+  });
+  vm.runInContext(source + "\nwindow.refreshInboxes=refreshInboxes;", dom.getInternalVMContext());
+  const requestA = w.refreshInboxes();
+  w.state.currentUserId = "B";
+  const requestB = w.refreshInboxes();
+  await requestB;
+  await flush();
+  resolveA([{ id: "aviso-de-A", read: false }]);
+  await requestA;
+  await flush();
+  assert.deepEqual(w.state.adminEmails, [], "la sesión B conserva su propio buzón");
+});

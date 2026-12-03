@@ -10,7 +10,14 @@ const MAX_ROWS = 100_000;
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 const MAX_MS = 30_000;
 // Estos bloques son de plataforma: no se mezclan con el paquete de una comunidad.
-const PLATFORM_ONLY = new Set(["users", "roles", "audit", "admin_notifications"]);
+const PLATFORM_ONLY = new Set([
+  "users",
+  "roles",
+  "audit",
+  "admin_notifications",
+  "privacy_acceptances",
+  "privacy_acceptance_history",
+]);
 
 const parse = (value, fallback) => {
   try {

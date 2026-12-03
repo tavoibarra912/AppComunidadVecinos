@@ -62,9 +62,7 @@ const signin = (usuario, password = usuario) =>
 const userId = (usuario) => db.prepare("SELECT id FROM users WHERE usuario=?").get(usuario)?.id;
 const acceptance = (usuario, version) =>
   db
-    .prepare(
-      "SELECT * FROM privacy_notice_acceptances WHERE userId=? AND version=?",
-    )
+    .prepare("SELECT * FROM privacy_notice_acceptances WHERE userId=? AND version=?")
     .get(userId(usuario), version);
 
 const signup = (usuario, aceptaPrivacidad = true) =>
@@ -136,6 +134,7 @@ test("aceptar exige sesión y no se puede aceptar una versión anterior", async 
     {
       summary: "Cambio de prueba en el aviso",
       text: "## Qué datos tratamos\n- Datos de la cuenta y de la comunidad.\n\n## Cookies\n- Solo la cookie de sesión.",
+      baseVersion: 1,
     },
     cookie,
   );
@@ -179,7 +178,11 @@ test("la v1 se conserva sin cambios y no se puede repetir el texto vigente", asy
   const duplicate = await request(
     "/admin/users/privacy-notices",
     "POST",
-    { summary: "Otra vez", text: "## Qué datos tratamos\n- Datos de la cuenta y de la comunidad.\n\n## Cookies\n- Solo la cookie de sesión." },
+    {
+      summary: "Otra vez",
+      text: "## Qué datos tratamos\n- Datos de la cuenta y de la comunidad.\n\n## Cookies\n- Solo la cookie de sesión.",
+      baseVersion: 2,
+    },
     admin,
   );
   assert.equal(duplicate.status, 409);
@@ -188,7 +191,7 @@ test("la v1 se conserva sin cambios y no se puede repetir el texto vigente", asy
   const invalid = await request(
     "/admin/users/privacy-notices",
     "POST",
-    { summary: "Sin secciones", text: "Texto suelto sin título" },
+    { summary: "Sin secciones", text: "Texto suelto sin título", baseVersion: 2 },
     admin,
   );
   assert.equal(invalid.status, 400);
@@ -196,10 +199,19 @@ test("la v1 se conserva sin cambios y no se puede repetir el texto vigente", asy
   const missingSummary = await request(
     "/admin/users/privacy-notices",
     "POST",
-    { text: "## Nueva sección\nTexto." },
+    { text: "## Nueva sección\nTexto.", baseVersion: 2 },
     admin,
   );
   assert.equal(missingSummary.status, 400);
+
+  const missingBase = await request(
+    "/admin/users/privacy-notices",
+    "POST",
+    { summary: "Sin versión base", text: "## Nueva sección\nTexto nuevo." },
+    admin,
+  );
+  assert.equal(missingBase.status, 400);
+  assert.match(missingBase.data.error, /versión del aviso/i);
 });
 
 test("la administración ve el recuento y las cuentas pendientes", async () => {
@@ -228,7 +240,7 @@ test("la administración ve el recuento y las cuentas pendientes", async () => {
       await request(
         "/admin/users/privacy-notices",
         "POST",
-        { summary: "Intento", text: "## Sección\nTexto." },
+        { summary: "Intento", text: "## Sección\nTexto.", baseVersion: 2 },
         general,
       )
     ).status,
@@ -258,7 +270,108 @@ test("la aceptación queda en la auditoría sin guardar datos personales", async
   assert.ok(rows.every((row) => !row.details.includes("con-aceptacion@example.test")));
   assert.ok(
     db
-      .prepare("SELECT id FROM access_audit WHERE action='privacy.notice-published' AND resourceId='2'")
+      .prepare(
+        "SELECT id FROM access_audit WHERE action='privacy.notice-published' AND resourceId='2'",
+      )
       .get(),
   );
+});
+
+test("publicar sobre una versión que ya cambió se rechaza y el panel ve el historial", async () => {
+  const admin = await signin("super_admin");
+  const stale = await request(
+    "/admin/users/privacy-notices",
+    "POST",
+    {
+      summary: "Cambio que no vio la otra persona",
+      text: "## Sección distinta\nTexto distinto.",
+      baseVersion: 1,
+    },
+    admin,
+  );
+  assert.equal(stale.status, 409);
+  assert.match(stale.data.error, /cambió mientras editabas/i);
+  assert.equal(
+    db.prepare("SELECT MAX(version) AS version FROM privacy_notice_versions").get().version,
+    2,
+    "el rechazo no crea una versión nueva",
+  );
+
+  const summary = await request("/admin/users/privacy-acceptances", undefined, undefined, admin);
+  assert.equal(summary.status, 200);
+  assert.equal(summary.data.current.version, 2);
+  assert.equal(typeof summary.data.activeAccepted, "number");
+  assert.equal(typeof summary.data.activePending, "number");
+  assert.equal(typeof summary.data.inactive, "number");
+  const account = summary.data.accounts.find((row) => row.usuario === "con-aceptacion");
+  assert.equal(account.history.length, 2, "el panel recibe todas las aceptaciones de la cuenta");
+  assert.deepEqual(
+    account.history.map((entry) => entry.version),
+    [2, 1],
+  );
+  assert.ok(account.history.every((entry) => entry.acceptedAt && entry.origin));
+});
+
+test("las aceptaciones se exportan como bloques de plataforma con permiso de administración", async () => {
+  const { EXPORT_INVENTORY } = await import("../../src/export-inventory.js");
+  const user = db.prepare("SELECT * FROM users WHERE usuario='super_admin'").get();
+  assert.ok(EXPORT_INVENTORY.privacy_acceptances);
+  assert.ok(EXPORT_INVENTORY.privacy_acceptance_history);
+  const status = EXPORT_INVENTORY.privacy_acceptances.fetchData(user);
+  const accepted = status.find((row) => row.usuario === "con-aceptacion");
+  assert.equal(accepted.estado, "Aceptada");
+  assert.equal(accepted.version, 2);
+  assert.equal(accepted.historial, 2);
+  assert.equal(accepted.origin, "Cambio de versión");
+  const history = EXPORT_INVENTORY.privacy_acceptance_history.fetchData(user);
+  assert.ok(history.length >= 2);
+  assert.ok(
+    history.every((row) => row.usuario && row.version >= 1 && row.acceptedAt && row.publishedAt),
+  );
+});
+
+test("sin admin:users los bloques de aceptaciones no devuelven filas", async () => {
+  const { EXPORT_INVENTORY } = await import("../../src/export-inventory.js");
+  const user = db.prepare("SELECT * FROM users WHERE usuario='con-aceptacion'").get();
+  assert.deepEqual(EXPORT_INVENTORY.privacy_acceptances.fetchData(user), []);
+  assert.deepEqual(EXPORT_INVENTORY.privacy_acceptance_history.fetchData(user), []);
+});
+
+test("una aceptación sobrevive a la cuenta eliminada y se exporta como histórico", async () => {
+  db.prepare(
+    "INSERT INTO privacy_notice_acceptances (id,userId,version,acceptedAt,origin) VALUES (?,?,?,?,?)",
+  ).run(
+    "orphan-acceptance-1",
+    "deleted-user-1",
+    2,
+    "2026-12-02T10:00:00.000Z",
+    "registro",
+  );
+  const admin = await signin("super_admin");
+  const summary = await request("/admin/users/privacy-acceptances", undefined, undefined, admin);
+  assert.equal(summary.status, 200);
+  assert.ok(summary.data.deleted >= 1);
+  assert.ok(summary.data.deletedAccepted >= 1);
+  const orphan = summary.data.accounts.find((account) =>
+    account.history.some((entry) => entry.id === "orphan-acceptance-1"),
+  );
+  assert.ok(orphan, "la aceptación de la cuenta borrada sigue en el panel");
+  assert.equal(orphan.deleted, true);
+  assert.equal(orphan.nombre, "Cuenta eliminada");
+  assert.equal(orphan.usuario, "");
+  assert.equal(orphan.acceptedAt, "2026-12-02T10:00:00.000Z");
+  assert.ok(orphan.id.startsWith("deleted-"), "no expone el id interno de la cuenta");
+
+  const { EXPORT_INVENTORY } = await import("../../src/export-inventory.js");
+  const user = db.prepare("SELECT * FROM users WHERE usuario='super_admin'").get();
+  const status = EXPORT_INVENTORY.privacy_acceptances.fetchData(user);
+  const row = status.find((entry) => entry.id === orphan.id);
+  assert.ok(row);
+  assert.equal(row.activo, "Eliminada");
+  assert.equal(row.estado, "Aceptada (cuenta eliminada)");
+  const history = EXPORT_INVENTORY.privacy_acceptance_history.fetchData(user);
+  const entry = history.find((item) => item.id === "orphan-acceptance-1");
+  assert.ok(entry, "el historial exportado incluye la aceptación huérfana");
+  assert.equal(entry.nombre, "Cuenta eliminada");
+  assert.equal(entry.usuario, "—");
 });

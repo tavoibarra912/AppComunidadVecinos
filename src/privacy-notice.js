@@ -238,7 +238,7 @@ export function acceptNotice({ user, version, origin = "primer-acceso", req }) {
 
 function acceptanceRow(row) {
   return row
-    ? { version: row.version, acceptedAt: row.acceptedAt, origin: row.origin }
+    ? { id: row.id, version: row.version, acceptedAt: row.acceptedAt, origin: row.origin }
     : null;
 }
 
@@ -248,7 +248,7 @@ export function acceptanceStatus(user) {
   const current = currentNotice();
   const history = db
     .prepare(
-      "SELECT version,acceptedAt,origin FROM privacy_notice_acceptances WHERE userId=? ORDER BY version DESC",
+      "SELECT id,version,acceptedAt,origin FROM privacy_notice_acceptances WHERE userId=? ORDER BY version DESC",
     )
     .all(user.id)
     .map(acceptanceRow);
@@ -264,6 +264,19 @@ export function acceptanceStatus(user) {
   };
 }
 
+/** Etiqueta legible del origen de una aceptación (se usa también al exportar). */
+export function acceptanceOriginLabel(origin) {
+  return (
+    {
+      registro: "Alta de la cuenta",
+      "primer-acceso": "Primer acceso",
+      "cambio-de-version": "Cambio de versión",
+    }[origin] ||
+    origin ||
+    ""
+  );
+}
+
 /** Recuento y detalle por cuenta de la aceptación de la versión vigente. */
 export function acceptanceSummary() {
   const current = currentNotice();
@@ -275,6 +288,17 @@ export function acceptanceSummary() {
       .all(current?.version || 0)
       .map((row) => [row.userId, row]),
   );
+  // El historial completo se agrupa en una sola consulta: la lista de cuentas
+  // no debe multiplicar consultas ni perder las aceptaciones anteriores.
+  const histories = new Map();
+  for (const row of db
+    .prepare(
+      "SELECT id,userId,version,acceptedAt,origin FROM privacy_notice_acceptances ORDER BY version DESC",
+    )
+    .all()) {
+    if (!histories.has(row.userId)) histories.set(row.userId, []);
+    histories.get(row.userId).push(acceptanceRow(row));
+  }
   const accounts = db
     .prepare("SELECT id,usuario,nombre,apellido,email,activo FROM users ORDER BY usuario")
     .all()
@@ -289,29 +313,77 @@ export function acceptanceSummary() {
         activo: !!user.activo,
         acceptedAt: row?.acceptedAt || "",
         origin: row?.origin || "",
+        history: histories.get(user.id) || [],
       };
     });
+  // Las aceptaciones no se borran al eliminar la cuenta: se conservan para
+  // acreditar el consentimiento. Se muestran como «Cuenta eliminada», sin el
+  // identificador interno que tenía la cuenta.
+  const liveUserIds = new Set(accounts.map((account) => account.id));
+  for (const [userId, history] of histories) {
+    if (liveUserIds.has(userId)) continue;
+    const currentRow = history.find((entry) => entry.version === current?.version);
+    accounts.push({
+      id: `deleted-${history[0]?.id || crypto.randomUUID()}`,
+      usuario: "",
+      nombre: "Cuenta eliminada",
+      apellido: "",
+      email: "",
+      activo: false,
+      deleted: true,
+      acceptedAt: currentRow?.acceptedAt || "",
+      origin: currentRow?.origin || "",
+      history,
+    });
+  }
+  const liveAccounts = accounts.filter((account) => !account.deleted);
+  const deletedAccounts = accounts.filter((account) => account.deleted);
   const acceptedAccounts = accounts.filter((row) => row.acceptedAt);
+  const liveAccepted = liveAccounts.filter((row) => row.acceptedAt).length;
+  const activeAccounts = liveAccounts.filter((row) => row.activo);
+  const acceptedActive = activeAccounts.filter((row) => row.acceptedAt).length;
   return {
     current: current
       ? { version: current.version, publishedAt: current.publishedAt, summary: current.summary }
       : null,
+    // El total y las aceptadas incluyen las cuentas eliminadas que conservan su
+    // aceptación; las pendientes solo cuentan cuentas vivas, que son las que
+    // pueden aceptar. Así los recuentos del panel coinciden con sus filas.
     total: accounts.length,
-    active: accounts.filter((row) => row.activo).length,
+    active: activeAccounts.length,
     accepted: acceptedAccounts.length,
-    pending: accounts.length - acceptedAccounts.length,
+    pending: liveAccounts.length - liveAccepted,
+    // Una cuenta inactiva no puede aceptar: se informa aparte para que el
+    // pendiente operativo no parezca mayor de lo que es.
+    activeAccepted: acceptedActive,
+    activePending: activeAccounts.length - acceptedActive,
+    inactive: liveAccounts.length - activeAccounts.length,
+    deleted: deletedAccounts.length,
+    deletedAccepted: deletedAccounts.filter((account) => account.acceptedAt).length,
     accounts,
   };
 }
 
 /** Publica una versión nueva; nunca modifica las anteriores ni sus aceptaciones. */
-export function publishNotice({ summary, text, actor, req }) {
+export function publishNotice({ summary, text, baseVersion, actor, req }) {
   const cleanSummary = String(summary ?? "").trim();
   if (!cleanSummary) throw fail("Indica un resumen de los cambios de la nueva versión.");
   if (cleanSummary.length > SUMMARY_LIMIT)
     throw fail(`El resumen no puede superar los ${SUMMARY_LIMIT} caracteres.`);
   const sections = parseNoticeText(text);
   const current = currentNotice();
+  // La versión base es obligatoria: evita publicar encima de un cambio que el
+  // editor no vio aunque otro cliente omita el campo.
+  if (baseVersion === undefined || baseVersion === null || baseVersion === "")
+    throw fail("Indica la versión del aviso sobre la que editaste el texto.");
+  const expected = Number(baseVersion);
+  if (!Number.isInteger(expected) || expected < 1)
+    throw fail("La versión base del aviso no es válida.");
+  if (!current || expected !== current.version)
+    throw fail(
+      `El aviso cambió mientras editabas (versión vigente: ${current?.version || "sin publicar"}). Recarga el texto antes de publicar.`,
+      409,
+    );
   if (current && JSON.stringify(sections) === JSON.stringify(current.sections))
     throw fail("El texto es idéntico al de la versión vigente. Cambia el contenido antes de publicar.", 409);
   const version = (current?.version || 0) + 1;

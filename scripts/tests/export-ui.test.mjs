@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import { pageItems } from "../../public/js/pagination.js";
 function source(file) {
   return readFileSync(file, "utf8")
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
@@ -16,6 +17,7 @@ test("tablas: exporta todas las filas filtradas antes de paginar y las columnas 
   const w = dom.window;
   w.state = { settings: {} };
   w.sanitizeHtml = (v) => v;
+  w.pageItems = pageItems;
   w.localStorage.setItem(
     "table-engine:export-test",
     JSON.stringify({
@@ -130,6 +132,7 @@ test("tablas: Acciones queda última al recuperar preferencias anteriores y al r
   const w = dom.window;
   w.state = { settings: {} };
   w.sanitizeHtml = (v) => v;
+  w.pageItems = pageItems;
   w.localStorage.setItem(
     "table-engine:property-order",
     JSON.stringify({ order: ["plot", "actions"] }),

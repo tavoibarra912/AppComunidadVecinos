@@ -1001,6 +1001,49 @@
           >
             <h3 id="privacy-notice-admin-title">Aviso de privacidad y aceptaciones</h3>
             <p class="form-intro" id="privacy-notice-admin-summary"></p>
+            <div class="privacy-acceptance-toolbar">
+              <div
+                class="privacy-acceptance-filters"
+                role="group"
+                aria-label="Filtrar aceptaciones"
+              >
+                <button
+                  class="filter-chip active"
+                  type="button"
+                  data-privacy-filter="all"
+                  aria-pressed="true"
+                >
+                  Todas <span data-privacy-count="all">0</span>
+                </button>
+                <button
+                  class="filter-chip"
+                  type="button"
+                  data-privacy-filter="pending"
+                  aria-pressed="false"
+                >
+                  Pendientes <span data-privacy-count="pending">0</span>
+                </button>
+                <button
+                  class="filter-chip"
+                  type="button"
+                  data-privacy-filter="accepted"
+                  aria-pressed="false"
+                >
+                  Aceptadas <span data-privacy-count="accepted">0</span>
+                </button>
+              </div>
+              <label class="search-field privacy-acceptance-search">
+                <span class="sr-only">Buscar cuenta</span>
+                <input
+                  id="privacy-acceptance-search"
+                  type="search"
+                  placeholder="Buscar cuenta…"
+                  autocomplete="off"
+                />
+              </label>
+              <div class="privacy-acceptance-export" id="privacy-acceptance-export"></div>
+            </div>
+            <p class="form-intro privacy-acceptance-empty" id="privacy-acceptance-empty" hidden></p>
             <div class="privacy-acceptance-wrap" id="privacy-acceptance-wrap">
               <table class="privacy-acceptance-table" id="privacy-acceptance-table">
                 <caption class="sr-only">
@@ -1016,6 +1059,17 @@
                 <tbody id="privacy-notice-acceptances"></tbody>
               </table>
             </div>
+            <div class="table-engine-footer" id="privacy-acceptance-footer" hidden>
+              <span class="table-info" id="privacy-acceptance-info" aria-live="polite"></span>
+              <nav
+                class="table-pager"
+                id="privacy-acceptance-pager"
+                aria-label="Paginación de aceptaciones"
+              ></nav>
+            </div>
+            <button class="secondary-button" type="button" id="privacy-acceptance-retry" hidden>
+              Reintentar
+            </button>
             <details id="privacy-notice-publish">
               <summary>Publicar una versión nueva</summary>
               <form id="privacy-publish-form" class="form-grid" novalidate>
@@ -1036,6 +1090,30 @@
                     publicada no se puede editar.</span
                   >
                 </label>
+                <div class="full privacy-publish-meta">
+                  <p class="field-hint" id="privacy-publish-base"></p>
+                  <p class="field-hint" id="privacy-publish-diff"></p>
+                </div>
+                <div class="full privacy-publish-tools">
+                  <button
+                    class="secondary-button"
+                    type="button"
+                    id="privacy-preview-toggle"
+                    aria-expanded="false"
+                    aria-controls="privacy-preview"
+                  >
+                    Vista previa
+                  </button>
+                  <button class="secondary-button" type="button" id="privacy-reload-current">
+                    Cargar la versión vigente
+                  </button>
+                </div>
+                <div
+                  class="full privacy-notice privacy-preview"
+                  id="privacy-preview"
+                  aria-live="polite"
+                  hidden
+                ></div>
                 <p class="form-error full" id="privacy-publish-error" role="alert"></p>
                 <div class="dialog-actions full">
                   <button class="primary-button" type="submit" id="privacy-publish-submit">
@@ -7529,6 +7607,68 @@
           </button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Historial de aceptaciones del aviso de privacidad de una cuenta -->
+    <dialog id="privacy-history-dialog" class="dialog-sm" aria-labelledby="privacy-history-title">
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">RGPD · ACEPTACIONES</p>
+            <h2 id="privacy-history-title">Historial de aceptaciones</h2>
+          </div>
+          <button
+            class="icon-action-btn btn-cancel btn-lg"
+            type="button"
+            aria-label="Cerrar"
+            data-close-privacy-history="privacy-history-dialog"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <p class="form-intro" id="privacy-history-account"></p>
+        <div class="privacy-history-export" id="privacy-history-export"></div>
+        <div class="privacy-acceptance-wrap privacy-history-wrap">
+          <table class="privacy-acceptance-table">
+            <caption class="sr-only">
+              Versiones aceptadas por la cuenta, con su origen y fecha
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Versión</th>
+                <th scope="col">Origen</th>
+                <th scope="col">Fecha</th>
+              </tr>
+            </thead>
+            <tbody id="privacy-history-list"></tbody>
+          </table>
+        </div>
+        <p class="form-intro" id="privacy-history-empty" hidden>
+          Esta cuenta todavía no ha aceptado ninguna versión.
+        </p>
+        <div class="dialog-actions">
+          <button
+            class="secondary-button"
+            type="button"
+            data-close-privacy-history="privacy-history-dialog"
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
     </dialog>
 
     <!-- Diálogo de confirmación de cierre con cambios pendientes -->

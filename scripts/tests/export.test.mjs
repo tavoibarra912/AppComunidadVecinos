@@ -15,6 +15,12 @@ seedIfEmpty();
 const { exportDataset, previewDataset, getExportableInventory } =
   await import("../../src/export-service.js");
 const { EXPORT_INVENTORY } = await import("../../src/export-inventory.js");
+// La suite ejecuta decenas de archivos en paralelo y el arranque de los workers
+// de exportación compite por CPU. El límite funcional se sigue probando con el
+// caso de 1 ms; aquí se amplía para que un arranque lento no simule un agotamiento
+// de tiempo de una exportación de dos filas.
+for (const entry of Object.values(EXPORT_INVENTORY))
+  for (const limit of Object.values(entry.limits)) limit.ms = Math.max(limit.ms, 60_000);
 const { generateCsv, generateXlsx } = await import("../../src/export-generators.js");
 const { default: router } = await import("../../src/routes/index.js");
 const admin = db.prepare("SELECT * FROM users WHERE usuario='super_admin'").get();
