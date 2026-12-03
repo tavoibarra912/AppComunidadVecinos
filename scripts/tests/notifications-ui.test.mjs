@@ -205,3 +205,49 @@ test("avisos: el propietario puede eliminar sus avisos y se actualiza el badge",
     dom.window.close();
   }
 });
+
+test("buzón: cada aviso se abre con el botón de ojo y anuncia «Ver detalle»", () => {
+  const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
+  const w = dom.window;
+  Object.assign(w, {
+    createExportDropdown: () => null,
+    state: {
+      adminEmails: [
+        {
+          id: "e1",
+          subject: "Documentación pendiente",
+          ownerName: "Ana Pérez",
+          ownerCommunity: "Comunidad Peñarrubia",
+          ownerPlot: "Parcela 143",
+          read: true,
+          date: "20/11/2026",
+        },
+      ],
+      ownerNotifications: [],
+      settings: {},
+    },
+    getCurrentOwnerProfileId: () => null,
+    hasPermission: () => true,
+    requirePermission: () => true,
+    escapeHtml: (value) => String(value ?? ""),
+    api: {},
+    toast: () => {},
+    openOwnerDetail: () => {},
+  });
+  vm.runInContext(source + "\nwindow.notifTest={renderAdminInbox};", dom.getInternalVMContext());
+  try {
+    w.notifTest.renderAdminInbox();
+    const row = w.document.querySelector("#admin-inbox-list button.notification-admin-item");
+    assert.ok(row, "la fila del buzón se renderiza");
+    const label = row.querySelector(".notification-open-label");
+    assert.ok(label, "la acción usa el botón de icono");
+    assert.equal(label.getAttribute("aria-hidden"), "true");
+    assert.ok(label.querySelector("svg"), "el icono es el ojo");
+    assert.equal(label.textContent.trim(), "", "el icono no aporta texto a la fila");
+    assert.equal(row.querySelector(".sr-only").textContent, "Ver detalle");
+    assert.match(row.textContent.trim(), /Ver detalle$/);
+    assert.doesNotMatch(row.textContent, /→/, "no queda la flecha del texto anterior");
+  } finally {
+    dom.window.close();
+  }
+});

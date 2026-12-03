@@ -359,7 +359,11 @@ legend,
   text-transform: uppercase;
 }
 .privacy-acceptance-table th:first-child {
-  width: 55%;
+  width: 100%;
+}
+.privacy-acceptance-table th + th {
+  width: 1%;
+  white-space: nowrap;
 }
 .privacy-acceptance-table td {
   padding: 10px 14px;
@@ -396,12 +400,29 @@ legend,
   white-space: nowrap;
 }
 @media (max-width: 560px) {
+  .privacy-acceptance-table {
+    font-size: 12px;
+  }
   .privacy-acceptance-table th,
   .privacy-acceptance-table td {
-    padding: 8px 10px;
+    padding: 7px 6px;
   }
-  .privacy-acceptance-table th:first-child {
-    width: auto;
+  .privacy-acceptance-table th {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+  .privacy-acceptance-table th + th {
+    white-space: normal;
+  }
+  .privacy-acceptance-table .status-badge {
+    padding: 2px 6px;
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .privacy-acceptance-account strong,
+  .privacy-acceptance-account span {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 .privacy-notice-admin summary {
