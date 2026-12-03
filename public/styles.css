@@ -510,6 +510,30 @@ legend,
   justify-content: flex-end;
   margin-bottom: 8px;
 }
+.privacy-history-text {
+  max-height: 14rem;
+  overflow: auto;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.privacy-history-text h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+.privacy-history-text section + section {
+  margin-top: 12px;
+}
+.privacy-history-text ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.privacy-history-text:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .privacy-publish-meta {
   display: grid;
   gap: 4px;

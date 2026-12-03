@@ -14,6 +14,10 @@ const noticeTextSource = readFileSync("public/js/notice-text.js", "utf8").replac
   /\bexport (?=(async )?function|const)/g,
   "",
 );
+const acceptanceSource = readFileSync("public/js/privacy-acceptance.js", "utf8").replace(
+  /\bexport (?=(async )?function|const)/g,
+  "",
+);
 const adminSource = readFileSync("public/js/features/administracion.js", "utf8")
   .replace(/^import[\s\S]*?from\s+["'][^"']+["'];?\r?\n/gm, "")
   .replace(/^export \{[^}]*\};?\r?\n?/gm, "")
@@ -129,7 +133,7 @@ function fixture(t) {
     },
   };
   vm.runInContext(
-    `${paginationSource}\n${noticeTextSource}\n${adminSource}\nwindow.adminTest={renderPrivacyPanel};`,
+    `${paginationSource}\n${noticeTextSource}\n${acceptanceSource}\n${adminSource}\nwindow.adminTest={renderPrivacyPanel};`,
     dom.getInternalVMContext(),
   );
   return { w, publishPayloads, exportCalls };
@@ -431,4 +435,26 @@ test("aceptaciones: sin versión publicada no queda la tabla a la vista", async 
   );
   assert.equal(w.document.querySelector("#privacy-acceptance-table").hidden, true);
   assert.equal(w.document.querySelector("#privacy-acceptance-wrap").hidden, true);
+});
+
+test("aceptaciones: el historial permite leer el texto aceptado de una versión", async (t) => {
+  const { w } = fixture(t);
+  await w.adminTest.renderPrivacyPanel();
+  w.document.querySelector('[data-privacy-filter="accepted"]').click();
+  w.document.querySelector(".privacy-acceptance-history-btn").click();
+  const entries = [...w.document.querySelectorAll("#privacy-history-list tr")];
+  const versionButton = entries[0].querySelector("button");
+  assert.match(versionButton.textContent, /Versión 2/);
+  assert.equal(
+    w.document.querySelector("#privacy-history-text").hidden,
+    true,
+    "el texto no se abre hasta pedirlo",
+  );
+  versionButton.click();
+  await flush();
+  assert.equal(w.document.querySelector("#privacy-history-text").hidden, false);
+  assert.match(w.document.querySelector("#privacy-history-text-title").textContent, /versión 2/);
+  const body = w.document.querySelector("#privacy-history-text-body");
+  assert.match(body.textContent, /Qué datos tratamos/);
+  assert.match(body.textContent, /Texto vigente\./);
 });

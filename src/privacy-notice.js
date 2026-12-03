@@ -222,19 +222,6 @@ export function acceptanceStatus(user) {
   };
 }
 
-/** Etiqueta legible del origen de una aceptación (se usa también al exportar). */
-export function acceptanceOriginLabel(origin) {
-  return (
-    {
-      registro: "Alta de la cuenta",
-      "primer-acceso": "Primer acceso",
-      "cambio-de-version": "Cambio de versión",
-    }[origin] ||
-    origin ||
-    ""
-  );
-}
-
 /** Recuento y detalle por cuenta de la aceptación de la versión vigente. */
 export function acceptanceSummary() {
   const current = currentNotice();
@@ -348,9 +335,21 @@ export function publishNotice({ summary, text, baseVersion, actor, req }) {
   if (version > VERSION_LIMIT) throw fail("Se alcanzó el límite de versiones del aviso.", 409);
   const id = crypto.randomUUID();
   const publishedAt = today();
-  db.prepare(
-    "INSERT INTO privacy_notice_versions (id,version,publishedAt,summary,body,createdAt) VALUES (?,?,?,?,?,?)",
-  ).run(id, version, publishedAt, cleanSummary, JSON.stringify(sections), nowIso());
+  try {
+    db.prepare(
+      "INSERT INTO privacy_notice_versions (id,version,publishedAt,summary,body,createdAt) VALUES (?,?,?,?,?,?)",
+    ).run(id, version, publishedAt, cleanSummary, JSON.stringify(sections), nowIso());
+  } catch (error) {
+    // Otra instancia publicó entre la comprobación y el INSERT: el choque
+    // contra UNIQUE(version) es la misma carrera que un baseVersion viejo, así
+    // que se responde igual —recargar y reintentar— en vez de un 500.
+    if (/UNIQUE constraint failed/i.test(error?.message || ""))
+      throw fail(
+        "Otra persona publicó una versión nueva mientras publicabas. Recarga el aviso antes de reintentar.",
+        409,
+      );
+    throw error;
+  }
   recordAudit({
     actor,
     action: "privacy.notice-published",

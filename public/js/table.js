@@ -492,12 +492,9 @@ function crearInstancia(options) {
       pagedRows.forEach((row) => tbody.append(buildRow(row, visibleCols)));
     }
 
-    // Visibilidad y orden de columnas en el thead
+    // Visibilidad y orden de columnas en el thead: buildHead() recrea cada
+    // celda y ya oculta las columnas que no están visibles.
     buildHead();
-    columns.forEach((col) => {
-      const th = thead.querySelector(`th[data-col="${col.key}"]`);
-      if (th) th.hidden = !visible.get(col.key);
-    });
 
     // 5. Pie de tabla
     const shown = pagedRows.length;

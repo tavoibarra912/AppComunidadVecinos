@@ -290,3 +290,78 @@ test("buzones: una respuesta tardía de la cuenta A no se escribe en la sesión 
   await flush();
   assert.deepEqual(w.state.adminEmails, [], "la sesión B conserva su propio buzón");
 });
+
+test("buzón: el aviso de documentación muestra el expediente y no el cambio de datos", async () => {
+  const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
+  const w = dom.window;
+  // jsdom no implementa el modo modal de <dialog>.
+  w.HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+  };
+  w.HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+  };
+  const docsNotice = {
+    id: "d1",
+    ownerId: "o1",
+    ownerName: "Carlos Ruiz",
+    ownerDni: "47895231P",
+    ownerCommunity: "Residencial Los Olivos",
+    ownerPlot: "Parcela 14",
+    subject: "Documentación pendiente: Carlos Ruiz",
+    date: "03/12/2026",
+    timestamp: 1,
+    read: true,
+    // El servidor deriva este detalle de los documentos enviados.
+    detalle: "Documentación enviada: DNI.",
+    docs: [{ title: "DNI", fileName: "dni.pdf", validation: "Válido", legibilidad: "Buena" }],
+  };
+  Object.assign(w, {
+    state: {
+      settings: {},
+      owners: [],
+      adminEmails: [
+        docsNotice,
+        {
+          id: "d2",
+          ownerId: "o1",
+          ownerName: "Carlos Ruiz",
+          subject: "Aviso administrativo",
+          date: "03/12/2026",
+          timestamp: 2,
+          read: true,
+          detalle: "Nombre: Carlos → Juan",
+          docs: [],
+        },
+      ],
+    },
+    hasPermission: () => true,
+    requirePermission: () => true,
+    createExportDropdown: () => null,
+    escapeHtml: (value) => String(value ?? ""),
+    toast: () => {},
+    openOwnerDetail: () => {},
+    api: { markAdminEmailRead: async () => ({}), adminEmails: async () => [] },
+  });
+  vm.runInContext(source + "\nwindow.openAdminEmail=openAdminEmail;", dom.getInternalVMContext());
+  try {
+    await w.openAdminEmail("d1");
+    assert.equal(
+      w.document.querySelector("#email-docs-body").hidden,
+      false,
+      "el expediente documental no puede ocultarse por el detalle derivado",
+    );
+    assert.equal(w.document.querySelector("#email-change-body").hidden, true);
+    assert.equal(w.document.querySelectorAll("#email-docs-table-body tr").length, 1);
+
+    await w.openAdminEmail("d2");
+    assert.equal(w.document.querySelector("#email-docs-body").hidden, true);
+    assert.equal(w.document.querySelector("#email-change-body").hidden, false);
+    assert.equal(
+      w.document.querySelector("#email-change-detail").textContent,
+      "Nombre: Carlos → Juan",
+    );
+  } finally {
+    dom.window.close();
+  }
+});

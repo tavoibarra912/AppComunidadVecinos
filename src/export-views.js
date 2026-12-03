@@ -21,7 +21,8 @@ import {
 } from "./fees.js";
 import { serviceView, informativeServicesFor } from "./services.js";
 import { allPosts, canRead, canPublish, detail, phase } from "./communication-store.js";
-import { acceptanceSummary, acceptanceOriginLabel } from "./privacy-notice.js";
+import { acceptanceSummary } from "./privacy-notice.js";
+import { acceptanceOriginLabel } from "../public/js/privacy-acceptance.js";
 
 const name = (row) => (row ? `${row.name || ""} ${row.surname || ""}`.trim() : "");
 const OCCUPANCY_LABELS = {
@@ -445,7 +446,13 @@ export const TABLE_VIEWS = {
       const version = summary.current?.version || "";
       return summary.accounts.map((account) => ({
         id: account.id,
-        __groupValues: { usuario: account.usuario || account.email || account.id },
+        // Al agrupar por usuario, las cuentas eliminadas comparten la etiqueta
+        // del historial en lugar de exponer el identificador de la aceptación.
+        __groupValues: {
+          usuario: account.deleted
+            ? "Cuenta eliminada"
+            : account.usuario || account.email || account.id,
+        },
         usuario: account.usuario || "—",
         nombre: account.deleted
           ? "Cuenta eliminada"

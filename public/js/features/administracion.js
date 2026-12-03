@@ -19,6 +19,7 @@ import {
 import { createDataTable, aplicarFilasPorPagina } from "../table.js";
 import { renderPager } from "../pagination.js";
 import { parseNoticeSections } from "../notice-text.js";
+import { acceptanceOriginLabel } from "../privacy-acceptance.js";
 import { createExportDropdown } from "../export-client.js";
 import { textosDe } from "../textos-envio.js";
 import { renderAudit } from "./audit.js";
@@ -406,11 +407,6 @@ function noticeDiff(baseText, draftText) {
   };
 }
 
-const ORIGIN_LABELS = {
-  registro: "Alta de la cuenta",
-  "primer-acceso": "Primer acceso",
-  "cambio-de-version": "Cambio de versión",
-};
 let privacyPanelData = null;
 let privacyFilter = "all";
 let privacySearch = "";
@@ -447,6 +443,28 @@ function privacyFilteredAccounts() {
   );
 }
 
+/** Muestra el texto exacto que se aceptó en una versión anterior. */
+async function showPrivacyVersionText(version) {
+  const block = document.querySelector("#privacy-history-text");
+  const title = document.querySelector("#privacy-history-text-title");
+  const body = document.querySelector("#privacy-history-text-body");
+  if (!block || !title || !body) return;
+  block.hidden = false;
+  title.textContent = `Texto aceptado en la versión ${version}`;
+  body.textContent = "Cargando el texto de la versión…";
+  try {
+    const { notice } = await api.privacyNoticeVersion(version);
+    const sections = Array.isArray(notice?.sections) ? notice.sections : [];
+    body.replaceChildren();
+    if (sections.length) renderNoticeSections(body, sections);
+    else body.textContent = "Esta versión no tiene texto guardado.";
+  } catch (error) {
+    body.textContent = error.message || "No se pudo cargar el texto de esta versión.";
+  }
+  // El foco acompaña a la carga asíncrona: el texto se anuncia al llegar.
+  block.focus();
+}
+
 function openPrivacyHistory(account) {
   const dialog = document.querySelector("#privacy-history-dialog");
   const title = document.querySelector("#privacy-history-account");
@@ -462,7 +480,14 @@ function openPrivacyHistory(account) {
     ...history.map((entry) => {
       const row = document.createElement("tr");
       const version = document.createElement("td");
-      version.textContent = `Versión ${entry.version}`;
+      // El texto aceptado se puede abrir: acreditar un consentimiento exige
+      // poder mostrar qué decía esa versión, no solo su número.
+      const versionButton = document.createElement("button");
+      versionButton.type = "button";
+      versionButton.className = "text-link-button";
+      versionButton.textContent = `Versión ${entry.version}`;
+      versionButton.addEventListener("click", () => void showPrivacyVersionText(entry.version));
+      version.append(versionButton);
       if (privacyPanelData?.current?.version === entry.version) {
         const badge = document.createElement("span");
         badge.className = "status-badge doc-approved";
@@ -470,7 +495,7 @@ function openPrivacyHistory(account) {
         version.append(" ", badge);
       }
       const origin = document.createElement("td");
-      origin.textContent = ORIGIN_LABELS[entry.origin] || entry.origin || "—";
+      origin.textContent = acceptanceOriginLabel(entry.origin) || "—";
       const date = document.createElement("td");
       date.className = "privacy-acceptance-date";
       date.textContent = entry.acceptedAt
@@ -480,6 +505,10 @@ function openPrivacyHistory(account) {
       return row;
     }),
   );
+  // Cada cuenta empieza sin texto abierto: evita enseñar el de otra cuenta.
+  const textBlock = document.querySelector("#privacy-history-text");
+  if (textBlock) textBlock.hidden = true;
+  document.querySelector("#privacy-history-text-body")?.replaceChildren();
   if (empty) empty.hidden = history.length > 0;
   const exportHost = document.querySelector("#privacy-history-export");
   if (exportHost) {
@@ -702,20 +731,8 @@ async function renderPrivacyPanel() {
   }
 }
 
-function renderPrivacyPreview() {
-  const preview = document.querySelector("#privacy-preview");
-  const form = document.querySelector("#privacy-publish-form");
-  if (!preview || !form) return;
-  preview.replaceChildren();
-  // Misma interpretación que el servidor al publicar; aquí solo se ignoran los
-  // avisos de formato para poder previsualizar mientras se escribe.
-  const { sections } = parseNoticeSections(form.elements.text.value);
-  if (!sections.length) {
-    const hint = document.createElement("p");
-    hint.textContent = "La vista previa aparecerá cuando el texto tenga una sección «## Título».";
-    preview.append(hint);
-    return;
-  }
+/** Pinta secciones ya interpretadas: vista previa del editor e historial. */
+function renderNoticeSections(container, sections) {
   for (const section of sections) {
     const block = document.createElement("section");
     const heading = document.createElement("h3");
@@ -735,8 +752,25 @@ function renderPrivacyPreview() {
       }
       block.append(items);
     }
-    preview.append(block);
+    container.append(block);
   }
+}
+
+function renderPrivacyPreview() {
+  const preview = document.querySelector("#privacy-preview");
+  const form = document.querySelector("#privacy-publish-form");
+  if (!preview || !form) return;
+  preview.replaceChildren();
+  // Misma interpretación que el servidor al publicar; aquí solo se ignoran los
+  // avisos de formato para poder previsualizar mientras se escribe.
+  const { sections } = parseNoticeSections(form.elements.text.value);
+  if (!sections.length) {
+    const hint = document.createElement("p");
+    hint.textContent = "La vista previa aparecerá cuando el texto tenga una sección «## Título».";
+    preview.append(hint);
+    return;
+  }
+  renderNoticeSections(preview, sections);
 }
 
 function updatePrivacyDiff() {
