@@ -6819,6 +6819,20 @@ dialog {
   #fee-dialog .dialog-content {
     max-height: calc(100dvh - 24px);
   }
+
+  /* El correo del buzón se lee sin desplazamiento horizontal: la cabecera de
+     marca pasa a dos líneas y la tabla de documentos conserva el suyo. */
+  .email-body-content {
+    padding: 16px;
+  }
+  .email-branding {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .email-brand-logo {
+    font-size: 16px;
+  }
 }
 
 /* --- Biblioteca documental reutilizable (comunidades, inmuebles, inquilinos) --- */
