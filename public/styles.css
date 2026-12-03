@@ -510,11 +510,6 @@ legend,
   justify-content: flex-end;
   margin-bottom: 8px;
 }
-.privacy-acceptance-footer {
-  border: 1px solid var(--line);
-  border-top: 0;
-  border-radius: 0 0 10px 10px;
-}
 .privacy-publish-meta {
   display: grid;
   gap: 4px;
@@ -8297,7 +8292,9 @@ input.table-engine-search {
     flex: 0 0 auto;
   }
   .content {
-    padding: 28px 16px 44px;
+    /* Deja libre la esquina del botón flotante «Reportar un error» (46 px a
+       22 px del borde): si no, tapa el paginador al final de una tabla. */
+    padding: 28px 16px 76px;
   }
   .page-title-row {
     gap: 10px;
@@ -8453,7 +8450,7 @@ input.table-engine-search {
     padding: 7px;
   }
   .content {
-    padding: 24px 14px 40px;
+    padding: 24px 14px 76px;
   }
   .page-heading h1,
   .comm-heading h1 {

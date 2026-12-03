@@ -435,8 +435,7 @@ function noticeDiff(baseText, draftText) {
     removed,
     // Mismo contenido con distinto orden: un intercambio de viñetas o el
     // traslado de una línea a otra sección no puede pasar por «sin cambios».
-    reordered:
-      added === 0 && removed === 0 && baseLines.join("\n") !== draftLines.join("\n"),
+    reordered: added === 0 && removed === 0 && baseLines.join("\n") !== draftLines.join("\n"),
     addedSections: [...after].filter((title) => !before.has(title)),
     removedSections: [...before].filter((title) => !after.has(title)),
   };
@@ -459,25 +458,23 @@ let privacyPage = 1;
 let privacyExportControl = null;
 const PRIVACY_PAGE_SIZE = 10;
 
-function privacyMatches(account, query) {
-  if (!query) return true;
-  return `${account.usuario || ""} ${account.nombre || ""} ${account.apellido || ""} ${account.email || ""}`
+/** Texto comparable sin acentos ni mayúsculas: la búsqueda los ignora. */
+function fold(text) {
+  return String(text || "")
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("es")
-    .includes(query);
+    .toLocaleLowerCase("es");
 }
 
 function privacyFilteredAccounts() {
-  const query = privacySearch
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("es")
-    .trim();
+  const query = fold(privacySearch).trim();
   const accounts = privacyPanelData?.accounts || [];
   return accounts.filter(
     (account) =>
-      privacyMatches(account, query) &&
+      (!query ||
+        fold(
+          `${account.usuario || ""} ${account.nombre || ""} ${account.apellido || ""} ${account.email || ""}`,
+        ).includes(query)) &&
       (privacyFilter === "all" ||
         (privacyFilter === "accepted"
           ? !!account.acceptedAt
@@ -613,9 +610,7 @@ function renderPrivacyRows() {
     button.setAttribute("aria-pressed", String(active));
   }
   const accepted = accounts.filter((account) => account.acceptedAt).length;
-  const pending = accounts.filter(
-    (account) => !account.acceptedAt && !account.deleted,
-  ).length;
+  const pending = accounts.filter((account) => !account.acceptedAt && !account.deleted).length;
   const counts = { all: accounts.length, accepted, pending };
   for (const [key, value] of Object.entries(counts)) {
     const node = document.querySelector(`[data-privacy-count="${key}"]`);

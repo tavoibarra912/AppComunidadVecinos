@@ -140,6 +140,7 @@ function crearInstancia(options) {
   let sortDir = "asc";
   let groupKey = "";
   let page = 1;
+  let lastTotalPages = 1;
   if (
     state.settings?.filasPorPagina &&
     pageSizeOptions.includes(Number(state.settings.filasPorPagina)) &&
@@ -398,10 +399,17 @@ function crearInstancia(options) {
     refresh();
   });
 
+  // Al llegar a un extremo la flecha se deshabilita y el navegador suelta el
+  // foco: se devuelve a la página activa para no perder el lugar.
+  function keepPagerFocus(control) {
+    if (control.disabled) pager.querySelector(".pager-page.active")?.focus();
+  }
+
   prevBtn.addEventListener("click", () => {
     if (page > 1) {
       page--;
       refresh();
+      keepPagerFocus(prevBtn);
     }
   });
 
@@ -410,6 +418,7 @@ function crearInstancia(options) {
     if (page < lastTotalPages) {
       page++;
       refresh();
+      keepPagerFocus(nextBtn);
     }
   });
 
@@ -419,8 +428,6 @@ function crearInstancia(options) {
       refresh();
     });
   }
-
-  let lastTotalPages = 1;
 
   function currentQuery() {
     return searchInput ? searchInput.value.trim().toLocaleLowerCase("es") : "";
