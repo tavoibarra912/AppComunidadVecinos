@@ -210,6 +210,8 @@ export function getDocBadgeText(status, owner) {
 }
 
 function adminUnreadCount() {
+  // Sin permiso no se muestra un recuento heredado de otra sesión o rol.
+  if (!hasPermission("admin_notification:read")) return 0;
   return state.adminEmails.filter((n) => !n.read).length;
 }
 function ownerNotificationAllowed(notification) {
@@ -281,6 +283,63 @@ export function updateInboxBadge() {
 export function updateOwnerInboxBadge() {
   updateNotificationBadges();
 }
+
+// Los buzones se refrescan solos en una sesión abierta: lo que llega desde otra
+// cuenta aparece sin recargar la página, sin perder filtros ni búsqueda.
+// Cada sondeo queda atado a la cuenta que lo inició: una respuesta tardía de A
+// no puede escribir los avisos de A en el estado de B tras cambiar de sesión.
+let inboxRefresh = null;
+export function refreshInboxes() {
+  const requestedUserId = state.currentUserId;
+  if (!requestedUserId) return Promise.resolve();
+  if (inboxRefresh?.userId === requestedUserId) return inboxRefresh.promise;
+  let changed = false;
+  const tasks = [];
+  if (hasPermission("admin_notification:read"))
+    tasks.push(
+      api
+        .adminEmails()
+        .then((rows) => {
+          if (state.currentUserId !== requestedUserId || !Array.isArray(rows)) return;
+          if (JSON.stringify(state.adminEmails) === JSON.stringify(rows)) return;
+          state.adminEmails = rows;
+          changed = true;
+        })
+        .catch(() => {}),
+    );
+  if (hasPermission("owner_notification:read"))
+    tasks.push(
+      api
+        .ownerNotifications()
+        .then((rows) => {
+          if (state.currentUserId !== requestedUserId || !Array.isArray(rows)) return;
+          if (JSON.stringify(state.ownerNotifications) === JSON.stringify(rows)) return;
+          state.ownerNotifications = rows;
+          changed = true;
+        })
+        .catch(() => {}),
+    );
+  const promise = Promise.all(tasks).then(() => {
+    if (state.currentUserId !== requestedUserId || !changed) return;
+    // Sin datos nuevos no se repinta el buzón abierto ni se vuelve a pintar el
+    // inicio: el sondeo de 30 s no debe reiniciar scroll, foco ni menús.
+    updateNotificationBadges();
+  });
+  inboxRefresh = { userId: requestedUserId, promise };
+  promise.finally(() => {
+    if (inboxRefresh?.promise === promise) inboxRefresh = null;
+  });
+  return promise;
+}
+setInterval(() => {
+  if (state.currentUserId && !document.hidden) void refreshInboxes();
+}, 30000);
+window.addEventListener("focus", () => {
+  if (state.currentUserId) void refreshInboxes();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.currentUserId) void refreshInboxes();
+});
 export async function addOwnerNotification({ ownerId, title, type = "info", message }) {
   try {
     const result = await api.createOwnerNotification({
@@ -288,8 +347,6 @@ export async function addOwnerNotification({ ownerId, title, type = "info", mess
       title,
       type,
       message,
-      date: new Date().toLocaleString("es-ES"),
-      timestamp: Date.now(),
     });
     state.ownerNotifications.unshift(result);
     updateOwnerInboxBadge();
@@ -454,14 +511,9 @@ export async function sendAdminEmailNotification(owner, docsMap) {
     legibility: "Revisión manual",
   }));
   const result = await api.createAdminEmail({
+    // La identidad del expediente y el texto del aviso los completa el servidor
+    // desde la base: aquí solo va el propietario y los documentos enviados.
     ownerId: owner.id || state.ui.editingOwnerId,
-    ownerName: `${owner.name} ${owner.surname}`,
-    ownerDni: owner.dni,
-    ownerCommunity: owner.communityName || "",
-    ownerPlot: owner.plot || "",
-    subject: `Documentación pendiente: ${owner.name} ${owner.surname}`,
-    date: new Date().toLocaleString("es-ES"),
-    timestamp: Date.now(),
     docs,
   });
   state.adminEmails.unshift(result);
@@ -514,9 +566,13 @@ export function renderAdminInbox() {
       : email.detalle
         ? "Cambio de datos"
         : "Gestión administrativa";
-    const firstChange = String(email.detalle || "")
-      .split("\n")[0]
-      .trim();
+    // El aviso de documentación ya resume los archivos en su propia línea: el
+    // detalle del cambio de datos solo se muestra cuando no hay documentos.
+    const firstChange = docs.length
+      ? ""
+      : String(email.detalle || "")
+          .split("\n")[0]
+          .trim();
     item.innerHTML = `<span class="notification-item-icon">${mailIcon}</span><span class="notification-item-content"><span class="notification-message-header"><span class="notification-category">${category}</span><span class="notification-read-state ${email.read ? "" : "is-unread"}">${email.read ? "Leído" : "Sin leer"}</span></span><strong class="notification-item-title">${escapeHtml(email.subject || "Aviso administrativo")}</strong><span class="notification-item-owner">${escapeHtml(email.ownerName || "Propietario sin identificar")}</span>${context ? `<span class="notification-item-context">${escapeHtml(context)}</span>` : ""}${firstChange ? `<span class="notification-item-detail">${escapeHtml(firstChange)}</span>` : ""}${docs.length ? `<span class="notification-item-docs">${docs.length} ${docs.length === 1 ? "documento" : "documentos"} · ${docs.map((d) => escapeHtml(d.title || d.fileName || "Documento")).join(" · ")}</span>` : ""}<span class="notification-message-footer"><span class="notification-date">${escapeHtml(notificationDate(email))}</span><span class="icon-action-btn btn-info notification-open-label" aria-hidden="true">${VIEW_ICON}</span><span class="sr-only">Ver detalle</span></span></span>`;
     item.addEventListener("click", () => openAdminEmail(email.id));
     row.append(item);
@@ -527,14 +583,6 @@ export async function openAdminEmail(id) {
   if (!requirePermission("admin_notification:read")) return;
   const email = state.adminEmails.find((e) => e.id === id);
   if (!email) return;
-  try {
-    await api.markAdminEmailRead(id);
-    email.read = true;
-    updateInboxBadge();
-  } catch (error) {
-    toast(error.message);
-    return;
-  }
   for (const [selector, value] of [
     ["#email-date-display", email.date],
     ["#email-subject-display", email.subject],
@@ -547,12 +595,17 @@ export async function openAdminEmail(id) {
   const docsBody = document.querySelector("#email-docs-body");
   const changeBody = document.querySelector("#email-change-body");
   const changeDetail = document.querySelector("#email-change-detail");
-  if (docsBody) docsBody.hidden = Boolean(email.detalle);
-  if (changeBody) changeBody.hidden = !email.detalle;
-  if (changeDetail) changeDetail.textContent = email.detalle || "";
+  const docs = Array.isArray(email.docs) ? email.docs : [];
+  // El expediente documental manda: el servidor deriva un `detalle` con los
+  // archivos enviados, pero ese texto no convierte el aviso en un cambio de
+  // datos. Solo un aviso sin documentos muestra el panel de cambios.
+  const hasDocs = docs.length > 0;
+  if (docsBody) docsBody.hidden = !hasDocs;
+  if (changeBody) changeBody.hidden = hasDocs || !email.detalle;
+  if (changeDetail) changeDetail.textContent = hasDocs ? "" : email.detalle || "";
   const body = document.querySelector("#email-docs-table-body");
   body.replaceChildren();
-  for (const doc of email.docs || []) {
+  for (const doc of docs) {
     const row = document.createElement("tr");
     for (const value of [doc.title, doc.fileName, doc.validation, doc.legibility]) {
       const cell = document.createElement("td");
@@ -579,7 +632,17 @@ export async function openAdminEmail(id) {
     deleteButton.disabled = false;
     deleteButton.onclick = () => deleteAdminEmail(email.id);
   }
+  // Se abre primero y se marca leído después: si el PATCH falla, el aviso sigue
+  // abierto y continúa sin leer en el buzón.
   if (!adminEmailDialog.open) adminEmailDialog.showModal();
+  if (email.read) return;
+  try {
+    await api.markAdminEmailRead(id);
+    email.read = true;
+    updateInboxBadge();
+  } catch (error) {
+    toast(error.message);
+  }
 }
 async function deleteAdminEmail(id) {
   const email = state.adminEmails.find((e) => e.id === id);

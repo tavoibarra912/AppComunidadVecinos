@@ -359,7 +359,11 @@ legend,
   text-transform: uppercase;
 }
 .privacy-acceptance-table th:first-child {
-  width: 55%;
+  width: 100%;
+}
+.privacy-acceptance-table th + th {
+  width: 1%;
+  white-space: nowrap;
 }
 .privacy-acceptance-table td {
   padding: 10px 14px;
@@ -396,17 +400,173 @@ legend,
   white-space: nowrap;
 }
 @media (max-width: 560px) {
+  .privacy-acceptance-table {
+    font-size: 12px;
+  }
   .privacy-acceptance-table th,
   .privacy-acceptance-table td {
-    padding: 8px 10px;
+    padding: 7px 6px;
   }
-  .privacy-acceptance-table th:first-child {
-    width: auto;
+  .privacy-acceptance-table th {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+  .privacy-acceptance-table th + th {
+    white-space: normal;
+  }
+  .privacy-acceptance-table .status-badge {
+    padding: 2px 6px;
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .privacy-acceptance-account strong,
+  .privacy-acceptance-account span {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 .privacy-notice-admin summary {
   cursor: pointer;
   font-weight: 600;
+}
+.privacy-acceptance-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.privacy-acceptance-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filter-chip span {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #eef3f8;
+  color: var(--ink);
+  font-size: 11px;
+  text-align: center;
+}
+.filter-chip:hover {
+  border-color: var(--brand);
+  color: var(--ink);
+}
+.filter-chip.active {
+  border-color: var(--brand);
+  background: #eaf4f2;
+  color: var(--brand);
+}
+.privacy-acceptance-search {
+  flex: 1 1 12rem;
+  min-width: 10rem;
+}
+.privacy-acceptance-search input {
+  width: 100%;
+}
+.privacy-acceptance-export {
+  margin-left: auto;
+}
+.privacy-acceptance-empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  text-align: center;
+}
+.privacy-acceptance-history-btn {
+  display: inline-flex;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.privacy-history-wrap {
+  max-height: 18rem;
+}
+.privacy-history-export {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.privacy-history-text {
+  max-height: 14rem;
+  overflow: auto;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.privacy-history-text h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+.privacy-history-text section + section {
+  margin-top: 12px;
+}
+.privacy-history-text ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.privacy-history-text:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.privacy-publish-meta {
+  display: grid;
+  gap: 4px;
+}
+.privacy-publish-meta .field-hint {
+  margin: 0;
+}
+.field-hint.is-error {
+  color: var(--danger, #b42318);
+}
+.privacy-publish-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.privacy-preview {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.form-intro.is-error {
+  color: var(--danger, #b42318);
+}
+@media (max-width: 560px) {
+  .privacy-acceptance-export {
+    margin-left: 0;
+  }
+  .privacy-acceptance-search {
+    flex-basis: 100%;
+  }
 }
 .deletion-requests {
   display: grid;
@@ -1007,6 +1167,47 @@ td {
   background: #f1f5f9;
 }
 
+.table-column-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.table-column-order {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.table-column-move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.table-column-move:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.table-column-move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .table-export-wrap {
   position: relative;
 }
@@ -1546,6 +1747,16 @@ td {
   background: #eaf4f2;
 }
 
+.pager-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 30px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* Cabeceras ordenables */
 th.th-sortable {
   padding: 0;
@@ -1599,6 +1810,10 @@ tr.table-group-row td {
   font-weight: 500;
   color: var(--muted);
   font-size: 11.5px;
+}
+
+.table-wrap.is-empty table {
+  display: none;
 }
 
 .empty-state {
@@ -6604,6 +6819,20 @@ dialog {
   #fee-dialog .dialog-content {
     max-height: calc(100dvh - 24px);
   }
+
+  /* El correo del buzón se lee sin desplazamiento horizontal: la cabecera de
+     marca pasa a dos líneas y la tabla de documentos conserva el suyo. */
+  .email-body-content {
+    padding: 16px;
+  }
+  .email-branding {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .email-brand-logo {
+    font-size: 16px;
+  }
 }
 
 /* --- Biblioteca documental reutilizable (comunidades, inmuebles, inquilinos) --- */
@@ -8101,7 +8330,9 @@ input.table-engine-search {
     flex: 0 0 auto;
   }
   .content {
-    padding: 28px 16px 44px;
+    /* Deja libre la esquina del botón flotante «Reportar un error» (46 px a
+       22 px del borde): si no, tapa el paginador al final de una tabla. */
+    padding: 28px 16px 76px;
   }
   .page-title-row {
     gap: 10px;
@@ -8257,7 +8488,7 @@ input.table-engine-search {
     padding: 7px;
   }
   .content {
-    padding: 24px 14px 40px;
+    padding: 24px 14px 76px;
   }
   .page-heading h1,
   .comm-heading h1 {

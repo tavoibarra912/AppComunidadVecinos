@@ -1,4 +1,5 @@
 import { sanitizeHtml } from "./html.js";
+import { renderPager } from "./pagination.js";
 /**
  * Motor de tablas reutilizable: orden por columna, filtro único de texto,
  * agrupación, mostrar/ocultar columnas y paginación compacta con iconos.
@@ -15,9 +16,8 @@ import { sanitizeHtml } from "./html.js";
 import { state } from "./state.js";
 
 const COLLATOR = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+let tableSequence = 0;
 
-const ICON_CHEVRON_LEFT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>`;
-const ICON_CHEVRON_RIGHT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>`;
 const ICON_CHEVRON_DOWN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
 function el(tag, className, text) {
@@ -175,7 +175,11 @@ function crearInstancia(options) {
   columnsBtn.append(el("span", null, "Columnas"));
   columnsBtn.insertAdjacentHTML("beforeend", sanitizeHtml(ICON_CHEVRON_DOWN));
   const columnsMenu = el("div", "table-columns-menu");
+  const columnsMenuId = `table-columns-menu-${++tableSequence}`;
+  columnsMenu.id = columnsMenuId;
   columnsMenu.hidden = true;
+  columnsBtn.setAttribute("aria-expanded", "false");
+  columnsBtn.setAttribute("aria-controls", columnsMenuId);
   columnsWrap.append(columnsBtn, columnsMenu);
   controls.append(columnsWrap);
   const actionSlot = el("div", "table-engine-actions");
@@ -222,6 +226,8 @@ function crearInstancia(options) {
             sortDir = "asc";
           }
           refresh();
+          // buildHead() recrea el encabezado: el foco vuelve al botón pulsado.
+          thead.querySelector(`th[data-col="${col.key}"] .th-sort-btn`)?.focus();
         });
         th.append(btn);
         th.classList.add("th-sortable");
@@ -277,7 +283,9 @@ function crearInstancia(options) {
 
   const emptyState = el("div", "empty-state");
   emptyState.hidden = true;
-  emptyState.append(el("h2", null, emptyTitle), el("p", null, emptyText));
+  const emptyTitleNode = el("h2", null, emptyTitle);
+  const emptyTextNode = el("p", null, emptyText);
+  emptyState.append(emptyTitleNode, emptyTextNode);
   tableWrap.append(emptyState);
   mount.append(tableWrap);
 
@@ -292,26 +300,44 @@ function crearInstancia(options) {
   footer.append(sizeLabel);
 
   const info = el("span", "table-info");
+  info.setAttribute("aria-live", "polite");
   footer.append(info);
 
   const pager = el("nav", "table-pager");
   pager.setAttribute("aria-label", "Paginación");
-  const prevBtn = el("button", "pager-btn");
-  prevBtn.type = "button";
-  prevBtn.innerHTML = sanitizeHtml(ICON_CHEVRON_LEFT);
-  prevBtn.setAttribute("aria-label", "Página anterior");
-  const nextBtn = el("button", "pager-btn");
-  nextBtn.type = "button";
-  nextBtn.innerHTML = sanitizeHtml(ICON_CHEVRON_RIGHT);
-  nextBtn.setAttribute("aria-label", "Página siguiente");
-  pager.append(prevBtn);
   footer.append(pager);
   mount.append(footer);
 
   // --- Menú de columnas ---
+  const orderButtons = [];
+  function setColumnsMenu(open) {
+    columnsMenu.hidden = !open;
+    columnsBtn.setAttribute("aria-expanded", String(open));
+  }
+  function moveColumn(key, direction) {
+    const from = columnOrder.indexOf(key);
+    if (from < 0) return;
+    let to = from + direction;
+    // Acciones está anclada al extremo derecho: se salta al reordenar.
+    if (columnOrder[to] === "actions") to += direction;
+    if (to < 0 || to >= columnOrder.length) return;
+    columnOrder.splice(to, 0, columnOrder.splice(from, 1)[0]);
+    pinActionsLast();
+    persistState();
+    refresh();
+  }
+  function syncOrderButtons() {
+    for (const entry of orderButtons) {
+      const index = columnOrder.indexOf(entry.key);
+      entry.left.disabled = index <= 0;
+      entry.right.disabled =
+        index < 0 || index >= columnOrder.length - 1 || columnOrder[index + 1] === "actions";
+    }
+  }
   columns.forEach((col) => {
     if (col.hideable === false) return;
-    const item = el("label", "table-column-item");
+    const item = el("div", "table-column-item");
+    const label = el("label", "table-column-toggle");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = visible.get(col.key);
@@ -320,14 +346,33 @@ function crearInstancia(options) {
       persistState();
       refresh();
     });
-    item.append(checkbox, el("span", null, col.label));
+    label.append(checkbox, el("span", null, col.label));
+    const order = el("span", "table-column-order");
+    const left = el("button", "table-column-move", "‹");
+    left.type = "button";
+    left.title = `Mover ${col.label} a la izquierda`;
+    left.setAttribute("aria-label", `Mover la columna ${col.label} a la izquierda`);
+    left.addEventListener("click", () => moveColumn(col.key, -1));
+    const right = el("button", "table-column-move", "›");
+    right.type = "button";
+    right.title = `Mover ${col.label} a la derecha`;
+    right.setAttribute("aria-label", `Mover la columna ${col.label} a la derecha`);
+    right.addEventListener("click", () => moveColumn(col.key, 1));
+    order.append(left, right);
+    item.append(label, order);
     columnsMenu.append(item);
+    orderButtons.push({ key: col.key, left, right });
   });
-  columnsBtn.addEventListener("click", () => {
-    columnsMenu.hidden = !columnsMenu.hidden;
+  columnsBtn.addEventListener("click", () => setColumnsMenu(columnsMenu.hidden));
+  columnsWrap.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || columnsMenu.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setColumnsMenu(false);
+    columnsBtn.focus();
   });
   document.addEventListener("click", (event) => {
-    if (!columnsMenu.hidden && !columnsWrap.contains(event.target)) columnsMenu.hidden = true;
+    if (!columnsMenu.hidden && !columnsWrap.contains(event.target)) setColumnsMenu(false);
   });
 
   groupSelect.addEventListener("change", () => {
@@ -342,29 +387,12 @@ function crearInstancia(options) {
     refresh();
   });
 
-  prevBtn.addEventListener("click", () => {
-    if (page > 1) {
-      page--;
-      refresh();
-    }
-  });
-
-  nextBtn.addEventListener("click", () => {
-    // totalPages se recalcula dentro de refresh; usamos el último valor conocido
-    if (page < lastTotalPages) {
-      page++;
-      refresh();
-    }
-  });
-
   if (searchInput) {
     searchInput.addEventListener("input", () => {
       page = 1;
       refresh();
     });
   }
-
-  let lastTotalPages = 1;
 
   function currentQuery() {
     return searchInput ? searchInput.value.trim().toLocaleLowerCase("es") : "";
@@ -410,7 +438,6 @@ function crearInstancia(options) {
     // 3. Paginación (sobre las filas filtradas; la agrupación se aplica dentro de la página)
     const totalItems = rows.length;
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-    lastTotalPages = totalPages;
     if (page > totalPages) page = totalPages;
     if (page < 1) page = 1;
     const start = (page - 1) * pageSize;
@@ -421,6 +448,12 @@ function crearInstancia(options) {
     const visibleCols = orderedColumns().filter((col) => visible.get(col.key));
 
     if (totalItems === 0) {
+      // Distinguir «no hay datos» de «la búsqueda no encuentra nada» evita
+      // invitar a crear el primer registro cuando la tabla sí tiene filas.
+      emptyTitleNode.textContent = allRows.length ? "No hay coincidencias" : emptyTitle;
+      emptyTextNode.textContent = allRows.length
+        ? "Prueba con otra búsqueda o cambia los filtros."
+        : emptyText;
       emptyState.hidden = false;
       tableWrap.classList.add("is-empty");
     } else {
@@ -459,12 +492,9 @@ function crearInstancia(options) {
       pagedRows.forEach((row) => tbody.append(buildRow(row, visibleCols)));
     }
 
-    // Visibilidad y orden de columnas en el thead
+    // Visibilidad y orden de columnas en el thead: buildHead() recrea cada
+    // celda y ya oculta las columnas que no están visibles.
     buildHead();
-    columns.forEach((col) => {
-      const th = thead.querySelector(`th[data-col="${col.key}"]`);
-      if (th) th.hidden = !visible.get(col.key);
-    });
 
     // 5. Pie de tabla
     const shown = pagedRows.length;
@@ -475,24 +505,24 @@ function crearInstancia(options) {
     sizeLabel.style.visibility = totalItems === 0 ? "hidden" : "visible";
     pager.style.visibility = totalItems === 0 || totalPages <= 1 ? "hidden" : "visible";
 
-    prevBtn.disabled = page <= 1;
-    nextBtn.disabled = page >= totalPages;
-    pager.querySelectorAll(".pager-page").forEach((node) => node.remove());
-    for (let i = 1; i <= totalPages; i++) {
-      const pageBtn = el("button", "pager-btn pager-page", String(i));
-      pageBtn.type = "button";
-      pageBtn.setAttribute("aria-label", `Página ${i}`);
-      if (i === page) pageBtn.classList.add("active");
-      pageBtn.addEventListener("click", () => {
-        page = i;
+    renderPager(pager, {
+      totalPages,
+      page,
+      onSelect: (target) => {
+        page = target;
         refresh();
-      });
-      pager.append(pageBtn);
-    }
+      },
+    });
+
+    syncOrderButtons();
 
     // Indicadores de orden
     thead.querySelectorAll("th.th-sortable").forEach((th) => {
       const indicator = th.querySelector(".sort-ind");
+      th.setAttribute(
+        "aria-sort",
+        th.dataset.col !== sortKey ? "none" : sortDir === "asc" ? "ascending" : "descending",
+      );
       if (!indicator) return;
       if (th.dataset.col === sortKey) {
         indicator.textContent = sortDir === "asc" ? "↑" : "↓";

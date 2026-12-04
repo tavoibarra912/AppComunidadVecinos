@@ -17,6 +17,9 @@ import {
   makeSelectSearchable,
 } from "../utils.js";
 import { createDataTable, aplicarFilasPorPagina } from "../table.js";
+import { renderPager } from "../pagination.js";
+import { parseNoticeSections } from "../notice-text.js";
+import { acceptanceOriginLabel } from "../privacy-acceptance.js";
 import { createExportDropdown } from "../export-client.js";
 import { textosDe } from "../textos-envio.js";
 import { renderAudit } from "./audit.js";
@@ -360,6 +363,291 @@ function noticeTextFromSections(sections) {
     .join("\n\n");
 }
 
+/** Resumen honesto de cambios: líneas añadidas/quitadas y secciones afectadas. */
+function noticeDiff(baseText, draftText) {
+  const lines = (text) =>
+    String(text || "")
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+  const counts = (values) => {
+    const map = new Map();
+    values.forEach((value) => map.set(value, (map.get(value) || 0) + 1));
+    return map;
+  };
+  const baseLines = lines(baseText);
+  const draftLines = lines(draftText);
+  const base = counts(baseLines);
+  const draft = counts(draftLines);
+  let added = 0;
+  let removed = 0;
+  for (const [line, count] of draft) {
+    const left = base.get(line) || 0;
+    if (count > left) added += count - left;
+  }
+  for (const [line, count] of base) {
+    const left = draft.get(line) || 0;
+    if (count > left) removed += count - left;
+  }
+  const titles = (text) =>
+    lines(text)
+      .filter((line) => line.startsWith("## "))
+      .map((line) => line.slice(3).trim());
+  const before = new Set(titles(baseText));
+  const after = new Set(titles(draftText));
+  return {
+    added,
+    removed,
+    // Mismo contenido con distinto orden: un intercambio de viñetas o el
+    // traslado de una línea a otra sección no puede pasar por «sin cambios».
+    reordered: added === 0 && removed === 0 && baseLines.join("\n") !== draftLines.join("\n"),
+    addedSections: [...after].filter((title) => !before.has(title)),
+    removedSections: [...before].filter((title) => !after.has(title)),
+  };
+}
+
+let privacyPanelData = null;
+let privacyFilter = "all";
+let privacySearch = "";
+let privacyDraftBaseVersion = null;
+let privacyCurrentText = "";
+let privacyLatestVersion = null;
+let privacyLatestText = "";
+let privacyDraftStale = false;
+let privacyPage = 1;
+let privacyExportControl = null;
+const PRIVACY_PAGE_SIZE = 10;
+
+/** Texto comparable sin acentos ni mayúsculas: la búsqueda los ignora. */
+function fold(text) {
+  return String(text || "")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("es");
+}
+
+function privacyFilteredAccounts() {
+  const query = fold(privacySearch).trim();
+  const accounts = privacyPanelData?.accounts || [];
+  return accounts.filter(
+    (account) =>
+      (!query ||
+        fold(
+          `${account.usuario || ""} ${account.nombre || ""} ${account.apellido || ""} ${account.email || ""}`,
+        ).includes(query)) &&
+      (privacyFilter === "all" ||
+        (privacyFilter === "accepted"
+          ? !!account.acceptedAt
+          : !account.acceptedAt && !account.deleted)),
+  );
+}
+
+/** Muestra el texto exacto que se aceptó en una versión anterior. */
+async function showPrivacyVersionText(version) {
+  const block = document.querySelector("#privacy-history-text");
+  const title = document.querySelector("#privacy-history-text-title");
+  const body = document.querySelector("#privacy-history-text-body");
+  if (!block || !title || !body) return;
+  block.hidden = false;
+  title.textContent = `Texto aceptado en la versión ${version}`;
+  body.textContent = "Cargando el texto de la versión…";
+  try {
+    const { notice } = await api.privacyNoticeVersion(version);
+    const sections = Array.isArray(notice?.sections) ? notice.sections : [];
+    body.replaceChildren();
+    if (sections.length) renderNoticeSections(body, sections);
+    else body.textContent = "Esta versión no tiene texto guardado.";
+  } catch (error) {
+    body.textContent = error.message || "No se pudo cargar el texto de esta versión.";
+  }
+  // El foco acompaña a la carga asíncrona: el texto se anuncia al llegar.
+  block.focus();
+}
+
+function openPrivacyHistory(account) {
+  const dialog = document.querySelector("#privacy-history-dialog");
+  const title = document.querySelector("#privacy-history-account");
+  const list = document.querySelector("#privacy-history-list");
+  const empty = document.querySelector("#privacy-history-empty");
+  if (!dialog || !title || !list) return;
+  const label = account.deleted
+    ? "Cuenta eliminada"
+    : account.usuario || account.email || account.id;
+  title.textContent = `Aceptaciones de ${label}${account.email && account.email !== label ? ` · ${account.email}` : ""}`;
+  const history = Array.isArray(account.history) ? account.history : [];
+  list.replaceChildren(
+    ...history.map((entry) => {
+      const row = document.createElement("tr");
+      const version = document.createElement("td");
+      // El texto aceptado se puede abrir: acreditar un consentimiento exige
+      // poder mostrar qué decía esa versión, no solo su número.
+      const versionButton = document.createElement("button");
+      versionButton.type = "button";
+      versionButton.className = "text-link-button";
+      versionButton.textContent = `Versión ${entry.version}`;
+      versionButton.addEventListener("click", () => void showPrivacyVersionText(entry.version));
+      version.append(versionButton);
+      if (privacyPanelData?.current?.version === entry.version) {
+        const badge = document.createElement("span");
+        badge.className = "status-badge doc-approved";
+        badge.textContent = "Vigente";
+        version.append(" ", badge);
+      }
+      const origin = document.createElement("td");
+      origin.textContent = acceptanceOriginLabel(entry.origin) || "—";
+      const date = document.createElement("td");
+      date.className = "privacy-acceptance-date";
+      date.textContent = entry.acceptedAt
+        ? new Date(entry.acceptedAt).toLocaleDateString("es-ES")
+        : "—";
+      row.append(version, origin, date);
+      return row;
+    }),
+  );
+  // Cada cuenta empieza sin texto abierto: evita enseñar el de otra cuenta.
+  const textBlock = document.querySelector("#privacy-history-text");
+  if (textBlock) textBlock.hidden = true;
+  document.querySelector("#privacy-history-text-body")?.replaceChildren();
+  if (empty) empty.hidden = history.length > 0;
+  const exportHost = document.querySelector("#privacy-history-export");
+  if (exportHost) {
+    exportHost.replaceChildren();
+    exportHost.hidden = !history.length;
+    const ids = history.map((entry) => entry.id).filter(Boolean);
+    const control = createExportDropdown({
+      tableId: "privacy_acceptance_history",
+      permission: "admin:export",
+      getView: () => ({ itemIds: ids.length ? ids : null, columns: null, filters: {} }),
+    });
+    if (control) exportHost.append(control);
+  }
+  dialog.showModal();
+  document.querySelector("[data-close-privacy-history]")?.focus();
+}
+
+function privacyRow(account) {
+  const row = document.createElement("tr");
+  const accountCell = document.createElement("td");
+  const accountBox = document.createElement("span");
+  accountBox.className = "privacy-acceptance-account";
+  const username = document.createElement("strong");
+  username.textContent = account.deleted
+    ? "Cuenta eliminada"
+    : account.usuario || account.email || account.id;
+  accountBox.append(username);
+  if (account.deleted) {
+    const note = document.createElement("span");
+    note.textContent = "Aceptación conservada";
+    accountBox.append(note);
+  } else if (account.email && account.email !== username.textContent) {
+    const email = document.createElement("span");
+    email.textContent = account.email;
+    accountBox.append(email);
+  }
+  accountCell.append(accountBox);
+  const history = document.createElement("button");
+  history.type = "button";
+  history.className = "privacy-acceptance-history-btn";
+  history.textContent = "Historial";
+  history.setAttribute("aria-label", `Ver el historial de aceptaciones de ${username.textContent}`);
+  history.addEventListener("click", () => openPrivacyHistory(account));
+  accountCell.append(history);
+  const stateCell = document.createElement("td");
+  const stateLabel = document.createElement("span");
+  stateLabel.className = `status-badge ${account.acceptedAt ? "doc-approved" : "doc-pending-admin"}`;
+  stateLabel.textContent = account.deleted
+    ? account.acceptedAt
+      ? "Aceptada"
+      : "Histórico"
+    : account.acceptedAt
+      ? "Aceptada"
+      : "Pendiente";
+  stateCell.append(stateLabel);
+  const dateCell = document.createElement("td");
+  dateCell.className = "privacy-acceptance-date";
+  dateCell.textContent = account.acceptedAt
+    ? new Date(account.acceptedAt).toLocaleDateString("es-ES")
+    : "—";
+  row.append(accountCell, stateCell, dateCell);
+  return row;
+}
+
+function renderPrivacyRows() {
+  const list = document.querySelector("#privacy-notice-acceptances");
+  const table = document.querySelector("#privacy-acceptance-table");
+  const wrap = document.querySelector("#privacy-acceptance-wrap");
+  const empty = document.querySelector("#privacy-acceptance-empty");
+  const exportHost = document.querySelector("#privacy-acceptance-export");
+  if (!list || !table || !privacyPanelData) return;
+  const accounts = privacyPanelData.accounts || [];
+  const visible = privacyFilteredAccounts();
+  const totalPages = Math.max(1, Math.ceil(visible.length / PRIVACY_PAGE_SIZE));
+  privacyPage = Math.min(Math.max(1, privacyPage), totalPages);
+  const start = (privacyPage - 1) * PRIVACY_PAGE_SIZE;
+  const pageRows = visible.slice(start, start + PRIVACY_PAGE_SIZE);
+  list.replaceChildren(...pageRows.map(privacyRow));
+  const hasVersion = !!privacyPanelData.current;
+  const showTable = hasVersion && visible.length > 0;
+  table.hidden = !showTable;
+  if (wrap) wrap.hidden = !showTable;
+  renderPrivacyPager(visible.length, totalPages, start, pageRows.length, showTable);
+  if (empty) {
+    empty.hidden = !hasVersion || (accounts.length > 0 && visible.length > 0);
+    empty.textContent = accounts.length
+      ? "No hay cuentas que coincidan con el filtro o la búsqueda."
+      : "Todavía no hay cuentas que revisar.";
+  }
+  for (const button of document.querySelectorAll("[data-privacy-filter]")) {
+    const active = button.dataset.privacyFilter === privacyFilter;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  const accepted = accounts.filter((account) => account.acceptedAt).length;
+  const pending = accounts.filter((account) => !account.acceptedAt && !account.deleted).length;
+  const counts = { all: accounts.length, accepted, pending };
+  for (const [key, value] of Object.entries(counts)) {
+    const node = document.querySelector(`[data-privacy-count="${key}"]`);
+    if (node) node.textContent = String(value);
+  }
+  if (exportHost) exportHost.hidden = false;
+  if (exportHost && !privacyExportControl) {
+    privacyExportControl = createExportDropdown({
+      tableId: "privacy_acceptances",
+      permission: "admin:export",
+      getView: () => ({
+        itemIds: privacyFilteredAccounts().map((account) => account.id),
+        columns: null,
+        filters: { query: privacySearch },
+      }),
+    });
+    if (privacyExportControl) exportHost.append(privacyExportControl);
+  }
+}
+
+function renderPrivacyPager(total, totalPages, start, count, show) {
+  const footer = document.querySelector("#privacy-acceptance-footer");
+  const info = document.querySelector("#privacy-acceptance-info");
+  const pager = document.querySelector("#privacy-acceptance-pager");
+  if (!footer || !info || !pager) return;
+  footer.hidden = !show;
+  if (!show) {
+    info.textContent = "";
+    pager.replaceChildren();
+    return;
+  }
+  info.textContent = `Mostrando ${start + 1}–${start + count} de ${total}`;
+  pager.hidden = totalPages <= 1;
+  renderPager(pager, {
+    totalPages,
+    page: privacyPage,
+    onSelect: (target) => {
+      privacyPage = target;
+      renderPrivacyRows();
+    },
+  });
+}
+
 async function renderPrivacyPanel() {
   const panel = document.querySelector("#privacy-notice-panel");
   const summary = document.querySelector("#privacy-notice-admin-summary");
@@ -367,6 +655,7 @@ async function renderPrivacyPanel() {
   const table = document.querySelector("#privacy-acceptance-table");
   const wrap = document.querySelector("#privacy-acceptance-wrap");
   const form = document.querySelector("#privacy-publish-form");
+  const retry = document.querySelector("#privacy-acceptance-retry");
   if (!panel || !summary || !list || !table) return;
   if (!hasPermission("admin:users")) {
     panel.hidden = true;
@@ -375,59 +664,205 @@ async function renderPrivacyPanel() {
   let data;
   try {
     data = await api.privacyAcceptances();
-  } catch {
-    panel.hidden = true;
+  } catch (error) {
+    // Un fallo de red no debe ocultar la sección sin explicación: se muestra el
+    // error y se deja reintentar sin cambiar de pestaña.
+    panel.hidden = false;
+    privacyPanelData = null;
+    table.hidden = true;
+    if (wrap) wrap.hidden = true;
+    list.replaceChildren();
+    renderPrivacyPager(0, 1, 0, 0, false);
+    const exportHost = document.querySelector("#privacy-acceptance-export");
+    if (exportHost) exportHost.hidden = true;
+    summary.textContent = `No se pudieron cargar las aceptaciones. ${error.message || "Inténtalo de nuevo."}`;
+    summary.classList.add("is-error");
+    if (retry) retry.hidden = false;
     return;
   }
+  summary.classList.remove("is-error");
+  if (retry) retry.hidden = true;
   panel.hidden = false;
+  privacyPanelData = data;
   table.hidden = !data.current;
   if (wrap) wrap.hidden = !data.current;
   if (!data.current) {
     summary.textContent = "No hay ninguna versión del aviso publicada.";
     list.replaceChildren();
+    renderPrivacyPager(0, 1, 0, 0, false);
+    const exportHost = document.querySelector("#privacy-acceptance-export");
+    if (exportHost) exportHost.hidden = true;
     return;
   }
-  summary.textContent = `Versión ${data.current.version}, publicada el ${new Date(data.current.publishedAt).toLocaleDateString("es-ES")}. ${data.accepted} de ${data.total} cuentas han aceptado esta versión; ${data.pending} pendientes.`;
-  const rows = data.accounts.map((account) => {
-    const row = document.createElement("tr");
-    const accountCell = document.createElement("td");
-    const accountBox = document.createElement("span");
-    accountBox.className = "privacy-acceptance-account";
-    const username = document.createElement("strong");
-    username.textContent = account.usuario || account.email || account.id;
-    accountBox.append(username);
-    if (account.email && account.email !== username.textContent) {
-      const email = document.createElement("span");
-      email.textContent = account.email;
-      accountBox.append(email);
+  const activePending = data.activePending ?? data.pending;
+  const inactive = data.inactive ?? 0;
+  const pendingLabel = `${data.pending} ${data.pending === 1 ? "pendiente" : "pendientes"}${inactive ? ` (${activePending} ${activePending === 1 ? "activa" : "activas"})` : ""}`;
+  const deleted = data.deleted ?? 0;
+  summary.textContent = `Versión ${data.current.version}, publicada el ${new Date(data.current.publishedAt).toLocaleDateString("es-ES")}. ${data.accepted} de ${data.total} cuentas han aceptado esta versión; ${pendingLabel}.${inactive ? ` ${inactive} ${inactive === 1 ? "cuenta inactiva no puede aceptar" : "cuentas inactivas no pueden aceptar"}.` : ""}${deleted ? ` ${deleted} ${deleted === 1 ? "cuenta eliminada conserva" : "cuentas eliminadas conservan"} su aceptación en el historial.` : ""}`;
+  renderPrivacyRows();
+  if (form) {
+    const hasDraft = !!form.elements.text.value.trim();
+    // La versión vigente se consulta siempre que cambie: hace falta para avisar
+    // de un borrador obsoleto y para «Cargar la versión vigente».
+    if (privacyLatestVersion !== data.current.version || !privacyLatestText) {
+      try {
+        const { notice } = await api.privacyNoticeVersion(data.current.version);
+        privacyLatestVersion = data.current.version;
+        privacyLatestText = noticeTextFromSections(notice.sections);
+      } catch {
+        // Sin el texto se puede seguir viendo el recuento; el formulario queda vacío.
+      }
     }
-    accountCell.append(accountBox);
-    const stateCell = document.createElement("td");
-    const stateLabel = document.createElement("span");
-    stateLabel.className = `status-badge ${account.acceptedAt ? "doc-approved" : "doc-pending-admin"}`;
-    stateLabel.textContent = account.acceptedAt ? "Aceptada" : "Pendiente";
-    stateCell.append(stateLabel);
-    const dateCell = document.createElement("td");
-    dateCell.className = "privacy-acceptance-date";
-    dateCell.textContent = account.acceptedAt
-      ? new Date(account.acceptedAt).toLocaleDateString("es-ES")
-      : "—";
-    row.append(accountCell, stateCell, dateCell);
-    return row;
-  });
-  list.replaceChildren(...rows);
-  // El texto se precarga una sola vez: mientras se edita no se pisa.
-  if (form && !form.elements.text.value.trim()) {
-    try {
-      const { notice } = await api.privacyNoticeVersion(data.current.version);
-      form.elements.text.value = noticeTextFromSections(notice.sections);
-    } catch {
-      // Sin el texto se puede seguir viendo el recuento; el formulario queda vacío.
+    if (!hasDraft && privacyDraftBaseVersion == null && privacyLatestText) {
+      form.elements.text.value = privacyLatestText;
+      privacyCurrentText = privacyLatestText;
+      privacyDraftBaseVersion = privacyLatestVersion;
+      privacyDraftStale = false;
+    } else if (
+      privacyDraftBaseVersion != null &&
+      privacyLatestVersion != null &&
+      privacyDraftBaseVersion !== privacyLatestVersion
+    ) {
+      // Un borrador de una versión anterior no se re-basa en silencio: se
+      // conserva su versión base y se exige recargar antes de publicar.
+      privacyDraftStale = true;
     }
+    updatePrivacyDiff();
   }
 }
 
+/** Pinta secciones ya interpretadas: vista previa del editor e historial. */
+function renderNoticeSections(container, sections) {
+  for (const section of sections) {
+    const block = document.createElement("section");
+    const heading = document.createElement("h3");
+    heading.textContent = section.title;
+    block.append(heading);
+    for (const paragraph of section.paragraphs) {
+      const node = document.createElement("p");
+      node.textContent = paragraph;
+      block.append(node);
+    }
+    if (section.items.length) {
+      const items = document.createElement("ul");
+      for (const item of section.items) {
+        const node = document.createElement("li");
+        node.textContent = item;
+        items.append(node);
+      }
+      block.append(items);
+    }
+    container.append(block);
+  }
+}
+
+function renderPrivacyPreview() {
+  const preview = document.querySelector("#privacy-preview");
+  const form = document.querySelector("#privacy-publish-form");
+  if (!preview || !form) return;
+  preview.replaceChildren();
+  // Misma interpretación que el servidor al publicar; aquí solo se ignoran los
+  // avisos de formato para poder previsualizar mientras se escribe.
+  const { sections } = parseNoticeSections(form.elements.text.value);
+  if (!sections.length) {
+    const hint = document.createElement("p");
+    hint.textContent = "La vista previa aparecerá cuando el texto tenga una sección «## Título».";
+    preview.append(hint);
+    return;
+  }
+  renderNoticeSections(preview, sections);
+}
+
+function updatePrivacyDiff() {
+  const base = document.querySelector("#privacy-publish-base");
+  const diff = document.querySelector("#privacy-publish-diff");
+  const form = document.querySelector("#privacy-publish-form");
+  if (!base || !diff || !form) return;
+  if (privacyDraftBaseVersion == null) {
+    base.textContent = privacyLatestVersion
+      ? `La versión vigente es la ${privacyLatestVersion}, pero su texto no se ha cargado. Usa «Cargar la versión vigente».`
+      : "No hay una versión publicada de referencia cargada.";
+    diff.textContent = "";
+    return;
+  }
+  base.classList.toggle("is-error", privacyDraftStale);
+  base.textContent = privacyDraftStale
+    ? `Tu borrador es de la versión ${privacyDraftBaseVersion}, pero la vigente es la ${privacyLatestVersion}. Carga la versión vigente y revisa los cambios antes de publicar.`
+    : `Editando sobre la versión ${privacyDraftBaseVersion}. Si otra persona publica antes, se te pedirá recargar el texto.`;
+  const result = noticeDiff(privacyCurrentText, form.elements.text.value);
+  const parts = [];
+  parts.push(
+    result.added || result.removed
+      ? `Cambios: +${result.added} ${result.added === 1 ? "línea" : "líneas"}, −${result.removed} ${result.removed === 1 ? "línea" : "líneas"}.`
+      : result.reordered
+        ? "Mismo contenido, pero cambia el orden de las líneas o secciones."
+        : "Sin cambios de texto respecto a la versión vigente.",
+  );
+  if (result.addedSections.length)
+    parts.push(`Secciones nuevas: ${result.addedSections.join(", ")}.`);
+  if (result.removedSections.length)
+    parts.push(`Secciones que desaparecen: ${result.removedSections.join(", ")}.`);
+  diff.textContent = parts.join(" ");
+}
+
 const privacyPublishForm = document.querySelector("#privacy-publish-form");
+privacyPublishForm?.elements.text?.addEventListener("input", () => {
+  updatePrivacyDiff();
+  const preview = document.querySelector("#privacy-preview");
+  if (preview && !preview.hidden) renderPrivacyPreview();
+});
+for (const button of document.querySelectorAll("[data-privacy-filter]"))
+  button.addEventListener("click", () => {
+    privacyFilter = button.dataset.privacyFilter;
+    privacyPage = 1;
+    renderPrivacyRows();
+  });
+document.querySelector("#privacy-acceptance-search")?.addEventListener("input", (event) => {
+  privacySearch = event.target.value;
+  privacyPage = 1;
+  renderPrivacyRows();
+});
+document
+  .querySelector("#privacy-acceptance-retry")
+  ?.addEventListener("click", () => void renderPrivacyPanel());
+document.querySelector("#privacy-preview-toggle")?.addEventListener("click", (event) => {
+  const preview = document.querySelector("#privacy-preview");
+  if (!preview) return;
+  const open = preview.hidden;
+  preview.hidden = !open;
+  event.currentTarget.setAttribute("aria-expanded", String(open));
+  event.currentTarget.textContent = open ? "Ocultar vista previa" : "Vista previa";
+  if (open) renderPrivacyPreview();
+});
+document.querySelector("#privacy-reload-current")?.addEventListener("click", async () => {
+  const form = document.querySelector("#privacy-publish-form");
+  if (!form) return;
+  try {
+    // Se consulta la versión vigente en ese momento, no la última del panel.
+    const { current } = await api.privacyNotices();
+    if (!current) throw new Error("No hay ninguna versión del aviso publicada.");
+    const { notice } = await api.privacyNoticeVersion(current);
+    const text = noticeTextFromSections(notice.sections);
+    privacyLatestVersion = current;
+    privacyLatestText = text;
+    privacyCurrentText = text;
+    privacyDraftBaseVersion = current;
+    privacyDraftStale = false;
+    form.elements.text.value = text;
+    document.querySelector("#privacy-publish-error").textContent = "";
+    updatePrivacyDiff();
+    const preview = document.querySelector("#privacy-preview");
+    if (preview && !preview.hidden) renderPrivacyPreview();
+    await renderPrivacyPanel();
+  } catch (error) {
+    document.querySelector("#privacy-publish-error").textContent = error.message;
+  }
+});
+for (const button of document.querySelectorAll("[data-close-privacy-history]"))
+  button.addEventListener("click", () =>
+    document.getElementById(button.dataset.closePrivacyHistory)?.close(),
+  );
+
 privacyPublishForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!requirePermission("admin:users")) return;
@@ -435,17 +870,45 @@ privacyPublishForm?.addEventListener("submit", async (event) => {
   const submit = document.querySelector("#privacy-publish-submit");
   if (submit.disabled) return;
   errorBox.textContent = "";
+  if (privacyDraftBaseVersion == null) {
+    errorBox.textContent =
+      "No se ha cargado la versión vigente. Pulsa «Cargar la versión vigente» antes de publicar.";
+    return;
+  }
+  if (privacyDraftStale) {
+    errorBox.textContent = `El aviso cambió: tu borrador es de la versión ${privacyDraftBaseVersion} y la vigente es la ${privacyLatestVersion}. Carga la versión vigente y revisa los cambios antes de publicar.`;
+    return;
+  }
   submit.disabled = true;
   try {
     const result = await api.publishPrivacyNotice({
       summary: privacyPublishForm.elements.summary.value,
       text: privacyPublishForm.elements.text.value,
+      baseVersion: privacyDraftBaseVersion ?? undefined,
     });
     privacyPublishForm.reset();
+    privacyDraftBaseVersion = null;
+    privacyCurrentText = "";
+    privacyLatestVersion = null;
+    privacyLatestText = "";
+    privacyDraftStale = false;
+    const preview = document.querySelector("#privacy-preview");
+    if (preview) preview.hidden = true;
+    const toggle = document.querySelector("#privacy-preview-toggle");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.textContent = "Vista previa";
+    }
     toast(`Aviso de privacidad: publicada la versión ${result.notice.version}.`);
+    // La nueva versión deja pendiente también a esta cuenta: se refresca el
+    // aviso al momento en vez de esperar al siguiente arranque.
+    window.dispatchEvent(new Event("privacy:pending"));
     await renderPrivacyPanel();
   } catch (error) {
     errorBox.textContent = error.message;
+    // Si la versión cambió, se recarga el recuento y la referencia vigente para
+    // que «Cargar la versión vigente» traiga el texto correcto.
+    if (error.status === 409) await renderPrivacyPanel();
   } finally {
     submit.disabled = false;
   }

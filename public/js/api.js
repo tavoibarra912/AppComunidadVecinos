@@ -215,6 +215,8 @@ export const api = {
     request("/admin/settings", { method: "PUT", body: JSON.stringify(payload) }),
 
   // --- Notificaciones y buzones ---
+  adminEmails: () => request("/notifications/admin-emails"),
+  ownerNotifications: () => request("/notifications/owner-notifications"),
   createAdminEmail: (payload) =>
     request("/notifications/admin-emails", { method: "POST", body: JSON.stringify(payload) }),
   markAdminEmailRead: (id, read = true) =>

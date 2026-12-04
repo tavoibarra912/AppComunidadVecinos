@@ -168,6 +168,7 @@ router.post("/users/privacy-notices", (req, res, next) => {
       publishNotice({
         summary: req.body?.summary,
         text: req.body?.text,
+        baseVersion: req.body?.baseVersion,
         actor: req.user,
         req,
       }),

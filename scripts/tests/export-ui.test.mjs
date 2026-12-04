@@ -7,6 +7,8 @@ function source(file) {
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
     .replace(/\bexport (?=(?:async )?function|const)/g, "");
 }
+// El paginador compartido se carga en el window para que use su DOM.
+const paginationSource = source("public/js/pagination.js");
 test("tablas: exporta todas las filas filtradas antes de paginar y las columnas visibles en su orden", (t) => {
   const dom = new JSDOM('<input id="search"><div id="table"></div>', {
     url: "http://localhost",
@@ -24,7 +26,12 @@ test("tablas: exporta todas las filas filtradas antes de paginar y las columnas 
       order: ["score", "name", "secret", "actions"],
     }),
   );
-  w.eval(source("public/js/table.js") + "\nwindow.createDataTable=createDataTable;");
+  w.eval(
+    paginationSource +
+      "\n" +
+      source("public/js/table.js") +
+      "\nwindow.createDataTable=createDataTable;",
+  );
   const rows = Array.from({ length: 12 }, (_, i) => ({
     id: String(i),
     name: `Persona ${i}`,
@@ -134,7 +141,12 @@ test("tablas: Acciones queda última al recuperar preferencias anteriores y al r
     "table-engine:property-order",
     JSON.stringify({ order: ["plot", "actions"] }),
   );
-  w.eval(source("public/js/table.js") + "\nwindow.createDataTable=createDataTable;");
+  w.eval(
+    paginationSource +
+      "\n" +
+      source("public/js/table.js") +
+      "\nwindow.createDataTable=createDataTable;",
+  );
   w.createDataTable({
     mount: w.document.querySelector("#table"),
     storageKey: "property-order",

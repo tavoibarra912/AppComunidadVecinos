@@ -1,9 +1,53 @@
 import { Router } from "express";
 import crypto from "node:crypto";
-import { db, adminEmailFromRow, ownerNotificationFromRow } from "../db.js";
+import { db, adminEmailFromRow, ownerFromRow, ownerNotificationFromRow } from "../db.js";
 import { allowed, policyData } from "../security.js";
 
 const router = Router();
+
+const safeText = (value, limit) => (typeof value === "string" ? value.trim().slice(0, limit) : "");
+const safeMultiline = (value, limit) => (typeof value === "string" ? value.slice(0, limit) : "");
+const displayDate = () => new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
+
+/**
+ * El expediente manda: nombre, documento, comunidad e inmueble se leen de la
+ * base y nunca de los campos de presentación que envía el navegador. Así una
+ * notificación no puede atribuirse a otra persona ni a otra vivienda.
+ */
+function ownerContext(ownerId) {
+  const row = db.prepare("SELECT * FROM owners WHERE id=?").get(ownerId);
+  if (!row) return null;
+  const owner = ownerFromRow(row);
+  const community =
+    db.prepare("SELECT name FROM communities WHERE id=?").get(owner.communityId)?.name ||
+    owner.communityName ||
+    "";
+  let plot = owner.plot || "";
+  for (const propertyId of owner.propertyIds || []) {
+    if (plot) break;
+    plot = db.prepare("SELECT plot FROM properties WHERE id=?").get(propertyId)?.plot || "";
+  }
+  return {
+    name: `${owner.name || ""} ${owner.surname || ""}`.trim(),
+    dni: owner.dni || "",
+    community,
+    plot,
+  };
+}
+
+function safeDocs(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, 50)
+    .map((doc) => ({
+      key: safeText(doc?.key, 40),
+      title: safeText(doc?.title, 120),
+      fileName: safeText(doc?.fileName, 200),
+      validation: safeText(doc?.validation, 200),
+      legibility: safeText(doc?.legibility, 200),
+    }))
+    .filter((doc) => doc.title || doc.fileName);
+}
 
 // ---- Buzón de correo del Administrador ----
 
@@ -15,25 +59,35 @@ router.get("/admin-emails", (req, res) => {
 
 router.post("/admin-emails", (req, res) => {
   const data = req.body || {};
-  // El servidor fija id, timestamp y estado de lectura: el cliente no debe
-  // poder crear un aviso ya leído ni colisionar con un id existente.
+  const owner = ownerContext(data.ownerId);
+  if (!owner) return res.status(400).json({ error: "El propietario indicado no existe." });
+  const docs = safeDocs(data.docs);
+  // El servidor fija id, timestamp, fecha, identidad del expediente, asunto,
+  // detalle y estado de lectura: el cliente no puede crear un aviso ya leído,
+  // atribuirlo a otra persona ni redactar un «cambio de datos» falso.
   const id = crypto.randomUUID();
+  const subject = docs.length
+    ? `Documentación pendiente: ${owner.name}`
+    : "Aviso administrativo";
+  const detalle = docs.length
+    ? `Documentación enviada: ${docs.map((doc) => doc.title || doc.fileName).join(", ")}.`
+    : "";
   db.prepare(
     `INSERT INTO admin_emails (id, ownerId, ownerName, ownerDni, ownerCommunity, ownerPlot, subject, date, timestamp, read, docs, detalle)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
-    data.ownerId || "",
-    data.ownerName || "",
-    data.ownerDni || "",
-    data.ownerCommunity || "",
-    data.ownerPlot || "",
-    data.subject || "",
-    data.date || "",
+    data.ownerId,
+    owner.name,
+    owner.dni,
+    owner.community,
+    owner.plot,
+    subject,
+    displayDate(),
     Date.now(),
     0,
-    JSON.stringify(Array.isArray(data.docs) ? data.docs : []),
-    typeof data.detalle === "string" ? data.detalle.slice(0, 4000) : "",
+    JSON.stringify(docs),
+    detalle,
   );
   const row = db.prepare("SELECT * FROM admin_emails WHERE id = ?").get(id);
   res.status(201).json(adminEmailFromRow(row));
@@ -90,10 +144,10 @@ router.post("/owner-notifications", (req, res) => {
   ).run(
     id,
     data.ownerId || "",
-    data.title || "",
-    data.type || "info",
-    data.message || "",
-    data.date || "",
+    safeText(data.title, 200) || "Aviso de administración",
+    ["info", "success", "warning", "error"].includes(data.type) ? data.type : "info",
+    safeMultiline(data.message, 4000),
+    displayDate(),
     Date.now(),
     0,
   );

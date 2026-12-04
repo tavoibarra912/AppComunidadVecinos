@@ -205,3 +205,163 @@ test("avisos: el propietario puede eliminar sus avisos y se actualiza el badge",
     dom.window.close();
   }
 });
+
+test("buzón: cada aviso se abre con el botón de ojo y anuncia «Ver detalle»", () => {
+  const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
+  const w = dom.window;
+  Object.assign(w, {
+    createExportDropdown: () => null,
+    state: {
+      adminEmails: [
+        {
+          id: "e1",
+          subject: "Documentación pendiente",
+          ownerName: "Ana Pérez",
+          ownerCommunity: "Comunidad Peñarrubia",
+          ownerPlot: "Parcela 143",
+          read: true,
+          date: "20/11/2026",
+        },
+      ],
+      ownerNotifications: [],
+      settings: {},
+    },
+    getCurrentOwnerProfileId: () => null,
+    hasPermission: () => true,
+    requirePermission: () => true,
+    escapeHtml: (value) => String(value ?? ""),
+    api: {},
+    toast: () => {},
+    openOwnerDetail: () => {},
+  });
+  vm.runInContext(source + "\nwindow.notifTest={renderAdminInbox};", dom.getInternalVMContext());
+  try {
+    w.notifTest.renderAdminInbox();
+    const row = w.document.querySelector("#admin-inbox-list button.notification-admin-item");
+    assert.ok(row, "la fila del buzón se renderiza");
+    const label = row.querySelector(".notification-open-label");
+    assert.ok(label, "la acción usa el botón de icono");
+    assert.equal(label.getAttribute("aria-hidden"), "true");
+    assert.ok(label.querySelector("svg"), "el icono es el ojo");
+    assert.equal(label.textContent.trim(), "", "el icono no aporta texto a la fila");
+    assert.equal(row.querySelector(".sr-only").textContent, "Ver detalle");
+    assert.match(row.textContent.trim(), /Ver detalle$/);
+    assert.doesNotMatch(row.textContent, /→/, "no queda la flecha del texto anterior");
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("buzones: una respuesta tardía de la cuenta A no se escribe en la sesión B", async (t) => {
+  const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  let resolveA;
+  const pendingA = new Promise((resolve) => {
+    resolveA = resolve;
+  });
+  Object.assign(w, {
+    state: {
+      currentUserId: "A",
+      adminEmails: [],
+      ownerNotifications: [],
+      owners: [],
+      settings: {},
+    },
+    hasPermission: () => true,
+    requirePermission: () => true,
+    createExportDropdown: () => null,
+    escapeHtml: (value) => String(value ?? ""),
+    toast: () => {},
+    openOwnerDetail: () => {},
+    api: {
+      adminEmails: () => (w.state.currentUserId === "A" ? pendingA : Promise.resolve([])),
+      ownerNotifications: async () => [],
+    },
+  });
+  vm.runInContext(source + "\nwindow.refreshInboxes=refreshInboxes;", dom.getInternalVMContext());
+  const requestA = w.refreshInboxes();
+  w.state.currentUserId = "B";
+  const requestB = w.refreshInboxes();
+  await requestB;
+  await flush();
+  resolveA([{ id: "aviso-de-A", read: false }]);
+  await requestA;
+  await flush();
+  assert.deepEqual(w.state.adminEmails, [], "la sesión B conserva su propio buzón");
+});
+
+test("buzón: el aviso de documentación muestra el expediente y no el cambio de datos", async () => {
+  const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
+  const w = dom.window;
+  // jsdom no implementa el modo modal de <dialog>.
+  w.HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+  };
+  w.HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+  };
+  const docsNotice = {
+    id: "d1",
+    ownerId: "o1",
+    ownerName: "Carlos Ruiz",
+    ownerDni: "47895231P",
+    ownerCommunity: "Residencial Los Olivos",
+    ownerPlot: "Parcela 14",
+    subject: "Documentación pendiente: Carlos Ruiz",
+    date: "03/12/2026",
+    timestamp: 1,
+    read: true,
+    // El servidor deriva este detalle de los documentos enviados.
+    detalle: "Documentación enviada: DNI.",
+    docs: [{ title: "DNI", fileName: "dni.pdf", validation: "Válido", legibilidad: "Buena" }],
+  };
+  Object.assign(w, {
+    state: {
+      settings: {},
+      owners: [],
+      adminEmails: [
+        docsNotice,
+        {
+          id: "d2",
+          ownerId: "o1",
+          ownerName: "Carlos Ruiz",
+          subject: "Aviso administrativo",
+          date: "03/12/2026",
+          timestamp: 2,
+          read: true,
+          detalle: "Nombre: Carlos → Juan",
+          docs: [],
+        },
+      ],
+    },
+    hasPermission: () => true,
+    requirePermission: () => true,
+    createExportDropdown: () => null,
+    escapeHtml: (value) => String(value ?? ""),
+    toast: () => {},
+    openOwnerDetail: () => {},
+    api: { markAdminEmailRead: async () => ({}), adminEmails: async () => [] },
+  });
+  vm.runInContext(source + "\nwindow.openAdminEmail=openAdminEmail;", dom.getInternalVMContext());
+  try {
+    await w.openAdminEmail("d1");
+    assert.equal(
+      w.document.querySelector("#email-docs-body").hidden,
+      false,
+      "el expediente documental no puede ocultarse por el detalle derivado",
+    );
+    assert.equal(w.document.querySelector("#email-change-body").hidden, true);
+    assert.equal(w.document.querySelectorAll("#email-docs-table-body tr").length, 1);
+
+    await w.openAdminEmail("d2");
+    assert.equal(w.document.querySelector("#email-docs-body").hidden, true);
+    assert.equal(w.document.querySelector("#email-change-body").hidden, false);
+    assert.equal(
+      w.document.querySelector("#email-change-detail").textContent,
+      "Nombre: Carlos → Juan",
+    );
+  } finally {
+    dom.window.close();
+  }
+});

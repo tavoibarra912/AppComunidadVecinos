@@ -21,6 +21,8 @@ import {
 } from "./fees.js";
 import { serviceView, informativeServicesFor } from "./services.js";
 import { allPosts, canRead, canPublish, detail, phase } from "./communication-store.js";
+import { acceptanceSummary } from "./privacy-notice.js";
+import { acceptanceOriginLabel } from "../public/js/privacy-acceptance.js";
 
 const name = (row) => (row ? `${row.name || ""} ${row.surname || ""}`.trim() : "");
 const OCCUPANCY_LABELS = {
@@ -420,6 +422,103 @@ export const TABLE_VIEWS = {
         permisos: r.permisos.length,
         usuarios: users.filter((u) => u.rol === r.nombre).length,
       }));
+    },
+  ),
+  privacy_acceptances: table(
+    "privacy_acceptances",
+    "Aceptaciones del aviso de privacidad",
+    "admin:users",
+    "admin:export",
+    [
+      ["usuario", "Usuario"],
+      ["nombre", "Nombre y apellidos"],
+      ["email", "Email"],
+      ["activo", "Cuenta"],
+      ["version", "Versión vigente"],
+      ["estado", "Estado"],
+      ["acceptedAt", "Aceptada el"],
+      ["origin", "Origen"],
+      ["historial", "Aceptaciones", "number"],
+    ],
+    (user) => {
+      if (!context(user).permits("admin:users")) return [];
+      const summary = acceptanceSummary();
+      const version = summary.current?.version || "";
+      return summary.accounts.map((account) => ({
+        id: account.id,
+        // Al agrupar por usuario, las cuentas eliminadas comparten la etiqueta
+        // del historial en lugar de exponer el identificador de la aceptación.
+        __groupValues: {
+          usuario: account.deleted
+            ? "Cuenta eliminada"
+            : account.usuario || account.email || account.id,
+        },
+        usuario: account.usuario || "—",
+        nombre: account.deleted
+          ? "Cuenta eliminada"
+          : `${account.nombre || ""} ${account.apellido || ""}`.trim() || "—",
+        email: account.email || "",
+        activo: account.deleted ? "Eliminada" : account.activo ? "Activa" : "Inactiva",
+        version: account.acceptedAt ? version : "",
+        estado: account.deleted
+          ? account.acceptedAt
+            ? "Aceptada (cuenta eliminada)"
+            : "Histórico (cuenta eliminada)"
+          : account.acceptedAt
+            ? "Aceptada"
+            : "Pendiente",
+        acceptedAt: account.acceptedAt ? account.acceptedAt.slice(0, 10) : "",
+        origin: acceptanceOriginLabel(account.origin),
+        historial: account.history.length,
+      }));
+    },
+  ),
+  privacy_acceptance_history: table(
+    "privacy_acceptance_history",
+    "Historial de aceptaciones del aviso de privacidad",
+    "admin:users",
+    "admin:export",
+    [
+      ["usuario", "Usuario"],
+      ["nombre", "Nombre y apellidos"],
+      ["email", "Email"],
+      ["version", "Versión", "number"],
+      ["publishedAt", "Publicada el", "date"],
+      ["acceptedAt", "Aceptada el", "date"],
+      ["origin", "Origen"],
+    ],
+    (user) => {
+      if (!context(user).permits("admin:users")) return [];
+      const accounts = new Map(listUsers().map((account) => [account.id, account]));
+      const versions = new Map(
+        db
+          .prepare("SELECT version,publishedAt FROM privacy_notice_versions")
+          .all()
+          .map((row) => [row.version, row]),
+      );
+      return db
+        .prepare("SELECT * FROM privacy_notice_acceptances ORDER BY acceptedAt DESC")
+        .all()
+        .map((row) => {
+          const account = accounts.get(row.userId);
+          // Las aceptaciones de cuentas eliminadas se conservan: el historial
+          // debe poder acreditar el consentimiento aunque la cuenta ya no exista.
+          return {
+            id: row.id,
+            __groupValues: {
+              usuario: account?.usuario || account?.email || "Cuenta eliminada",
+            },
+            usuario: account?.usuario || "—",
+            nombre: account
+              ? `${account.nombre || ""} ${account.apellido || ""}`.trim() || "—"
+              : "Cuenta eliminada",
+            email: account?.email || "",
+            version: row.version,
+            publishedAt: versions.get(row.version)?.publishedAt || "",
+            acceptedAt: row.acceptedAt,
+            origin: acceptanceOriginLabel(row.origin),
+          };
+        });
     },
   ),
   receipts: table(
