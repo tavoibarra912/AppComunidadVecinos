@@ -112,6 +112,18 @@ test("comunicaciones: el contador usa los datos y se oculta al marcar todo como 
   assert.equal(f.badge().hidden, true);
   assert.ok(f.calls.some((c) => c.route === "/inbox/read-all" && c.method === "POST"));
 });
+test("comunicaciones: el selector de estado muestra el histórico al cambiar de opción", async (t) => {
+  const f = fixture(t);
+  f.rows([post(), { ...post("junta"), type: "meeting", phase: "finished" }]);
+  await f.refresh();
+  const { document, Event } = f.w;
+  assert.equal(document.querySelector('[data-open-post="junta"]'), null);
+  const filter = document.querySelector("#comm-filter");
+  filter.value = "all";
+  filter.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.ok(document.querySelector('[data-open-post="junta"]'));
+});
+
 test("comunicaciones: una respuesta anterior no restaura el contador después de leer", async (t) => {
   const f = fixture(t);
   await f.refresh();
