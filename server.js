@@ -155,6 +155,7 @@ const SPA_ROUTES = [
   "/cuotas",
   "/informes",
   "/comunicacion",
+  "/ayuda",
 ];
 app.get(SPA_ROUTES, (_req, res) => {
   res.set("Cache-Control", "no-store");
