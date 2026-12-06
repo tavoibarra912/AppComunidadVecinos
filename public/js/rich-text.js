@@ -1,17 +1,17 @@
-import { sanitizeHtml } from "./html.js";
+import { escapeHtml, sanitizeHtml } from "./html.js";
 
 /**
  * Editor de texto enriquecido mínimo basado en contenteditable.
  * Mantiene sincronizado un campo oculto para que FormData siga funcionando.
  */
-export function createRichText({ editor, input, toolbar }) {
+export function createRichText({ editor, input, toolbar, sanitize = sanitizeHtml }) {
   if (!editor || !input) return null;
 
   const maxLength = Math.max(1, Number(editor.dataset.maxlength) || 2000);
   let lastValid = "";
   let savedRange = null;
 
-  const clean = () => sanitizeHtml(editor.innerHTML);
+  const clean = () => sanitize(editor.innerHTML);
 
   function sync() {
     lastValid = clean();
@@ -28,14 +28,12 @@ export function createRichText({ editor, input, toolbar }) {
     selection?.addRange(range);
   }
 
-  function setValue(value) {
+  function setValue(value, { format } = {}) {
     const raw = String(value ?? "");
-    const looksLikeHtml = /<\/?[a-z][^>]*>/i.test(raw);
-    editor.innerHTML = looksLikeHtml ? sanitizeHtml(raw) : "";
-    if (!looksLikeHtml) editor.textContent = raw;
-    lastValid = clean();
-    input.value = lastValid;
-    return lastValid;
+    if (format === "plain") editor.innerHTML = escapeHtml(raw).replace(/\r\n?|\n/g, "<br>");
+    else if (format === "html" || /<\/?[a-z][^>]*>/i.test(raw)) editor.innerHTML = sanitize(raw);
+    else editor.textContent = raw;
+    return sync();
   }
 
   function saveSelection() {
@@ -50,7 +48,7 @@ export function createRichText({ editor, input, toolbar }) {
     selection?.addRange(savedRange);
   }
 
-  function applyCommand(command) {
+  function applyCommand(command, value) {
     editor.focus();
     if (command === "createLink") {
       saveSelection();
@@ -62,7 +60,7 @@ export function createRichText({ editor, input, toolbar }) {
         : `https://${entered.trim()}`;
       document.execCommand("createLink", false, url);
     } else {
-      document.execCommand(command, false, null);
+      document.execCommand(command, false, value ?? null);
     }
     sync();
   }
@@ -90,7 +88,9 @@ export function createRichText({ editor, input, toolbar }) {
 
   toolbar?.querySelectorAll("[data-rich-command]").forEach((button) => {
     button.addEventListener("mousedown", (event) => event.preventDefault());
-    button.addEventListener("click", () => applyCommand(button.dataset.richCommand));
+    button.addEventListener("click", () =>
+      applyCommand(button.dataset.richCommand, button.dataset.richValue),
+    );
   });
 
   try {

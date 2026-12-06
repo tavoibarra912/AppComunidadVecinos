@@ -1,6 +1,7 @@
 import DOMPurify from "/vendor/dompurify.mjs";
-export function sanitizeHtml(value) {
+export function sanitizeHtml(value, options) {
   return DOMPurify.sanitize(String(value ?? ""), {
+    ...options,
     FORBID_TAGS: ["style", "form", "iframe", "object", "embed"],
   });
 }

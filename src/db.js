@@ -295,6 +295,10 @@ ensureColumns("communication_ballots", {
   // Los votos anteriores a la congelación quedan en 0 y se recalculan.
   weightFrozen: "INTEGER NOT NULL DEFAULT 0",
 });
+// Las versiones anteriores se leen como texto plano, sin reescribir sus cuerpos ni PDF.
+ensureColumns("meeting_minutes_versions", {
+  format: "TEXT NOT NULL DEFAULT 'plain' CHECK(format IN ('plain','html'))",
+});
 ensureColumns("fee_proof_cleanup", { relativePath: "TEXT NOT NULL DEFAULT ''" });
 
 // Biblioteca documental: las columnas nuevas dejan los documentos existentes

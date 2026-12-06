@@ -1,5 +1,12 @@
-import { problem, profiles, pollRule, votingCoefficientProblem } from "./communication-store.js";
-import { votingRuleOf } from "./legal-config.js";
+import {
+  hasPublishedMinutes,
+  problem,
+  profiles,
+  pollRule,
+  votingCoefficientProblem,
+} from "./communication-store.js";
+import { legalConfigOf, votingRuleOf } from "./legal-config.js";
+import { checkMeetingNoticeEdit, normalizeMeetingNotice } from "./meeting-notice.js";
 
 const text = (value, max, label, required = false) => {
   if (typeof value !== "string" || value.trim().length > max || (required && !value.trim()))
@@ -28,6 +35,9 @@ function ids(value = []) {
 export function validatePost(input, existing, data) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw problem("La publicación debe ser un objeto.");
+  checkMeetingNoticeEdit(input, existing, problem);
+  if (existing?.type === "meeting" && input.type !== "meeting" && hasPublishedMinutes(existing.id))
+    throw problem("No se puede cambiar el tipo de una reunión con un acta publicada.", 409);
   const p = {
     communityId: text(input.communityId, 100, "Comunidad", true),
     type: input.type,
@@ -54,8 +64,8 @@ export function validatePost(input, existing, data) {
     !["normal", "important", "urgent"].includes(p.priority)
   )
     throw problem("Tipo, estado o prioridad no válidos.");
-  if (!data.communities.some((c) => c.id === p.communityId))
-    throw problem("La comunidad no existe.");
+  const community = data.communities.find((c) => c.id === p.communityId);
+  if (!community) throw problem("La comunidad no existe.");
   if (existing && existing.communityId !== p.communityId)
     throw problem("No se puede cambiar la comunidad de una publicación.");
   if (existing?.distributed && p.status === "draft")
@@ -95,6 +105,9 @@ export function validatePost(input, existing, data) {
     propertyIds: ids(a.propertyIds),
     ...(a.includeResidents === true ? { includeResidents: true } : {}),
   };
+  // La comprobación de la convocatoria compara conjuntos, no el orden de
+  // las casillas. Conserva la representación que quedó publicada.
+  if (existing?.distributed && existing.meeting?.notice) p.audience = existing.audience;
   const members = profiles(p.communityId, data);
   for (const [field, rows] of [
     ["ownerIds", members.owners],
@@ -145,6 +158,17 @@ export function validatePost(input, existing, data) {
       done: t.done === true,
     }));
   }
+  const notice =
+    existing?.distributed && existing.meeting?.notice
+      ? existing.meeting.notice
+      : normalizeMeetingNotice(
+          input.meeting?.notice,
+          p,
+          legalConfigOf(community),
+          problem,
+          existing?.meeting?.notice,
+        );
+  if (notice) p.meeting.notice = notice;
   if (input.poll) {
     const v = input.poll;
     if (!["survey", "vote"].includes(v.type) || !["recipients", "owners"].includes(v.electorate))
@@ -165,9 +189,7 @@ export function validatePost(input, existing, data) {
       closed: v.closed === true,
       // La regla queda congelada al crear la consulta, como el censo y las
       // opciones. Las consultas antiguas sin regla conservan el cómputo por cuenta.
-      votingRule: existing?.poll
-        ? pollRule(existing)
-        : votingRuleOf(data.communities.find((community) => community.id === p.communityId)),
+      votingRule: existing?.poll ? pollRule(existing) : votingRuleOf(community),
     };
     if (p.poll.closesAt <= p.publishAt)
       throw problem("El cierre de consulta debe ser posterior a su publicación.");

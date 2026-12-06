@@ -37,10 +37,29 @@ CREATE TABLE IF NOT EXISTS communication_ballots (
 CREATE TABLE IF NOT EXISTS communication_voting_census (
  postId TEXT PRIMARY KEY, data TEXT NOT NULL, createdAt TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meeting_ballot_channel (
+ postId TEXT NOT NULL REFERENCES communication_posts(id) ON DELETE CASCADE,
+ voterId TEXT NOT NULL, channel TEXT NOT NULL CHECK(channel IN ('online','room','proxy')),
+ actorId TEXT NOT NULL, PRIMARY KEY(postId,voterId)
+);
+CREATE TABLE IF NOT EXISTS meeting_vote_policy (
+ postId TEXT PRIMARY KEY REFERENCES communication_posts(id) ON DELETE CASCADE,
+ warningLimit INTEGER NOT NULL, allowOtherInvitees INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS meeting_vote_proxies (
+ id TEXT PRIMARY KEY, postId TEXT NOT NULL REFERENCES communication_posts(id) ON DELETE CASCADE,
+ principalId TEXT NOT NULL, proxyId TEXT NOT NULL, reference TEXT NOT NULL,
+ grantedAt TEXT NOT NULL, revokedAt TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS meeting_vote_proxies_active
+ ON meeting_vote_proxies(postId,principalId) WHERE revokedAt='';
+CREATE INDEX IF NOT EXISTS meeting_vote_proxies_proxy ON meeting_vote_proxies(postId,proxyId);
 CREATE TABLE IF NOT EXISTS communication_files (
  id TEXT PRIMARY KEY, postId TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
  kind TEXT NOT NULL, final INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL, createdBy TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_communication_files_final_minutes
+ ON communication_files(postId) WHERE kind='minutes' AND final=1;
 CREATE TABLE IF NOT EXISTS communication_audit (
  id TEXT PRIMARY KEY, postId TEXT NOT NULL, userId TEXT NOT NULL, action TEXT NOT NULL, createdAt TEXT NOT NULL
 );
@@ -167,4 +186,177 @@ CREATE TABLE IF NOT EXISTS contact_verification_challenges (
   expiresAt INTEGER NOT NULL,
   confirmed INTEGER NOT NULL DEFAULT 0,
   attempts INTEGER NOT NULL DEFAULT 0
-)`;
+);
+
+CREATE TABLE IF NOT EXISTS meeting_notice_snapshots (
+  postId TEXT PRIMARY KEY REFERENCES communication_posts(id) ON DELETE CASCADE,
+  data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meeting_notice_accounts (
+  postId TEXT NOT NULL REFERENCES meeting_notice_snapshots(postId) ON DELETE CASCADE,
+  userId TEXT NOT NULL,
+  readAt TEXT NOT NULL DEFAULT '',
+  receiptAt TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(postId,userId)
+);
+CREATE TRIGGER IF NOT EXISTS meeting_notice_record_reading
+AFTER UPDATE OF readAt, receiptAt ON communication_recipients
+WHEN (OLD.readAt = '' AND NEW.readAt <> '') OR (OLD.receiptAt = '' AND NEW.receiptAt <> '')
+BEGIN
+  UPDATE meeting_notice_accounts
+  SET readAt = CASE WHEN readAt = '' THEN NEW.readAt ELSE readAt END,
+      receiptAt = CASE WHEN receiptAt = '' THEN NEW.receiptAt ELSE receiptAt END
+  WHERE postId = NEW.postId AND userId = NEW.userId;
+END;
+
+CREATE TABLE IF NOT EXISTS meeting_attendance_census (
+  postId TEXT PRIMARY KEY REFERENCES communication_posts(id) ON DELETE CASCADE,
+  data TEXT NOT NULL, capturedAt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meeting_attendance_entries (
+  postId TEXT NOT NULL REFERENCES communication_posts(id) ON DELETE CASCADE,
+  participantId TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK(mode IN ('in_person','remote','represented','absent','unspecified')),
+  representativeId TEXT, reference TEXT NOT NULL DEFAULT '',
+  recordedAt TEXT NOT NULL, recordedBy TEXT NOT NULL,
+  PRIMARY KEY(postId,participantId),
+  CHECK((representativeId IS NOT NULL) = (mode = 'represented'))
+);
+CREATE TABLE IF NOT EXISTS meeting_quorum_records (
+  postId TEXT PRIMARY KEY REFERENCES communication_posts(id) ON DELETE CASCADE,
+  data TEXT NOT NULL, recordedAt TEXT NOT NULL, recordedBy TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meeting_attendance_transfers (
+  postId TEXT PRIMARY KEY REFERENCES communication_posts(id) ON DELETE CASCADE
+);
+-- Un traslado de comunidad no transfiere el censo ni la constancia de asistencia.
+CREATE TRIGGER IF NOT EXISTS meeting_attendance_block_transfer
+AFTER UPDATE OF communityId ON communication_posts
+WHEN OLD.communityId <> NEW.communityId AND json_extract(OLD.data, '$.type') = 'meeting'
+  AND (EXISTS (SELECT 1 FROM communication_audit WHERE postId=OLD.id AND action='published')
+    OR EXISTS (SELECT 1 FROM meeting_attendance_census WHERE postId=OLD.id)
+    OR EXISTS (SELECT 1 FROM meeting_attendance_entries WHERE postId=OLD.id)
+    OR EXISTS (SELECT 1 FROM meeting_quorum_records WHERE postId=OLD.id))
+BEGIN
+  INSERT OR IGNORE INTO meeting_attendance_transfers(postId) VALUES (OLD.id);
+END;
+
+CREATE TABLE IF NOT EXISTS meeting_minutes_versions (
+  postId TEXT NOT NULL REFERENCES communication_posts(id) ON DELETE CASCADE,
+  communityId TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK(version > 0),
+  origin TEXT NOT NULL CHECK(origin IN ('generated','edited')),
+  body TEXT NOT NULL,
+  createdBy TEXT NOT NULL,
+  createdAt TEXT NOT NULL,
+  fileId TEXT UNIQUE REFERENCES communication_files(id) DEFERRABLE INITIALLY DEFERRED,
+  publishedBy TEXT,
+  publishedAt TEXT,
+  format TEXT NOT NULL DEFAULT 'plain' CHECK(format IN ('plain','html')),
+  PRIMARY KEY (postId, communityId, version),
+  CHECK ((fileId IS NULL AND publishedBy IS NULL AND publishedAt IS NULL)
+      OR (fileId IS NOT NULL AND publishedBy IS NOT NULL AND publishedAt IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS meeting_minutes_vote_drafts (
+ postId TEXT NOT NULL, communityId TEXT NOT NULL, version INTEGER NOT NULL, fingerprint TEXT NOT NULL,
+ PRIMARY KEY(postId,communityId,version),
+ FOREIGN KEY(postId,communityId,version)
+   REFERENCES meeting_minutes_versions(postId,communityId,version) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS meeting_minutes_vote_final (
+ postId TEXT NOT NULL REFERENCES communication_posts(id) ON DELETE CASCADE,
+ fileId TEXT PRIMARY KEY REFERENCES communication_files(id) ON DELETE CASCADE,
+ fingerprint TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_meeting_minutes_vote_final_post ON meeting_minutes_vote_final(postId);
+
+CREATE TABLE IF NOT EXISTS meeting_election_roles (
+  id TEXT PRIMARY KEY, communityId TEXT NOT NULL, name TEXT NOT NULL, nameKey TEXT NOT NULL,
+  seats INTEGER NOT NULL CHECK(seats BETWEEN 1 AND 20),
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  UNIQUE(communityId, nameKey)
+);
+-- El histórico conserva la comunidad, cargo y persona originales; no
+-- referencia la publicación o ficha viva, que pueden trasladarse/eliminarse.
+CREATE TABLE IF NOT EXISTS meeting_election_elections (
+  id TEXT PRIMARY KEY, postId TEXT NOT NULL, communityId TEXT NOT NULL,
+  roleId TEXT NOT NULL REFERENCES meeting_election_roles(id),
+  roleName TEXT NOT NULL, seats INTEGER NOT NULL CHECK(seats BETWEEN 1 AND 20),
+  method TEXT NOT NULL CHECK(method IN ('plurality','absolute')),
+  tieRule TEXT NOT NULL CHECK(tieRule IN ('pending','runoff')),
+  termStart TEXT NOT NULL, termEnd TEXT NOT NULL,
+  censusAt TEXT NOT NULL, weightUnit TEXT NOT NULL CHECK(weightUnit IN ('account','coefficient')),
+  status TEXT NOT NULL CHECK(status IN ('nominations','voting','runoff_pending','closed')),
+  round INTEGER NOT NULL CHECK(round BETWEEN 1 AND 2),
+  result TEXT, createdAt TEXT NOT NULL, closedAt TEXT,
+  UNIQUE(postId, roleId),
+  CHECK(termStart < termEnd AND (method <> 'absolute' OR seats = 1))
+);
+CREATE TABLE IF NOT EXISTS meeting_election_electors (
+  electionId TEXT NOT NULL REFERENCES meeting_election_elections(id),
+  userId TEXT NOT NULL, profiles TEXT NOT NULL, weight INTEGER NOT NULL CHECK(weight > 0),
+  PRIMARY KEY(electionId, userId)
+);
+CREATE TABLE IF NOT EXISTS meeting_election_candidates (
+  electionId TEXT NOT NULL, id TEXT NOT NULL, userId TEXT NOT NULL, ownerId TEXT NOT NULL,
+  name TEXT NOT NULL, acceptedAt TEXT NOT NULL,
+  PRIMARY KEY(electionId, id), UNIQUE(electionId, userId), UNIQUE(electionId, ownerId),
+  FOREIGN KEY(electionId, userId) REFERENCES meeting_election_electors(electionId, userId)
+);
+CREATE TABLE IF NOT EXISTS meeting_election_ballots (
+  electionId TEXT NOT NULL, round INTEGER NOT NULL CHECK(round BETWEEN 1 AND 2),
+  userId TEXT NOT NULL, candidateId TEXT, weight INTEGER NOT NULL CHECK(weight > 0),
+  castAt TEXT NOT NULL,
+  PRIMARY KEY(electionId, round, userId),
+  FOREIGN KEY(electionId, userId) REFERENCES meeting_election_electors(electionId, userId),
+  FOREIGN KEY(electionId, candidateId) REFERENCES meeting_election_candidates(electionId, id)
+);
+CREATE TABLE IF NOT EXISTS meeting_election_mandates (
+  electionId TEXT NOT NULL, candidateId TEXT NOT NULL, communityId TEXT NOT NULL,
+  postId TEXT NOT NULL, roleId TEXT NOT NULL, roleName TEXT NOT NULL,
+  ownerId TEXT NOT NULL, userId TEXT NOT NULL, name TEXT NOT NULL,
+  startsOn TEXT NOT NULL, endsOn TEXT NOT NULL, recordedAt TEXT NOT NULL,
+  PRIMARY KEY(electionId, candidateId),
+  FOREIGN KEY(electionId, candidateId) REFERENCES meeting_election_candidates(electionId, id)
+);
+CREATE INDEX IF NOT EXISTS meeting_election_mandates_scope
+  ON meeting_election_mandates(communityId, userId, startsOn);
+CREATE TABLE IF NOT EXISTS meeting_election_audit (
+  id TEXT PRIMARY KEY, communityId TEXT NOT NULL, postId TEXT, electionId TEXT,
+  actorId TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL, createdAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS meeting_election_audit_scope
+  ON meeting_election_audit(communityId, electionId, createdAt);
+
+CREATE TABLE IF NOT EXISTS meeting_agreements (
+  id TEXT PRIMARY KEY, communityId TEXT NOT NULL,
+  originPostId TEXT NOT NULL, postId TEXT REFERENCES communication_posts(id) ON DELETE SET NULL,
+  minuteId TEXT NOT NULL, text TEXT NOT NULL, type TEXT NOT NULL, date TEXT NOT NULL,
+  result TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','in_progress','completed','archived')),
+  responsible TEXT NOT NULL DEFAULT '', targetDate TEXT NOT NULL DEFAULT '',
+  createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_meeting_agreements_community ON meeting_agreements(communityId,date,id);
+CREATE INDEX IF NOT EXISTS idx_meeting_agreements_post ON meeting_agreements(postId,date,id);
+
+CREATE TABLE IF NOT EXISTS meeting_agreement_corrections (
+  id TEXT PRIMARY KEY, agreementId TEXT NOT NULL REFERENCES meeting_agreements(id),
+  minuteId TEXT NOT NULL, note TEXT NOT NULL, createdAt TEXT NOT NULL,
+  UNIQUE(agreementId,minuteId)
+);
+
+CREATE TABLE IF NOT EXISTS meeting_agreement_transfers (
+  postId TEXT PRIMARY KEY REFERENCES communication_posts(id) ON DELETE CASCADE
+);
+
+-- El acuerdo pertenece a la comunidad que lo adoptó. Un traslado en cascada
+-- no traspasa el acuerdo ni reutiliza en otro ámbito el acta o los votos previos.
+CREATE TRIGGER IF NOT EXISTS meeting_agreements_detach_on_transfer
+AFTER UPDATE OF communityId ON communication_posts
+WHEN OLD.communityId <> NEW.communityId
+BEGIN
+  INSERT OR IGNORE INTO meeting_agreement_transfers(postId) VALUES (OLD.id);
+  UPDATE meeting_agreements SET postId=NULL WHERE postId=OLD.id;
+END;
+`;

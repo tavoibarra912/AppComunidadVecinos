@@ -163,6 +163,39 @@ abrirlas y permite actualizar el buzón o marcar todas como leídas mediante ico
 Abrir el listado no marca automáticamente cada publicación como leída. Las lecturas
 se conservan frente a respuestas atrasadas y el contador se reinicia al cambiar de cuenta.
 
+### Juntas y asambleas
+
+En **Comunicaciones → Nueva publicación → Reunión**, la opción de convocatoria
+formal añade el tipo de junta, una plantilla editable de orden del día, la segunda
+convocatoria y un aviso de antelación. El aviso no impide publicar. Una vez
+distribuida, la convocatoria conserva su contenido y audiencia: cancélala y crea
+otra si necesitas corregirlos. La versión emitida puede descargarse en PDF. En
+**Seguimiento**, la lectura en la app, el acuse y el estado del proveedor se muestran
+por separado; un perfil sin cuenta debe atenderse fuera de la app.
+
+Al comenzar una reunión publicada, la gestión registra la asistencia real y la
+convocatoria de constitución. El quórum compara personas y, cuando corresponda,
+cuotas con sus respectivas bases congeladas al distribuir la reunión; no usa el
+censo actual como sustituto histórico.
+
+En **Participación**, una votación de junta del censo de propietarios o socios admite
+votos en línea, en sala y por delegación. Las delegaciones son para esa reunión.
+Prevalece el primer voto y revocar una delegación no modifica los votos emitidos.
+Con las opciones «A favor», «En contra» y, si procede, «Abstención», se muestra la
+comparación con el umbral numérico en la unidad de cómputo configurada. Los votos
+de cotitulares conservan la regla de copropiedad de la convocatoria.
+
+Para encontrar una reunión terminada, elige **Todos e histórico** en el filtro
+de estado. **Reunión y acta** permite preparar y editar un borrador de texto y
+publicarlo en PDF; las versiones publicadas no se sobrescriben. El registro de
+**Acuerdos** enlaza con el acta de origen y permite hacer seguimiento de ejecución
+sin borrar el historial. Las elecciones usan candidaturas del censo, resultados
+por cargo y un historial de mandatos.
+
+Los PDF, los estados de envío y los recuentos reflejan lo registrado en la app.
+No certifican una notificación, la constitución de la junta ni la validez jurídica
+de un acuerdo o una elección.
+
 ## Derramas (cuotas extraordinarias)
 
 En **Cuotas** hay tres pestañas: **Cuotas ordinarias**, **Derramas** y
@@ -668,7 +701,9 @@ no visibles. Las respuestas no se almacenan en caché.
 - Destinos: toda la comunidad, propietarios, inquilinos o selección de perfiles/unidades. Una unidad seleccionada incluye sus propietarios e inquilinos vigentes; se deduplican cuentas. La vista previa identifica perfiles sin cuenta activa. La distribución guarda la lista de cuentas destinatarias; nuevos vecinos no reciben publicaciones históricas. La desvinculación o el fin del contrato revocan el acceso.
 - El detalle separa publicación, participación, reunión y seguimiento. Lectura y confirmación de recepción se registran por separado. Las ediciones publicadas se versionan, vuelven a marcar el aviso como pendiente y generan avisos de actualización. El guardado detecta conflictos de edición.
 - Reuniones: lugar/videollamada HTTPS, orden del día, confirmación de invitación, asistencia real, acuerdos y tareas con responsable/vencimiento. Los adjuntos admiten PDF/JPG/PNG, hasta 10 MB por archivo y 30 archivos por publicación. Se comprueba el contenido y cada descarga requiere sesión y acceso a esa publicación.
-- Las actas se suben como borradores privados de administración. **Publicar acta** habilita esa versión para destinatarios y genera un aviso. Las versiones publicadas se conservan; las correcciones se suben como versiones nuevas.
+- En **Estatutos** se pueden configurar por comunidad los días de preaviso de cada tipo de junta. Se proponen en reuniones nuevas y pueden ajustarse antes de distribuir. La segunda convocatoria debe comenzar antes del fin previsto; su quórum solo puede registrarse a partir de la hora anunciada.
+- El acta se puede generar desde los datos de la junta, editar con formato o subir como PDF privado. **Publicar acta** habilita esa versión para destinatarios y genera un aviso. El borrado normal no elimina reuniones con actas publicadas ni convocatorias formales ya distribuidas. Para rectificar un acta, publica una versión nueva.
+- El alta de un acuerdo solo ofrece actas publicadas asociadas al recuento cerrado actual. Si se reabre la votación y cambia el recuento, hay que generar y publicar una versión nueva; los acuerdos, actas y resultados anteriores se conservan. Los PDF subidos manualmente quedan asociados al recuento al publicarlos: la aplicación no comprueba que ese recuento coincida con el texto del PDF.
 - Comentarios habilitables por publicación, eliminación propia y moderación administrativa. Encuestas/votaciones de una pregunta con 2–12 opciones, respuesta simple o múltiple, cierre por fecha o manual y electorado de destinatarios o propietarios/socios destinatarios según el régimen jurídico. Una respuesta inmutable por cuenta; los resultados son agregados y pueden mostrarse en vivo o al cerrar. En votaciones, la unidad de cómputo (cuenta, propietario, inmueble o coeficiente), la regla de copropiedad y la mayoría ordinaria se congelan desde el régimen jurídico de la comunidad al crear la consulta. El censo de titularidades y coeficientes LPH se conserva al publicar para que una transferencia posterior no duplique peso; el peso de cada respuesta queda guardado al votar. Las consultas antiguas sin regla conservan el cómputo por cuenta al editarlas o cerrarlas. Las votaciones ponderadas anteriores sin censo se fijan antes de su primera respuesta; si ya tienen votos, deben cerrarse y crearse de nuevo para seguir recibiendo respuestas sin mezclar repartos históricos. En las asociaciones el censo son los socios (`isMember`) y sus derechos estatutarios, aunque no tengan inmueble; no se aplican coeficientes y cada cuenta computa una sola vez aunque tenga varios registros de socio. Las encuestas informativas siguen contando una respuesta por cuenta.
 
 ### Proveedores SMTP, SMS y WhatsApp

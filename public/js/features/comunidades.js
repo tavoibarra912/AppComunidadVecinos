@@ -33,6 +33,7 @@ import { openPropertyDetail, openPropertyEditor } from "./inmuebles.js";
 import { crearVerificadorContacto } from "../verificacion-contacto.js";
 import { createRichText } from "../rich-text.js";
 import { createDocumentLibrary } from "../document-library.js";
+import { MAX_NOTICE_DAYS, noticeMinimumDays } from "./meeting-notice-rules.js";
 
 let editingCommunityId = null;
 let deletingCommunityId = null;
@@ -130,6 +131,12 @@ const ASSOCIATION_MAJORITY_OPTIONS = [
   ["unanimidad", "Unanimidad de socios"],
 ];
 
+const LEGAL_NOTICE_FIELDS = {
+  ordinary: "legalNoticeOrdinaryDays",
+  extraordinary: "legalNoticeExtraordinaryDays",
+  urgent: "legalNoticeUrgentDays",
+};
+
 function setLegalOptions(name, options) {
   const select = communityForm.elements[name];
   if (!select) return;
@@ -156,6 +163,13 @@ function syncLegalRegimeFields() {
       coownership.value = "representante";
       coownership.disabled = true;
     } else coownership.disabled = false;
+  }
+  for (const [type, name] of Object.entries(LEGAL_NOTICE_FIELDS)) {
+    const field = communityForm.elements[name];
+    const minimum = noticeMinimumDays(type, regime);
+    field.min = minimum;
+    field.max = MAX_NOTICE_DAYS;
+    field.placeholder = `${minimum} por defecto`;
   }
 }
 
@@ -189,6 +203,8 @@ function fillLegalConfigForm(legal = {}) {
   setValue("legalMajority", votes.mayoriaOrdinaria || "simple");
   setValue("legalStatutesReference", statutes.referencia || "");
   setValue("legalStatutesDate", statutes.fechaAprobacion || "");
+  for (const [type, name] of Object.entries(LEGAL_NOTICE_FIELDS))
+    setValue(name, legal.convocatorias?.[type] ?? "");
   communityForm.elements.legalDebtShowInternal.checked = debt.mostrarRepartoInterno !== false;
   communityForm.elements.legalTransferDocument.checked = transfers.exigirDocumento !== false;
   syncLegalRegimeFields();
@@ -216,6 +232,12 @@ function readLegalConfigForm() {
       copropiedad: fields.legalCoownership.value,
       mayoriaOrdinaria: fields.legalMajority.value,
     },
+    convocatorias: Object.fromEntries(
+      Object.entries(LEGAL_NOTICE_FIELDS).map(([type, name]) => [
+        type,
+        fields[name].value === "" ? null : fields[name].valueAsNumber,
+      ]),
+    ),
     estatutos: {
       referencia: fields.legalStatutesReference.value.trim(),
       fechaAprobacion: fields.legalStatutesDate.value,

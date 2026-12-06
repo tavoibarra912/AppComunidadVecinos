@@ -4,7 +4,21 @@ import path from "node:path";
 import multer from "multer";
 import { db } from "../db.js";
 import { recordAudit } from "../audit.js";
+import {
+  readMeetingAttendance,
+  saveMeetingAttendance,
+  saveMeetingQuorum,
+} from "../meeting-attendance.js";
 import { documentLimits, allowedDocumentLabels, detectContentType } from "../document-policy.js";
+import {
+  editMinutesVersion,
+  finalizeUploadedMinutes,
+  generateMinutesVersion,
+  listMinutesVersions,
+  minutesFileInScope,
+  publishMinutesVersion,
+  readMinutesVersion,
+} from "../meeting-minutes.js";
 import { policyData, allowed } from "../security.js";
 import { textosActuales, aplicarPlantilla, nombrePlataforma } from "../textos-envio.js";
 import { explicitLegalRegime, legalConfigOf } from "../legal-config.js";
@@ -18,6 +32,7 @@ import {
   canRead,
   phase,
   attendanceOpen,
+  meetingDeletionBlock,
   audit,
   getPreferences,
   consentSnapshot,
@@ -26,17 +41,24 @@ import {
   queue,
   materialize,
   mayVote,
-  ballotWeights,
-  ensureVotingCensus,
-  votingCoefficientProblem,
-  pollOpen,
   summary,
   detail,
   problem,
   transaction,
   safeRecipient,
 } from "../communication-store.js";
+import {
+  castCommunicationBallot,
+  grantMeetingProxy,
+  managesMeetingVote,
+  meetingVoteDetails,
+  revokeMeetingProxy,
+  updateProxyPolicy,
+} from "../meeting-votes.js";
 import { validatePost } from "../communication-validation.js";
+import { registerMeetingNoticeRoutes } from "../meeting-notice-routes.js";
+import meetingAgreementsRouter from "./meeting-agreements.js";
+import meetingElectionsRouter from "./meeting-elections.js";
 import {
   providers,
   saveProviders,
@@ -56,6 +78,8 @@ const adminOnly = (req) => {
   if (!allowed(req.user, "admin:providers", "", policyData()))
     throw problem("No tienes permiso para configurar los proveedores de comunicación.", 403);
 };
+router.use(meetingElectionsRouter(route));
+
 function find(req, manage = false) {
   materialize();
   const post = postById(req.params.id);
@@ -178,12 +202,17 @@ router.get(
     );
     res.json({
       superAdmin: superAdmin(req.user, data),
-      communities: communities.map((c) => ({
-        id: c.id,
-        name: c.name,
-        regimen: legalConfigOf(c).regimen,
-        canManage: canPublish(req.user, c.id, data),
-      })),
+      communities: communities.map((c) => {
+        const { regimen, convocatorias } = legalConfigOf(c);
+        const canManage = canPublish(req.user, c.id, data);
+        return {
+          id: c.id,
+          name: c.name,
+          regimen,
+          canManage,
+          ...(canManage && convocatorias ? { convocatorias } : {}),
+        };
+      }),
       selectors: communities
         .filter((c) => canPublish(req.user, c.id, data))
         .map((c) => {
@@ -310,6 +339,8 @@ router.post(
     if (!canPublish(req.user, p.communityId, data))
       throw problem("No puedes publicar en esta comunidad.", 403);
     if (p.poll) requireExplicitLegalRegime(p.communityId, "convocar votaciones");
+    if (p.meeting?.notice && !allowed(req.user, "comm:publicar", p.communityId, data))
+      throw problem("No puedes publicar convocatorias en esta comunidad.", 403);
     const id = crypto.randomUUID(),
       now = new Date().toISOString();
     transaction(() => {
@@ -325,11 +356,19 @@ router.post(
 router.get(
   "/posts/:id",
   route((req, res) => {
-    const d = detail(find(req), req.user);
-    if (!allowed(req.user, "comm:participacion", d.communityId, policyData())) {
+    const post = find(req);
+    const d = detail(post, req.user);
+    const participates = allowed(req.user, "comm:participacion", d.communityId, policyData());
+    d.meetingVote = meetingVoteDetails(post, req.user, participates);
+    if (!participates) {
       // Sin participación: no expone comentarios ni consultas (no red social).
       d.comments = [];
-      d.poll = null;
+      d.canVote = false;
+      d.ballot = [];
+      if (!d.meetingVote || !managesMeetingVote(req.user, post)) {
+        d.poll = null;
+        d.pollResults = null;
+      }
     }
     res.json(d);
   }),
@@ -337,13 +376,26 @@ router.get(
 router.put(
   "/posts/:id",
   route((req, res) => {
-    const old = find(req, true),
-      p = validatePost(req.body, old, policyData());
+    const old = find(req, true);
+    const data = policyData();
+    const formalNotice = old.meeting?.notice || req.body?.meeting?.notice;
+    if (formalNotice && !allowed(req.user, "comm:publicar", old.communityId, data))
+      throw problem("No puedes editar convocatorias en esta comunidad.", 403);
+    let p;
+    try {
+      p = validatePost(req.body, old, data);
+    } catch (error) {
+      if (error.code === "meeting-notice-locked")
+        audit(old.id, req.user.id, "meeting-notice-edit-blocked");
+      throw error;
+    }
     if (req.body.version !== old.version)
       throw problem("La publicación cambió. Recárgala antes de guardar.", 409);
     // La regla de voto se congela al convocar; una consulta ya existente
     // conserva la suya aunque la comunidad cambie después de régimen.
     if (p.poll && !old.poll) requireExplicitLegalRegime(p.communityId, "convocar votaciones");
+    const issuedNotice = old.distributed && !!old.meeting?.notice;
+    const noticeCancelled = issuedNotice && old.status !== "cancelled" && p.status === "cancelled";
     transaction(() => {
       const comparable = (post) => {
         const { poll, ...content } = post;
@@ -355,10 +407,11 @@ router.put(
       const contentChanged = comparable(previous) !== comparable(p);
       const onlyPollState =
         !!old.poll && !!p.poll && old.poll.closed !== p.poll.closed && !contentChanged;
-      db.prepare(
-        "UPDATE communication_posts SET data=?,updatedAt=?,version=version+1 WHERE id=?",
-      ).run(JSON.stringify(p), new Date().toISOString(), old.id);
-      if (!contentChanged)
+      const saved = db.prepare(
+        "UPDATE communication_posts SET data=?,updatedAt=?,version=version+1 WHERE id=? AND version=?",
+      ).run(JSON.stringify(p), new Date().toISOString(), old.id, old.version);
+      if (!saved.changes) throw problem("La publicación cambió. Recárgala antes de guardar.", 409);
+      if (!contentChanged || (issuedNotice && !noticeCancelled))
         db.prepare(
           "UPDATE communication_outbox SET version=? WHERE postId=? AND version=? AND state IN ('pending','failed','skipped','uncertain')",
         ).run(old.version + 1, old.id, old.version);
@@ -375,7 +428,11 @@ router.put(
               ? "cancelled"
               : "updated",
       );
-      if (
+      if (issuedNotice) {
+        // El mantenimiento no cambia lo convocado, ni borra las lecturas
+        // ni provoca una segunda distribución de la convocatoria.
+        if (noticeCancelled) queue(postById(old.id), "cancelled");
+      } else if (
         contentChanged &&
         db
           .prepare("SELECT 1 FROM communication_audit WHERE postId=? AND action='published'")
@@ -391,28 +448,33 @@ router.put(
     res.json(detail(postById(old.id), req.user));
   }),
 );
+registerMeetingNoticeRoutes(router, { route, find });
 router.delete(
   "/posts/:id",
   route((req, res) => {
-    const p = find(req);
-    const data = policyData();
-    const canErase =
-      p.createdBy === req.user.id ||
-      canModerate(req.user, p.communityId, data) ||
-      allowed(req.user, "comm:eliminar", p.communityId, data);
-    if (!canErase) throw problem("No puedes eliminar esta publicación.", 403);
-    // Se conserva un rastro de auditoría global aunque las filas post-específicas
-    // de communication_audit se borren con la publicación.
-    recordAudit({
-      actor: req.user,
-      action: "communications.post-deleted",
-      resourceType: "post",
-      resourceId: p.id,
-      outcome: "success",
-      req,
-      details: { createdBy: p.createdBy, communityId: p.communityId },
-    });
+    const { id } = find(req);
     transaction(() => {
+      const p = postById(id);
+      const data = policyData();
+      if (!p || !canRead(req.user, p, data))
+        throw problem("Publicación no encontrada o sin acceso.", 404);
+      const canErase =
+        p.createdBy === req.user.id ||
+        canModerate(req.user, p.communityId, data) ||
+        allowed(req.user, "comm:eliminar", p.communityId, data);
+      if (!canErase) throw problem("No puedes eliminar esta publicación.", 403);
+      const blocked = meetingDeletionBlock(p);
+      if (blocked) throw problem(blocked, 409);
+      // Si falla el borrado tampoco se registra como ejecutado.
+      recordAudit({
+        actor: req.user,
+        action: "communications.post-deleted",
+        resourceType: "post",
+        resourceId: p.id,
+        outcome: "success",
+        req,
+        details: { createdBy: p.createdBy, communityId: p.communityId },
+      });
       db.prepare("DELETE FROM communication_recipients WHERE postId=?").run(p.id);
       db.prepare("DELETE FROM communication_comments WHERE postId=?").run(p.id);
       db.prepare("DELETE FROM communication_ballots WHERE postId=?").run(p.id);
@@ -502,48 +564,57 @@ router.post(
         "No tienes derecho a voto en esta consulta: tu perfil no pertenece al electorado o el voto está suspendido.",
         403,
       );
-    if (!pollOpen(p)) throw problem("La consulta está cerrada.", 409);
-    // Defensa para votaciones antiguas: se comprueba el censo congelado (o los
-    // datos vivos si aún no existe) antes de aceptar el primer voto.
-    const coefficientProblem = votingCoefficientProblem(p);
-    if (coefficientProblem) throw problem(coefficientProblem, 409);
-    const choices = req.body?.choices;
-    if (
-      !Array.isArray(choices) ||
-      !choices.length ||
-      new Set(choices).size !== choices.length ||
-      (!p.poll.multiple && choices.length !== 1) ||
-      choices.some((c) => !Number.isInteger(c) || c < 0 || c >= p.poll.options.length)
-    )
-      throw problem("Selecciona opciones válidas.");
-    if (
-      db
-        .prepare("SELECT 1 FROM communication_ballots WHERE postId=? AND userId=?")
-        .get(p.id, req.user.id)
-    )
-      throw problem("Ya registraste tu respuesta.", 409);
-    // Las consultas anteriores sin respuestas fijan aquí su censo; las nuevas
-    // ya lo guardaron al publicarse. Nunca se reparte usando titularidades vivas.
-    transaction(() => {
-      ensureVotingCensus(p);
-      const existing = db
-        .prepare(
-          "SELECT userId,choices,weight,weightFrozen FROM communication_ballots WHERE postId=? ORDER BY createdAt,userId",
-        )
-        .all(p.id);
-      const weight =
-        ballotWeights(p, [...existing, { userId: req.user.id }]).weights.get(req.user.id) || 0;
-      try {
-        db.prepare(
-          "INSERT INTO communication_ballots (postId,userId,choices,createdAt,weight,weightFrozen) VALUES (?,?,?,?,?,1)",
-        ).run(p.id, req.user.id, JSON.stringify(choices), new Date().toISOString(), weight);
-      } catch (error) {
-        // Dos peticiones simultáneas pueden pasar la comprobación anterior; la
-        // clave primaria sigue garantizando una única respuesta por cuenta.
-        if (/UNIQUE constraint/.test(error.message))
-          throw problem("Ya registraste tu respuesta.", 409);
-        throw error;
-      }
+    castCommunicationBallot(p, req.user, req.body?.choices);
+    res.status(201).json({ ok: true });
+  }),
+);
+router.post(
+  "/posts/:id/room-ballot",
+  route((req, res) => {
+    const p = find(req);
+    castCommunicationBallot(p, req.user, req.body?.choices, {
+      channel: "room",
+      voterId: req.body?.voterId,
+    });
+    res.status(201).json({ ok: true });
+  }),
+);
+router.put(
+  "/posts/:id/proxy-policy",
+  route((req, res) => {
+    const p = find(req);
+    updateProxyPolicy(p, req.user, req.body);
+    res.json({ ok: true });
+  }),
+);
+function findForParticipation(req) {
+  const p = find(req);
+  if (!allowed(req.user, "comm:participacion", p.communityId, policyData()))
+    throw problem("No tienes permiso para participar en la votación.", 403);
+  return p;
+}
+router.post(
+  "/posts/:id/proxies",
+  route((req, res) => {
+    const p = findForParticipation(req);
+    res.status(201).json(grantMeetingProxy(p, req.user, req.body));
+  }),
+);
+router.delete(
+  "/posts/:id/proxies/:proxyId",
+  route((req, res) => {
+    const p = findForParticipation(req);
+    revokeMeetingProxy(p, req.user, req.params.proxyId);
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/posts/:id/proxy-ballot",
+  route((req, res) => {
+    const p = findForParticipation(req);
+    castCommunicationBallot(p, req.user, req.body?.choices, {
+      channel: "proxy",
+      voterId: req.body?.voterId,
     });
     res.status(201).json({ ok: true });
   }),
@@ -571,26 +642,56 @@ router.post(
     res.json({ ok: true });
   }),
 );
+function findAttendanceMeeting(req) {
+  const post = find(req);
+  if (!canModerate(req.user, post.communityId))
+    throw problem("Reunión no encontrada o sin acceso.", 404);
+  if (post.type !== "meeting") throw problem("La publicación no es una reunión.");
+  return post;
+}
+function assertAttendanceOpen(post, userId, blockedAction) {
+  if (attendanceOpen(post)) return;
+  audit(post.id, userId, blockedAction);
+  throw problem(
+    "Solo se puede registrar asistencia y quórum cuando la reunión publicada ya ha comenzado y no está cancelada ni trasladada.",
+    409,
+  );
+}
 router.post(
   "/posts/:id/attendance",
   route((req, res) => {
-    const p = find(req, true);
-    if (p.type !== "meeting" || typeof req.body?.attended !== "boolean")
-      throw problem("Asistencia no válida.");
-    if (!attendanceOpen(p))
-      throw problem(
-        "Solo se puede registrar asistencia cuando la reunión publicada ya ha comenzado y no está cancelada.",
-        409,
-      );
+    const p = findAttendanceMeeting(req);
+    assertAttendanceOpen(p, req.user.id, "attendance-blocked");
     transaction(() => {
-      if (
-        !db
-          .prepare("UPDATE communication_recipients SET attended=? WHERE postId=? AND userId=?")
-          .run(req.body.attended ? 1 : 0, p.id, req.body.userId || "").changes
-      )
-        throw problem("Participante no encontrado.", 404);
+      saveMeetingAttendance(p, req.body, req.user.id);
       audit(p.id, req.user.id, "attendance-updated");
     });
+    res.json({ ok: true });
+  }),
+);
+router.get(
+  "/posts/:id/quorum",
+  route((req, res) => {
+    const p = findAttendanceMeeting(req);
+    const report = readMeetingAttendance(p, req.user);
+    if (!report) throw problem("Registro de la reunión no encontrado o sin acceso.", 404);
+    res.json(report);
+  }),
+);
+router.post(
+  "/posts/:id/quorum",
+  route((req, res) => {
+    const p = findAttendanceMeeting(req);
+    assertAttendanceOpen(p, req.user.id, "quorum-blocked");
+    try {
+      transaction(() => {
+        saveMeetingQuorum(p, req.body, req.user.id);
+        audit(p.id, req.user.id, "quorum-recorded");
+      });
+    } catch (error) {
+      if (error.code === "meeting-second-call-not-started") audit(p.id, req.user.id, "quorum-blocked");
+      throw error;
+    }
     res.json({ ok: true });
   }),
 );
@@ -682,7 +783,11 @@ router.get(
       f = db
         .prepare("SELECT * FROM communication_files WHERE id=? AND postId=?")
         .get(req.params.fileId, p.id);
-    if (!f || (f.kind === "minutes" && !f.final && !canPublish(req.user, p.communityId)))
+    if (
+      !f ||
+      (f.kind === "minutes" &&
+        (!minutesFileInScope(p, f.id) || (!f.final && !canPublish(req.user, p.communityId))))
+    )
       throw problem("Documento no encontrado.", 404);
     res
       .set({
@@ -696,28 +801,7 @@ router.get(
 router.post(
   "/posts/:id/files/:fileId/final",
   route((req, res) => {
-    const p = find(req, true),
-      f = db
-        .prepare("SELECT * FROM communication_files WHERE id=? AND postId=?")
-        .get(req.params.fileId, p.id);
-    if (!f || f.kind !== "minutes") throw problem("Acta no encontrada.", 404);
-    if (f.final) throw problem("Esta versión del acta ya está publicada.", 409);
-    if (
-      !db
-        .prepare("SELECT 1 FROM communication_audit WHERE postId=? AND action='published'")
-        .get(p.id)
-    )
-      throw problem("Publica la convocatoria antes de distribuir el acta.", 409);
-    transaction(() => {
-      db.prepare("UPDATE communication_files SET final=1 WHERE id=?").run(f.id);
-      db.prepare("UPDATE communication_posts SET version=version+1,updatedAt=? WHERE id=?").run(
-        new Date().toISOString(),
-        p.id,
-      );
-      db.prepare("UPDATE communication_recipients SET readAt='' WHERE postId=?").run(p.id);
-      audit(p.id, req.user.id, "minutes-published");
-      queue(postById(p.id), "minutes");
-    });
+    finalizeUploadedMinutes(find(req, true), req.params.fileId, req.user);
     res.json({ ok: true });
   }),
 );
@@ -736,5 +820,36 @@ router.delete(
     res.json({ ok: true });
   }),
 );
+
+router.get(
+  "/posts/:id/minutes",
+  route((req, res) => res.json(listMinutesVersions(req.params.id, req.user))),
+);
+router.post(
+  "/posts/:id/minutes",
+  route((req, res) =>
+    res.status(201).json(generateMinutesVersion(req.params.id, req.user, req.body?.baseVersion)),
+  ),
+);
+router.get(
+  "/posts/:id/minutes/:version",
+  route((req, res) => res.json(readMinutesVersion(req.params.id, req.user, req.params.version))),
+);
+router.put(
+  "/posts/:id/minutes/:version",
+  route((req, res) =>
+    res
+      .status(201)
+      .json(editMinutesVersion(req.params.id, req.user, req.params.version, req.body?.body)),
+  ),
+);
+router.post(
+  "/posts/:id/minutes/:version/publish",
+  route(async (req, res) =>
+    res.status(201).json(await publishMinutesVersion(req.params.id, req.user, req.params.version)),
+  ),
+);
+
+router.use(meetingAgreementsRouter);
 
 export default router;
