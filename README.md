@@ -163,6 +163,39 @@ abrirlas y permite actualizar el buzón o marcar todas como leídas mediante ico
 Abrir el listado no marca automáticamente cada publicación como leída. Las lecturas
 se conservan frente a respuestas atrasadas y el contador se reinicia al cambiar de cuenta.
 
+### Juntas y asambleas
+
+En **Comunicaciones → Nueva publicación → Reunión**, la opción de convocatoria
+formal añade el tipo de junta, una plantilla editable de orden del día, la segunda
+convocatoria y un aviso de antelación. El aviso no impide publicar. Una vez
+distribuida, la convocatoria conserva su contenido y audiencia: cancélala y crea
+otra si necesitas corregirlos. La versión emitida puede descargarse en PDF. En
+**Seguimiento**, la lectura en la app, el acuse y el estado del proveedor se muestran
+por separado; un perfil sin cuenta debe atenderse fuera de la app.
+
+Al comenzar una reunión publicada, la gestión registra la asistencia real y la
+convocatoria de constitución. El quórum compara personas y, cuando corresponda,
+cuotas con sus respectivas bases congeladas al distribuir la reunión; no usa el
+censo actual como sustituto histórico.
+
+En **Participación**, una votación de junta del censo de propietarios o socios admite
+votos en línea, en sala y por delegación. Las delegaciones son para esa reunión.
+Prevalece el primer voto y revocar una delegación no modifica los votos emitidos.
+Con las opciones «A favor», «En contra» y, si procede, «Abstención», se muestra la
+comparación con el umbral numérico en la unidad de cómputo configurada. Los votos
+de cotitulares conservan la regla de copropiedad de la convocatoria.
+
+Para encontrar una reunión terminada, elige **Todos e histórico** en el filtro
+de estado. **Reunión y acta** permite preparar y editar un borrador de texto y
+publicarlo en PDF; las versiones publicadas no se sobrescriben. El registro de
+**Acuerdos** enlaza con el acta de origen y permite hacer seguimiento de ejecución
+sin borrar el historial. Las elecciones usan candidaturas del censo, resultados
+por cargo y un historial de mandatos.
+
+Los PDF, los estados de envío y los recuentos reflejan lo registrado en la app.
+No certifican una notificación, la constitución de la junta ni la validez jurídica
+de un acuerdo o una elección.
+
 ## Derramas (cuotas extraordinarias)
 
 En **Cuotas** hay tres pestañas: **Cuotas ordinarias**, **Derramas** y

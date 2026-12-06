@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import * as meetingNotice from "../../public/js/features/meeting-notice-ui.js";
+import * as meetingVotes from "../../public/js/features/meeting-votes.js";
 
 const html = readFileSync("public/index.html", "utf8");
 const source = readFileSync("public/js/features/communication.js", "utf8")
@@ -37,6 +39,7 @@ function fixture(t) {
   t.after(() => dom.window.close());
   const w = dom.window,
     calls = [];
+  Object.assign(w, meetingNotice, meetingVotes);
   w.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -76,7 +79,8 @@ function fixture(t) {
   };
   w.eval(
     source +
-      "\nwindow.inboxTest={refreshCommunication,getCommunicationSnapshot,openEditor,validateEditorStep};");
+      "\nwindow.inboxTest={refreshCommunication,getCommunicationSnapshot,openEditor,validateEditorStep};",
+  );
   return {
     w,
     calls,
@@ -172,12 +176,25 @@ test("copropiedad UI: muestra la advertencia sin exponer HTML ni bloquear el reg
     files: [],
     canManage: true,
     canRecordAttendance: false,
-    recipients: [{ name: "Socia", userId: "u1", rsvp: "accepted", attended: 0 }],
+    attendance: {
+      censusStatus: "legacy_unavailable",
+      participants: [
+        {
+          id: "user:u1",
+          kind: "legacy_recipient",
+          name: "Socia",
+          userId: "u1",
+          invited: true,
+          rsvp: "accepted",
+        },
+      ],
+    },
   };
   root.innerHTML = f.w.inboxTest.meetingView(meeting);
-  assert.equal(root.querySelector("[data-attendance]").disabled, true);
+  assert.equal(root.querySelector("[data-attendance]"), null);
+  assert.match(root.textContent, /La asistencia se habilita al comenzar/);
   root.innerHTML = f.w.inboxTest.meetingView({ ...meeting, canRecordAttendance: true });
-  assert.equal(root.querySelector("[data-attendance]").disabled, false);
+  assert.equal(root.querySelector("[data-attendance] select").disabled, false);
 });
 
 test("comunicación UI: al faltar un campo lo marca, enfoca y no duplica el punto final", async (t) => {
@@ -192,7 +209,10 @@ test("comunicación UI: al faltar un campo lo marca, enfoca y no duplica el punt
   assert.equal(f.w.inboxTest.validateEditorStep(), false);
   assert.equal(title.getAttribute("aria-invalid"), "true");
   assert.ok(title.closest("label").classList.contains("field-error"));
-  assert.equal(f.w.document.querySelector("#comm-error").textContent, "Título: completa este campo.");
+  assert.equal(
+    f.w.document.querySelector("#comm-error").textContent,
+    "Título: completa este campo.",
+  );
   assert.equal(f.w.document.activeElement, title);
 
   f.w.mensajeDeValidez = () => "El título no es válido.";

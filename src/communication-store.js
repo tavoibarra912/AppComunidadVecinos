@@ -4,6 +4,13 @@ import { allowed, policyData, publicUser } from "./security.js";
 import { getLocalDateInputValue } from "./domain.js";
 import { isTenantContractActive } from "../public/js/permissions.js";
 import { MAJORITIES, legalConfigOf, votingRuleLabel } from "./legal-config.js";
+import { ensureMeetingNoticeSnapshot } from "./meeting-notice.js";
+import {
+  canManageMeetingAttendance,
+  ensureMeetingAttendanceCensus,
+  meetingAttendanceTransferred,
+  readMeetingAttendance,
+} from "./meeting-attendance.js";
 
 const ASSOCIATION_MAJORITIES = {
   simple: "Mayoría simple de socios",
@@ -164,7 +171,7 @@ export function canPublish(user, communityId, data = policyData()) {
   return manages(user, communityId, data) || allowed(user, "comm:publicar", communityId, data);
 }
 export function canModerate(user, communityId, data = policyData()) {
-  return manages(user, communityId, data) || allowed(user, "comm:moderar", communityId, data);
+  return canManageMeetingAttendance(user, communityId, data);
 }
 export function postById(id) {
   const row = db.prepare("SELECT * FROM communication_posts WHERE id=?").get(id);
@@ -237,7 +244,7 @@ export function resolveAudience(communityId, audience, data = policyData()) {
   const unlinked = [...owners, ...tenants].filter(
     (p) => !recipients.some((u) => u.id === p.userId),
   );
-  return { recipients, unlinked, members };
+  return { recipients, unlinked, members, selectedOwners: owners };
 }
 export function isMember(user, communityId, data = policyData()) {
   const members = profiles(communityId, data);
@@ -249,6 +256,7 @@ export function isMember(user, communityId, data = policyData()) {
 export function canRead(user, post, data = policyData()) {
   if (!post || !data.communities.some((c) => c.id === post.communityId)) return false;
   if (canPublish(user, post.communityId, data)) return true;
+  if (post.type === "meeting" && canModerate(user, post.communityId, data)) return true;
   return (
     post.status !== "draft" &&
     new Date(post.publishAt).getTime() <= Date.now() &&
@@ -272,7 +280,8 @@ export function attendanceOpen(post, now = Date.now()) {
     post.type === "meeting" &&
     post.status === "published" &&
     Date.parse(post.publishAt) <= now &&
-    Date.parse(post.startsAt) <= now
+    Date.parse(post.startsAt) <= now &&
+    !meetingAttendanceTransferred(post.id)
   );
 }
 export function audit(postId, userId, action) {
@@ -349,26 +358,33 @@ export function queue(post, kind = "publication") {
 export function materialize(now = Date.now()) {
   const data = policyData();
   for (const post of allPosts()) {
-    if (
-      post.status === "draft" ||
-      Date.parse(post.publishAt) > now ||
-      !data.communities.some((c) => c.id === post.communityId)
-    )
-      continue;
+    const community = data.communities.find((c) => c.id === post.communityId);
+    if (post.status === "draft" || Date.parse(post.publishAt) > now || !community) continue;
     // Una instantánea por publicación: no se envían avisos históricos a vecinos nuevos.
     const marker = db
       .prepare("SELECT 1 FROM communication_audit WHERE postId=? AND action='published'")
       .get(post.id);
     if (!marker && post.status !== "cancelled")
       transaction(() => {
-        const { recipients } = resolveAudience(post.communityId, post.audience, data);
-        for (const user of recipients)
+        const current = postById(post.id);
+        if (
+          !current ||
+          current.distributed ||
+          current.status !== "published" ||
+          Date.parse(current.publishAt) > now ||
+          current.communityId !== post.communityId
+        )
+          return;
+        const audience = resolveAudience(current.communityId, current.audience, data);
+        for (const user of audience.recipients)
           db.prepare(
             "INSERT OR IGNORE INTO communication_recipients(postId,userId) VALUES (?,?)",
-          ).run(post.id, user.id);
-        ensureVotingCensus(post);
-        audit(post.id, post.createdBy, "published");
-        queue(post);
+          ).run(current.id, user.id);
+        ensureMeetingAttendanceCensus(current, data, audience);
+        ensureVotingCensus(current, data);
+        ensureMeetingNoticeSnapshot(current, community, audience, now);
+        audit(current.id, current.createdBy, "published");
+        queue(current);
       });
     if (
       post.reminderMinutes &&
@@ -387,14 +403,17 @@ export function votingSuspended(user, communityId, data = policyData()) {
 }
 export function mayVote(user, post, data = policyData()) {
   if (!post.poll || !canRead(user, post, data)) return false;
+  if (post.type === "meeting" && meetingAttendanceTransferred(post.id)) return false;
   const invited = db
     .prepare("SELECT 1 FROM communication_recipients WHERE postId=? AND userId=?")
     .get(post.id, user.id);
   if (!invited) return false;
   if (post.poll.electorate !== "owners") return true;
-  const owners = profiles(post.communityId, data).owners.filter((o) => o.userId === user.id);
   const census = votingCensus(post);
+  if (post.type === "meeting" && census?.meeting)
+    return census.owners.some((owner) => owner.userId === user.id && owner.invited && !owner.suspended);
   if (census && !census.owners.some((owner) => owner.userId === user.id)) return false;
+  const owners = profiles(post.communityId, data).owners.filter((o) => o.userId === user.id);
   // Si cualquiera de sus fichas está suspendida, la cuenta no vota: la vista
   // y la ruta deben aplicar el mismo criterio, también con varias fichas.
   return owners.length > 0 && !owners.some((o) => o.votingRights === "suspended");
@@ -444,7 +463,7 @@ const parseObject = (value) => {
     return {};
   }
 };
-function votingCensus(post) {
+export function votingCensus(post) {
   if (!post.id) return null;
   const saved = db
     .prepare("SELECT data FROM communication_voting_census WHERE postId=?")
@@ -499,13 +518,13 @@ export function votingCoefficientProblem(post) {
 }
 
 // Se guarda aparte de la publicación para no exponer el censo en su DTO público.
-export function ensureVotingCensus(post) {
+export function ensureVotingCensus(post, data) {
   const rule = pollRule(post);
+  const meeting = post.type === "meeting" && !post.distributed;
   if (
     post.poll?.type !== "vote" ||
     post.poll.electorate !== "owners" ||
-    rule.unidad === "cuenta" ||
-    rule.censo === "socios" ||
+    (!meeting && (rule.unidad === "cuenta" || rule.censo === "socios")) ||
     votingCensus(post)
   )
     return;
@@ -522,15 +541,38 @@ export function ensureVotingCensus(post) {
     )
     .all(post.communityId);
   const ownerIds = new Set(properties.flatMap((property) => parseList(property.ownerIds)));
-  const owners = db
-    .prepare("SELECT id,userId,communityId FROM owners")
-    .all()
-    .filter((owner) => ownerIds.has(owner.id));
+  const owners = meeting
+    ? meetingVoters(post, ownerIds, rule, data || policyData())
+    : db
+        .prepare("SELECT id,userId,communityId FROM owners")
+        .all()
+        .filter((owner) => ownerIds.has(owner.id));
   db.prepare("INSERT INTO communication_voting_census(postId,data,createdAt) VALUES (?,?,?)").run(
     post.id,
-    JSON.stringify({ owners, properties }),
+    JSON.stringify({ owners, properties, ...(meeting ? { meeting: true } : {}) }),
     new Date().toISOString(),
   );
+}
+
+function meetingVoters(post, ownerIds, rule, data) {
+  const { members, selectedOwners } = resolveAudience(post.communityId, post.audience, data);
+  const selectedIds = new Set(selectedOwners.map((owner) => owner.id));
+  const people = members.owners.filter(
+    (owner) => rule.censo === "socios" || ownerIds.has(owner.id),
+  );
+  const activeUsers = new Set(db.prepare("SELECT id FROM users WHERE activo=1").all().map((u) => u.id));
+  const suspendedUsers = new Set(
+    people.filter((o) => o.userId && o.votingRights === "suspended").map((o) => o.userId),
+  );
+  return people.map((owner) => ({
+    id: owner.id,
+    communityId: owner.communityId,
+    userId: activeUsers.has(owner.userId) ? owner.userId : `profile:${owner.id}`,
+    withoutAccount: !activeUsers.has(owner.userId),
+    invited: selectedIds.has(owner.id),
+    suspended: owner.votingRights === "suspended" || suspendedUsers.has(owner.userId),
+    name: `${owner.name || ""} ${owner.surname || ""}`.trim() || "Titular sin nombre",
+  }));
 }
 /**
  * Peso de cada respuesta según la regla congelada en la consulta. Las
@@ -683,6 +725,7 @@ function representationNotice(post, user, ballots) {
 
 export function summary(post, user, data = policyData()) {
   const manager = canPublish(user, post.communityId, data);
+  const moderator = canModerate(user, post.communityId, data);
   const mine = db
     .prepare("SELECT * FROM communication_recipients WHERE postId=? AND userId=?")
     .get(post.id, user.id);
@@ -690,14 +733,16 @@ export function summary(post, user, data = policyData()) {
     ...post,
     phase: phase(post),
     canManage: manager,
-    canRecordAttendance: manager && attendanceOpen(post),
-    canModerate: canModerate(user, post.communityId, data),
+    canRecordAttendance: moderator && attendanceOpen(post),
+    canModerate: moderator,
     recipient: mine || null,
     canVote: mayVote(user, post, data),
     votingSuspended:
       !!post.poll &&
       post.poll.electorate === "owners" &&
-      votingSuspended(user, post.communityId, data),
+      (post.type === "meeting" && votingCensus(post)?.meeting
+        ? votingCensus(post).owners.some((owner) => owner.userId === user.id && owner.suspended)
+        : votingSuspended(user, post.communityId, data)),
     pollOpen: pollOpen(post),
     communityName: data.communities.find((c) => c.id === post.communityId)?.name || "",
     recipientCount: manager
@@ -706,7 +751,12 @@ export function summary(post, user, data = policyData()) {
   };
 }
 export function detail(post, user) {
-  const result = summary(post, user);
+  const data = policyData();
+  const result = summary(post, user, data);
+  if (post.type === "meeting" && result.canModerate) {
+    const attendance = readMeetingAttendance(post, user, data);
+    if (attendance) result.attendance = attendance;
+  }
   result.canDelete =
     post.createdBy === user.id ||
     result.canModerate ||
@@ -736,7 +786,7 @@ export function detail(post, user) {
   if (post.poll) {
     const ballots = db
       .prepare(
-        "SELECT userId,choices,weight,weightFrozen FROM communication_ballots WHERE postId=? ORDER BY createdAt,userId",
+        "SELECT userId,choices,weight,weightFrozen FROM communication_ballots WHERE postId=? ORDER BY rowid",
       )
       .all(post.id);
     const { weights, weighted, rule } = ballotWeights(post, ballots);
@@ -787,7 +837,11 @@ export function detail(post, user) {
     result.recipients = db
       .prepare("SELECT * FROM communication_recipients WHERE postId=?")
       .all(post.id)
-      .map((r) => ({ ...r, name: name(r.userId) }));
+      .map(({ attended, ...r }) => ({
+        ...r,
+        ...(post.type !== "meeting" || result.attendance ? { attended } : {}),
+        name: name(r.userId),
+      }));
     result.deliveries = db
       .prepare(
         "SELECT id,userId,channel,kind,state,error,updatedAt FROM communication_outbox WHERE postId=? ORDER BY createdAt DESC",

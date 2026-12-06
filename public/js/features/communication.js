@@ -3,6 +3,14 @@ import { api } from "../api.js";
 import { state, hasPermission } from "../state.js";
 import { escapeHtml as h } from "../html.js";
 import { toast, fieldLabel, mensajeDeValidez, validateDocumentFiles } from "../utils.js";
+import { mountMeetingElections } from "./meeting-elections.js";
+import {
+  bindMeetingNoticeCallout,
+  bindMeetingNoticeEditor,
+  meetingNoticeCallout,
+  meetingNoticeEditorFields,
+} from "./meeting-notice-ui.js";
+import { bindMeetingVotes, meetingVoteView } from "./meeting-votes.js";
 
 const request = api.communication;
 const $ = (selector) => document.querySelector(selector);
@@ -150,6 +158,7 @@ function syncCommunicationSession() {
   postsLoadedAt = null;
   loading = null;
   readLocally.clear();
+  $("#comm-content").querySelector("[data-agreement-catalogue]")?.remove();
   if (dialog.open) {
     dialogStack = [];
     editorSnapshot = "";
@@ -234,6 +243,28 @@ function card(p) {
 }
 function draw() {
   if (!metadata) return;
+  const content = $("#comm-content");
+  $("#comm-community").closest(".comm-filters").hidden = view === "agreements";
+  if (view === "agreements") {
+    $("#comm-status").textContent = "";
+    if (!content.querySelector("[data-agreement-catalogue]")) {
+      content.innerHTML = '<section data-agreement-catalogue>Cargando acuerdos…</section>';
+      const host = content.firstElementChild;
+      const user = state.currentUserId;
+      const generation = sessionGeneration;
+      const isCurrent = () => state.currentUserId === user && sessionGeneration === generation;
+      void import("./meeting-agreements.js")
+        .then(({ mountAgreementCatalogue }) =>
+          mountAgreementCatalogue(host, {
+            request,
+            openMeeting: (id) => openPost(id, "agreements"),
+            isCurrent,
+          }),
+        )
+        .catch((error) => { if (isCurrent()) host.textContent = error.message; });
+    }
+    return;
+  }
   const list = filtered();
   const exportHost = $("#comm-toolbar-actions");
   exportHost?.querySelector(".table-export-wrap")?.remove();
@@ -429,6 +460,7 @@ function openEditor(post = null, defaults = null) {
   };
   const association =
     metadata.communities.find((c) => c.id === communityId)?.regimen === "asociacion";
+  const notice = post?.meeting?.notice;
   const ownerTerm = association ? "Socios" : "Propietarios";
   const audienceOptions = Object.entries(audienceLabels).map(([value, label]) => [
     value,
@@ -448,7 +480,7 @@ function openEditor(post = null, defaults = null) {
       ],
       post?.priority || "normal",
     )}</select></label></div><label>Contenido *<textarea name="body" required maxlength="20000" rows="5">${h(post?.body || "")}</textarea></label><div class="comm-form-grid">${input("publishAt", "Publicar a partir de *", local(post?.publishAt || new Date().toISOString()), "datetime-local", "required")}${input("startsAt", "Inicio del evento", local(post?.startsAt), "datetime-local")}${input("endsAt", "Fin del evento", local(post?.endsAt), "datetime-local")}${input("archiveAt", "Archivar a partir de", local(post?.archiveAt), "datetime-local")}${input("reminderMinutes", "Recordatorio: minutos antes del inicio", post?.reminderMinutes || 0, "number", 'min="0" max="43200"')}</div><p class="comm-muted">La fecha de publicación es independiente del horario del evento. Un aviso puede quedar vigente sin fecha de archivo.</p><div class="comm-actions">${check("pinned", "Fijar en el tablón", post?.pinned)}${check("commentsEnabled", "Permitir comentarios", post?.commentsEnabled ?? true)}${check("receiptRequired", "Solicitar confirmación de recepción", post?.receiptRequired)}</div>
-    <fieldset id="comm-meeting-fields"><legend>Datos de la reunión</legend><div class="comm-form-grid">${input("meetingLocation", "Lugar", post?.meeting?.location || "")}${input("meetingUrl", "Enlace de videollamada HTTPS", post?.meeting?.url || "", "url")}</div><label>Orden del día *<textarea name="meetingAgenda" rows="4" maxlength="10000">${h(post?.meeting?.agenda || "")}</textarea></label><h3>Acuerdos y tareas</h3><div id="comm-tasks">${(post?.meeting?.tasks || []).map(taskRow).join("")}</div><button type="button" class="secondary-button" id="comm-add-task">Agregar acuerdo o tarea</button><p class="comm-muted">El acta y los adjuntos se suben desde el detalle después de guardar.</p></fieldset>
+    <fieldset id="comm-meeting-fields"><legend>Datos de la reunión</legend><div class="comm-form-grid">${input("meetingLocation", "Lugar", post?.meeting?.location || "")}${input("meetingUrl", "Enlace de videollamada HTTPS", post?.meeting?.url || "", "url")}</div><label>Orden del día *<textarea name="meetingAgenda" rows="4" maxlength="10000">${h(post?.meeting?.agenda || "")}</textarea></label><div id="comm-meeting-notice-editor"></div><h3>Acuerdos y tareas</h3><div id="comm-tasks">${(post?.meeting?.tasks || []).map(taskRow).join("")}</div><button type="button" class="secondary-button" id="comm-add-task">Agregar acuerdo o tarea</button><p class="comm-muted">El acta y los adjuntos se suben desde el detalle después de guardar.</p></fieldset>
     <fieldset><legend>Participación</legend>${check("hasPoll", "Incluir una encuesta o votación", !!post?.poll)}<div id="comm-poll-fields"><div class="comm-form-grid"><label>Tipo de consulta<select name="pollType">${options(
       [
         ["survey", "Encuesta"],
@@ -463,7 +495,7 @@ function openEditor(post = null, defaults = null) {
       post?.poll?.electorate || "recipients",
     )}</select></label></div>${input("pollQuestion", "Pregunta *", post?.poll?.question || "", "text", 'required maxlength="500"')}<label>Opciones (una por línea, entre 2 y 12) *<textarea name="pollOptions" rows="4" required>${h(post?.poll?.options.join("\n") || "")}</textarea></label>${input("pollClosesAt", "Cierre de la consulta *", local(post?.poll?.closesAt), "datetime-local", "required")}<div class="comm-actions">${check("pollMultiple", "Permitir varias opciones", post?.poll?.multiple)}${check("pollResultsLive", "Mostrar resultados antes del cierre", post?.poll?.resultsLive)}${check("pollClosed", "Cerrar manualmente la consulta", post?.poll?.closed)}</div><p class="comm-muted">La regla de voto se congela al crear la consulta según el régimen de la comunidad; las encuestas informativas cuentan una respuesta por cuenta. Los resultados no muestran la identidad de quienes votaron. La pregunta, las opciones y la regla quedan fijadas al publicar. En asociaciones, «socios» se refiere al censo isMember y sus derechos estatutarios.</p></div></fieldset></div>
     <div data-editor-step="1" hidden><label>Destinatarios<select name="audienceMode">${options(audienceOptions, initialAudience.mode)}</select></label><div id="comm-audience-selectors"></div><fieldset><legend>Canales de aviso</legend><p>El aviso dentro de la app siempre está incluido.</p><div class="comm-actions">${check("channelEmail", "Correo electrónico", post?.channels.includes("email"))}${check("channelSms", "SMS", post?.channels.includes("sms"))}${check("channelWhatsapp", "WhatsApp", post?.channels.includes("whatsapp"))}</div><p class="comm-muted">Los canales externos requieren proveedor habilitado y consentimiento del destinatario en «Mis canales».</p></fieldset></div>
-    <div data-editor-step="2" hidden><div id="comm-preview" aria-live="polite"></div><label>Estado al guardar<select name="status">${options([["draft", "Guardar borrador"], ["published", "Publicar o programar"], ...(post && post.status !== "draft" ? [["cancelled", "Cancelar publicación"]] : [])], post?.status || "draft")}</select></label><p class="comm-muted">Las fechas futuras quedan programadas. Los envíos se procesan mientras el servidor está encendido.</p></div>
+    <div data-editor-step="2" hidden><div id="comm-preview" aria-live="polite"></div><p class="comm-warning" data-notice-timing-warning aria-live="polite" hidden></p><label>Estado al guardar<select name="status">${options([["draft", "Guardar borrador"], ["published", "Publicar o programar"], ...(post && post.status !== "draft" ? [["cancelled", "Cancelar publicación"]] : [])], post?.status || "draft")}</select></label><p class="comm-muted">Las fechas futuras quedan programadas. Los envíos se procesan mientras el servidor está encendido.</p></div>
     <div class="comm-dialog-footer"><button type="button" class="secondary-button" id="comm-prev">Anterior</button><button type="button" class="primary-button" id="comm-next">Siguiente</button><button type="submit" class="primary-button" id="comm-save" hidden>Guardar publicación</button></div></form>`,
   );
   const form = $("#comm-editor");
@@ -515,7 +547,44 @@ function openEditor(post = null, defaults = null) {
     });
     if (form.elements.audienceIncludeResidents)
       form.elements.audienceIncludeResidents.disabled = true;
+    if (notice) {
+      for (const name of [
+        "title",
+        "body",
+        "priority",
+        "startsAt",
+        "endsAt",
+        "archiveAt",
+        "reminderMinutes",
+        "pinned",
+        "commentsEnabled",
+        "receiptRequired",
+        "meetingLocation",
+        "meetingUrl",
+        "meetingAgenda",
+        "channelEmail",
+        "channelSms",
+        "channelWhatsapp",
+      ])
+        form.elements[name].disabled = true;
+      if (post.status === "cancelled")
+        form.elements.status.querySelector('option[value="published"]').remove();
+    }
   }
+  const noticeEditor = $("#comm-meeting-notice-editor");
+  const getNoticeRegime = () =>
+    metadata.communities.find((c) => c.id === form.elements.communityId.value)?.regimen;
+  const mountNoticeEditor = () => {
+    if (form.elements.type.value !== "meeting" || noticeEditor.firstElementChild) return;
+    noticeEditor.innerHTML = meetingNoticeEditorFields({
+      notice,
+      regime: getNoticeRegime(),
+      issued: post?.distributed,
+    });
+    bindMeetingNoticeEditor(form, getNoticeRegime, post?.distributed ? notice : null);
+  };
+  form.elements.type.addEventListener("change", mountNoticeEditor);
+  mountNoticeEditor();
   toggleEditorFields();
   showStep(0);
   $("#comm-prev").addEventListener("click", () => showStep(editorStep - 1));
@@ -665,6 +734,35 @@ function editorData() {
   if (!f) return {};
   const value = (name) => f.elements[name].value,
     checked = (name) => f.elements[name].checked;
+  const tasks = () =>
+    [...f.querySelectorAll(".comm-task-row")].map((row) => ({
+      title: row.querySelector('[name="taskTitle"]').value,
+      responsible: row.querySelector('[name="taskResponsible"]').value,
+      dueAt: iso(row.querySelector('[name="taskDue"]').value),
+      done: row.querySelector('[name="taskDone"]').checked,
+    }));
+  if (editorPost?.distributed && editorPost.meeting?.notice) {
+    // Los datetime-local no conservan segundos ni el offset original.
+    // No reconstruimos desde campos bloqueados lo que ya fue emitido.
+    const { meeting, poll } = editorPost;
+    const issuedFields = [
+      "id", "version", "communityId", "type", "title", "body", "priority", "publishAt",
+      "startsAt", "endsAt", "archiveAt", "reminderMinutes", "pinned", "commentsEnabled",
+      "receiptRequired", "audience", "channels",
+    ];
+    return {
+      ...Object.fromEntries(issuedFields.map((field) => [field, editorPost[field]])),
+      status: value("status"),
+      meeting: {
+        location: meeting.location,
+        url: meeting.url,
+        agenda: meeting.agenda,
+        notice: meeting.notice,
+        tasks: tasks(),
+      },
+      poll: poll ? { ...poll, closed: checked("pollClosed") } : null,
+    };
+  }
   const a = { mode: value("audienceMode") };
   for (const key of ["ownerIds", "tenantIds", "propertyIds"])
     a[key] = [...f.querySelectorAll(`[data-audience-list="${key}"] input:checked`)].map(
@@ -701,12 +799,16 @@ function editorData() {
             location: value("meetingLocation"),
             url: value("meetingUrl"),
             agenda: value("meetingAgenda"),
-            tasks: [...f.querySelectorAll(".comm-task-row")].map((row) => ({
-              title: row.querySelector('[name="taskTitle"]').value,
-              responsible: row.querySelector('[name="taskResponsible"]').value,
-              dueAt: iso(row.querySelector('[name="taskDue"]').value),
-              done: row.querySelector('[name="taskDone"]').checked,
-            })),
+            tasks: tasks(),
+            ...(f.elements.formalNotice?.checked
+              ? {
+                  notice: {
+                    type: value("noticeType"),
+                    minimumDays: Number(value("noticeMinimumDays")),
+                    secondCallMinutes: Number(value("noticeSecondCallMinutes")),
+                  },
+                }
+              : {}),
           }
         : null,
     poll: editorPost?.distributed
@@ -764,6 +866,7 @@ async function openPost(id, tab = "publication") {
   const tabs = [
     ["publication", "Publicación"],
     ...(p.type === "meeting" ? [["meeting", "Reunión y acta"]] : []),
+    ...(p.type === "meeting" ? [["agreements", "Acuerdos"]] : []),
     ["participation", "Participación"],
     ...(p.canManage ? [["tracking", "Seguimiento"]] : []),
   ];
@@ -771,10 +874,12 @@ async function openPost(id, tab = "publication") {
     p.title,
     `<div class="comm-detail-meta"><span class="comm-tag comm-tag-type">${h(types[p.type])}</span><span class="comm-tag comm-tag-phase comm-tag-phase-${p.phase}">${h(phases[p.phase])}</span><span class="comm-tag comm-tag-comunidad">${h(p.communityName)}</span>${p.canManage ? `<button type="button" class="icon-action-btn btn-edit" data-edit-post aria-label="Editar publicación" title="Editar publicación">${EDIT_ICON}</button>` : ""}${p.canDelete ? `<button type="button" class="icon-action-btn btn-delete" data-delete-post aria-label="Eliminar publicación" title="Eliminar publicación">${TRASH_ICON}</button>` : ""}</div><div class="comm-tabs" id="comm-detail-tabs" role="tablist" aria-label="Detalle de publicación">${tabs.map(([id, label]) => `<button type="button" role="tab" data-detail-tab="${id}" aria-selected="${detailTab === id}">${label}</button>`).join("")}</div>
     <div data-detail-panel="publication" ${detailTab !== "publication" ? "hidden" : ""}><p class="comm-body-text">${h(p.body)}</p><dl class="comm-detail-dates"><div><dt>Publicación</dt><dd>${h(date(p.publishAt))}</dd></div>${p.startsAt ? `<div><dt>Inicio</dt><dd>${h(date(p.startsAt))}</dd></div><div><dt>Fin</dt><dd>${h(date(p.endsAt))}</dd></div>` : ""}<div><dt>Destinatarios</dt><dd>${h(audienceLabels[p.audience.mode])}</dd></div>${p.archiveAt ? `<div><dt>Archivo</dt><dd>${h(date(p.archiveAt))}</dd></div>` : ""}</dl>${p.receiptRequired && p.recipient ? `<div class="comm-callout">${p.recipient.receiptAt ? `Confirmaste la recepción el ${h(date(p.recipient.receiptAt))}.` : '<p>Se solicita que confirmes la recepción de esta publicación.</p><button type="button" class="primary-button" data-receipt>Confirmar recepción</button>'}</div>` : ""}<h3>Documentos adjuntos</h3>${filesView(p, "attachment")}${p.canManage ? uploadForm("attachment") : ""}</div>
-    ${p.type === "meeting" ? `<div data-detail-panel="meeting" ${detailTab !== "meeting" ? "hidden" : ""}>${meetingView(p)}</div>` : ""}
+    ${p.type === "meeting" ? `<div data-detail-panel="meeting" ${detailTab !== "meeting" ? "hidden" : ""}>${p.meeting?.notice ? meetingNoticeCallout(p, p.canManage && hasPermission("comm:publicar", p.communityId), h) : ""}${meetingView(p)}</div>` : ""}
+    ${p.type === "meeting" ? `<div data-detail-panel="agreements" ${detailTab !== "agreements" ? "hidden" : ""}></div>` : ""}
     <div data-detail-panel="participation" ${detailTab !== "participation" ? "hidden" : ""}>${participationView(p)}</div>
     ${p.canManage ? `<div data-detail-panel="tracking" ${detailTab !== "tracking" ? "hidden" : ""}>${trackingView(p)}</div>` : ""}`,
   );
+  if (p.meeting?.notice) bindMeetingNoticeCallout(dialog, request, h);
   if (p.canManage) {
     const panel = dialog.querySelector('[data-detail-panel="tracking"]');
     for (const [tableId, label, ids] of [
@@ -797,6 +902,31 @@ async function openPost(id, tab = "publication") {
       }
     }
   }
+  const agreementsHost = dialog.querySelector('[data-detail-panel="agreements"]');
+  const loadAgreements = () => {
+    if (!agreementsHost || agreementsHost.dataset.loaded) return;
+    agreementsHost.dataset.loaded = "true";
+    agreementsHost.textContent = "Cargando acuerdos…";
+    const isCurrent = () => dialog.open && state.currentUserId === userId && generation === sessionGeneration;
+    void import("./meeting-agreements.js")
+      .then(({ mountMeetingAgreements }) =>
+        mountMeetingAgreements(agreementsHost, { request, postId: p.id, isCurrent }),
+      )
+      .catch((error) => {
+        delete agreementsHost.dataset.loaded;
+        if (isCurrent()) agreementsHost.textContent = error.message;
+      });
+  };
+  if (detailTab === "agreements") loadAgreements();
+  const loadElections = () => {
+    if (detailTab === "meeting")
+      mountMeetingElections(
+        dialog.querySelector('[data-detail-panel="meeting"]'),
+        p,
+        () => dialog.open && state.currentUserId === userId && generation === sessionGeneration,
+      );
+  };
+  loadElections();
   $("#comm-detail-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-detail-tab]");
     if (!b) return;
@@ -807,6 +937,8 @@ async function openPost(id, tab = "publication") {
     dialog.querySelectorAll("[data-detail-panel]").forEach((el) => {
       el.hidden = el.dataset.detailPanel !== detailTab;
     });
+    loadElections();
+    if (detailTab === "agreements") loadAgreements();
   });
   dialog.querySelector("[data-edit-post]")?.addEventListener("click", () => {
     dialogStack.push(() => openPost(p.id, detailTab));
@@ -863,6 +995,12 @@ async function openPost(id, tab = "publication") {
       await openPost(p.id, "participation");
     }, e.submitter);
   });
+  bindMeetingVotes(dialog, p, {
+    action,
+    request,
+    refresh: () => openPost(p.id, "participation"),
+    toast,
+  });
   dialog.querySelector("#comm-comment")?.addEventListener("submit", (e) => {
     e.preventDefault();
     action(async () => {
@@ -889,17 +1027,57 @@ async function openPost(id, tab = "publication") {
       }, b),
     ),
   );
-  dialog.querySelectorAll("[data-attendance]").forEach((el) =>
-    el.addEventListener("change", () =>
+  dialog.querySelectorAll("[data-attendance]").forEach((form) => {
+    const { mode, representativeId, reference } = form.elements;
+    const representationFields = form.querySelector("[data-representation]");
+    mode.addEventListener("change", () => {
+      const show = mode.value === "represented";
+      representationFields.hidden = !show;
+      representativeId.disabled = reference.disabled = !show;
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
       action(async () => {
         await request(`/posts/${p.id}/attendance`, "POST", {
-          userId: el.dataset.attendance,
-          attended: el.checked,
+          participantId: form.dataset.attendance,
+          mode: mode.value,
+          ...(mode.value === "represented"
+            ? {
+                representation: {
+                  representativeId: representativeId.value,
+                  reference: reference.value,
+                },
+              }
+            : {}),
         });
         await openPost(p.id, "meeting");
-      }, el),
-    ),
-  );
+      }, e.submitter);
+    });
+  });
+  dialog.querySelector("[data-meeting-quorum]")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fields = e.currentTarget.elements;
+    const threshold = (name) => {
+      const input = fields.namedItem(name);
+      return input?.value ? input.valueAsNumber : null;
+    };
+    action(async () => {
+      await request(`/posts/${p.id}/quorum`, "POST", {
+        call: fields.call.value,
+        matter: fields.matter.value,
+        thresholds: Object.fromEntries(
+          ["first", "second"].map((call) => [
+            call,
+            {
+              peoplePercent: threshold(`${call}-people`),
+              coefficientPercent: threshold(`${call}-coefficients`),
+            },
+          ]),
+        ),
+      });
+      await openPost(p.id, "meeting");
+    }, e.submitter);
+  });
   dialog.querySelectorAll("[data-upload-pick]").forEach((button) =>
     button.addEventListener("click", () => {
       const form = button.closest("[data-upload-form]");
@@ -926,6 +1104,7 @@ async function openPost(id, tab = "publication") {
       }, e.submitter);
     });
   });
+  bindGeneratedMinutes(p);
   dialog.querySelectorAll("[data-publish-minutes]").forEach((b) =>
     b.addEventListener("click", () =>
       action(async () => {
@@ -986,17 +1165,195 @@ function uploadForm(kind) {
 }
 function filesView(p, kind) {
   const files = p.files.filter((f) => f.kind === kind);
-  return files.length
+  const list = files.length
     ? `<ul class="comm-file-list">${files.map((f) => `<li><div><a href="/api/communications/posts/${encodeURIComponent(p.id)}/files/${encodeURIComponent(f.id)}" download>${h(f.name)}</a><small>${h(date(f.createdAt))} · ${Math.ceil(f.size / 1024)} KB${kind === "minutes" ? ` · ${f.final ? "Publicada" : "Borrador"}` : ""}</small></div>${p.canManage && !f.final ? `<div class="comm-actions">${kind === "minutes" ? `<button type="button" class="secondary-button" data-publish-minutes="${h(f.id)}">Publicar acta</button>` : ""}<button type="button" class="icon-action-btn btn-delete" data-delete-file="${h(f.id)}" aria-label="Eliminar documento adjunto" title="Eliminar documento adjunto">${TRASH_ICON}</button></div>` : ""}</li>`).join("")}</ul>`
     : `<p class="comm-muted">${kind === "minutes" ? "Todavía no hay actas disponibles." : "No hay documentos adjuntos."}</p>`;
+  const editor =
+    kind === "minutes" && p.canManage
+      ? '<div data-generated-minutes><button type="button" class="secondary-button" data-open-minutes>Gestionar acta de texto</button></div>'
+      : "";
+  return editor + list;
 }
+
+function bindGeneratedMinutes(post) {
+  const panel = dialog.querySelector("[data-generated-minutes]");
+  const launch = panel?.querySelector("[data-open-minutes]");
+  if (!launch) return;
+  const url = `/posts/${encodeURIComponent(post.id)}/minutes`;
+  const authors = new Map((post.history || []).map((item) => [item.userId, item.name]));
+  const name = (id) => authors.get(id) || (state.currentUserId === id ? "Tú" : "Cuenta de gestión");
+
+  async function load(selected) {
+    const data = await request(url);
+    const latest = data.versions[0];
+    const chosen = data.versions.find((r) => r.version === selected) || latest;
+    const item = chosen ? await request(`${url}/${chosen.version}`) : null;
+    if (!panel.isConnected) return;
+    const editable = data.canDraft && !!item && item.version === latest.version;
+    panel.innerHTML = `<section class="comm-callout" aria-label="Generación y revisión del acta">
+      <h4 tabindex="-1">Acta de texto</h4>
+      <p class="comm-muted">${h(data.disclaimer)}</p>
+      ${data.canDraft ? "" : '<p class="comm-muted">El acta requiere una reunión distribuida y finalizada, sin consultas abiertas.</p>'}
+      ${data.canDraft ? `<button type="button" class="secondary-button" data-generate-minutes>${latest ? "Generar otro borrador desde los datos de la reunión" : "Generar borrador del acta"}</button>` : ""}
+      ${item ? `<form data-minutes-editor>
+        <label>Versión del acta
+          <select data-minutes-version>${data.versions.map((r) => `<option value="${r.version}"${r.version === item.version ? " selected" : ""}>${h(`Versión ${r.version} · ${r.fileId ? "Publicada" : r.version === latest.version ? "Borrador" : "Histórica"} · ${date(r.createdAt)}`)}</option>`).join("")}</select>
+        </label>
+        <p class="comm-muted">${h(`${item.origin === "generated" ? "Generada" : "Editada"} por ${name(item.createdBy)} · ${date(item.createdAt)}`)}${item.publishedAt ? ` · ${h(`Publicada por ${name(item.publishedBy)} · ${date(item.publishedAt)}`)}` : ""}</p>
+        <label>Texto del acta<textarea name="body" rows="16" maxlength="${data.maxLength}" ${editable ? "required" : "readonly"}>\n${h(item.body)}</textarea></label>
+        ${editable ? `<div class="comm-actions">
+          <button type="submit" class="secondary-button">${item.fileId ? "Guardar corrección como nueva versión" : "Guardar como nueva versión"}</button>
+          ${item.fileId ? "" : '<button type="button" class="primary-button" data-publish-generated-minutes>Publicar PDF y notificar</button>'}
+        </div>` : ""}
+      </form>` : ""}
+    </section>`;
+    const form = panel.querySelector("[data-minutes-editor]");
+    const versions = panel.querySelector("[data-minutes-version]");
+    const dirty = () => editable && !!form && form.elements.body.value !== item.body;
+    const discard = () => !dirty() || window.confirm("¿Descartar los cambios sin guardar?");
+    const guarded = (fn, button) =>
+      action(async () => {
+        if (!panel.isConnected || panel.dataset.busy) return;
+        panel.dataset.busy = "true";
+        try {
+          await fn();
+        } finally {
+          delete panel.dataset.busy;
+        }
+      }, button);
+    panel.querySelector("[data-generate-minutes]")?.addEventListener("click", (e) =>
+      guarded(async () => {
+        if (!discard()) return;
+        if (
+          latest &&
+          !window.confirm(
+            "Se creará una nueva versión con los datos actuales. Las versiones anteriores se conservarán. ¿Continuar?",
+          )
+        )
+          return;
+        await request(url, "POST", { baseVersion: latest?.version || 0 });
+        await load();
+      }, e.currentTarget),
+    );
+    versions?.addEventListener("change", (e) => {
+      const version = Number(e.currentTarget.value);
+      e.currentTarget.value = String(item.version);
+      guarded(async () => {
+        if (discard()) await load(version);
+      }, e.currentTarget);
+    });
+    form?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      guarded(async () => {
+        const saved = await request(`${url}/${item.version}`, "PUT", {
+          body: form.elements.body.value,
+        });
+        await load(saved.version);
+        toast("Nueva versión del acta guardada.");
+      }, e.submitter);
+    });
+    panel.querySelector("[data-publish-generated-minutes]")?.addEventListener("click", (e) =>
+      guarded(async () => {
+        if (dirty()) throw new Error("Guarda el texto como una nueva versión antes de publicar.");
+        if (
+          !window.confirm("¿Publicar el PDF de esta versión del acta y avisar a los destinatarios?")
+        )
+          return;
+        await request(`${url}/${item.version}/publish`, "POST", {});
+        await refreshCommunication();
+        await openPost(post.id, "meeting");
+        toast("Acta publicada.");
+      }, e.currentTarget),
+    );
+    (versions || panel.querySelector("[data-generate-minutes]") || panel.querySelector("h4"))?.focus();
+  }
+  launch.addEventListener("click", () => action(() => load(), launch));
+}
+const attendanceModes = {
+  in_person: "Presencial",
+  remote: "Telemática",
+  represented: "Representada",
+  absent: "Ausente",
+  unspecified: "Asistió (sin modalidad)",
+};
+const meetingCalls = { first: "Primera convocatoria", second: "Segunda convocatoria" };
+const quorumNumber = new Intl.NumberFormat("es", { maximumFractionDigits: 4 });
+const quorumPercent = (amount) => (amount == null ? "No calculable" : `${quorumNumber.format(amount)} %`);
+
+function quorumCounts(totals) {
+  if (!totals) return '<p class="comm-muted">No hay cómputo acreditable sin censo congelado.</p>';
+  const { people, coefficients, guests } = totals;
+  return `<p><strong>Personas del censo:</strong> ${people.present} presentes, ${people.represented} representadas, ${people.absent} ausentes y ${people.pending} sin registrar de ${people.total} · ${quorumPercent(people.percent)}</p>
+    ${coefficients ? `<p><strong>Cuotas del censo:</strong> ${quorumNumber.format(coefficients.present)} puntos presentes, ${quorumNumber.format(coefficients.represented)} representados de ${quorumNumber.format(coefficients.total)} conocidos · ${quorumPercent(coefficients.percent)}</p>` : "<p>Los coeficientes no se aplican al censo de socios.</p>"}
+    ${coefficients?.missing ? `<p class="comm-muted">${coefficients.missing} inmuebles sin coeficiente válido: no se calcula el porcentaje de cuotas.</p>` : ""}
+    ${coefficients && !coefficients.missing && coefficients.total !== 100 ? '<p class="comm-muted">Los coeficientes congelados no suman 100 puntos.</p>' : ""}
+    ${coefficients?.unassigned ? `<p class="comm-muted">${coefficients.unassigned} inmuebles sin titularidad completa en el censo.</p>` : ""}
+    <p>Asistencias de invitados sin peso: ${guests}.</p>`;
+}
+
+function meetingAttendanceView(p, rsvp) {
+  const report = p.attendance;
+  if (!report)
+    return p.canModerate ? '<p class="comm-muted">El registro de asistencia no está disponible en esta comunidad.</p>' : "";
+  const { participants, censusStatus, regime, totals, recordedQuorum } = report;
+  const names = new Map(participants.map((r) => [r.id, r.name]));
+  const representatives = participants.filter((r) => ["in_person", "remote"].includes(r.mode));
+  const participantKinds = {
+    owner: "Titular",
+    member: "Socio",
+    guest: "Invitado sin peso",
+    shared_account: "Cuenta vinculada a varias fichas (sin peso)",
+    legacy_recipient: "Cuenta destinataria",
+  };
+  const participantView = (r) => {
+    const showRepresentative = r.mode === "represented";
+    const current = r.mode ? attendanceModes[r.mode] : "Sin registrar";
+    return `<li><div><strong>${h(r.name)}</strong><br><span>${h(participantKinds[r.kind])}${!r.userId ? " · Sin cuenta" : ""}${r.votingSuspended ? " · Voto suspendido al publicar" : ""}${r.invited ? ` · RSVP: ${h(rsvp[r.rsvp])}` : " · Sin RSVP en la app"}</span><br><span>${h(current)}${r.representation ? ` por ${h(names.get(r.representation.representativeId) || "")}${r.representation.reference ? ` · ${h(r.representation.reference)}` : ""}` : ""}</span></div>
+      ${p.canRecordAttendance && r.kind !== "shared_account" ? `<form data-attendance="${h(r.id)}">
+      <label>Modalidad de ${h(r.name)}<select name="mode" required><option value="" ${r.mode && r.mode !== "unspecified" ? "" : "selected"}>Elige una modalidad</option>${Object.entries(attendanceModes).filter(([mode]) => mode !== "unspecified").map(([mode, label]) => `<option value="${mode}" ${r.mode === mode ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      <div data-representation ${showRepresentative ? "" : "hidden"}><label>Representante<select name="representativeId" required ${showRepresentative ? "" : "disabled"}><option value="">Elige una persona presente</option>${representatives.filter((candidate) => candidate.id !== r.id).map((candidate) => `<option value="${h(candidate.id)}" ${r.representation?.representativeId === candidate.id ? "selected" : ""}>${h(candidate.name)}</option>`).join("")}</select></label>
+      <label>Referencia de representación (opcional)<input name="reference" maxlength="200" value="${h(r.representation?.reference || "")}" ${showRepresentative ? "" : "disabled"}></label></div>
+      <button type="submit" class="secondary-button">Guardar asistencia</button></form>` : ""}</li>`;
+  };
+  const thresholds = (call) => {
+    const rule = recordedQuorum?.thresholds[call];
+    return `<fieldset><legend>${meetingCalls[call]}</legend>
+      <label>Personas: mínimo (%)<input type="number" min="0" max="100" step="any" name="${call}-people" value="${rule?.peoplePercent ?? ""}"></label>
+      ${regime !== "asociacion" ? `<label>Cuotas: mínimo (%)<input type="number" min="0" max="100" step="any" name="${call}-coefficients" value="${rule?.coefficientPercent ?? ""}"></label>` : ""}</fieldset>`;
+  };
+  const savedThreshold = (call) => {
+    const { peoplePercent, coefficientPercent } = recordedQuorum.thresholds[call];
+    const format = (amount) => (amount == null ? "sin umbral" : `≥ ${quorumPercent(amount)}`);
+    return `${meetingCalls[call]}: personas ${format(peoplePercent)}${regime !== "asociacion" ? ` · cuotas ${format(coefficientPercent)}` : ""}`;
+  };
+  const comparison = (value) => (value == null ? "no evaluado" : value ? "alcanzado" : "no alcanzado");
+  return `<h3>Participantes y asistencia real</h3>
+    <p class="comm-muted">El RSVP no registra la asistencia real. Representar en este registro no delega el voto. ${p.canRecordAttendance ? "" : "La asistencia se habilita al comenzar una reunión publicada que no esté cancelada."}</p>
+    ${censusStatus === "legacy_unavailable" ? '<p class="comm-callout">Esta reunión se publicó sin censo congelado. Se conserva la asistencia de las cuentas destinatarias, mostradas con su nombre actual si existe; no se reconstruye el censo ni se calcula quórum histórico.</p>' : ""}
+    ${censusStatus === "pending" ? '<p class="comm-muted">El censo se fijará al distribuir la reunión.</p>' : ""}
+    <ul class="comm-participants">${participants.map(participantView).join("") || "<li>Sin participantes disponibles.</li>"}</ul>
+    <h3>Quórum</h3><p class="comm-muted">${h(report.notice)}</p>
+    ${participants.some((r) => r.votingSuspended) ? '<p class="comm-muted">Este recuento de asistencia incluye las fichas con voto suspendido.</p>' : ""}
+    ${quorumCounts(totals)}
+    ${recordedQuorum ? `<h4>Constancia registrada</h4><p><strong>${meetingCalls[recordedQuorum.call]}</strong> · ${h(recordedQuorum.matter)} · ${h(date(recordedQuorum.recordedAt))}</p>
+    <p>${savedThreshold("first")}<br>${savedThreshold("second")}</p>${quorumCounts(recordedQuorum.totals)}
+    <p>Comparación con los umbrales de esa convocatoria: personas, ${comparison(recordedQuorum.comparison.people)}${regime !== "asociacion" ? `; cuotas, ${comparison(recordedQuorum.comparison.coefficients)}` : ""}.</p>` : "<p>Todavía no hay una convocatoria registrada para el acta.</p>"}
+    ${p.canRecordAttendance ? `<form data-meeting-quorum><label>Convocatoria de constitución<select name="call" required><option value="">Selecciona la convocatoria</option>${Object.entries(meetingCalls).map(([call, label]) => `<option value="${call}" ${recordedQuorum?.call === call ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+    <label>Asunto o criterio del quórum<input name="matter" required maxlength="200" value="${h(recordedQuorum?.matter || "")}"></label>
+    <p class="comm-muted">Deja vacío cualquier umbral no configurado. Al guardar se conserva el recuento de ese momento para el acta.</p>
+    <div class="comm-form-grid">${thresholds("first")}${thresholds("second")}</div>
+    <button type="submit" class="secondary-button">Registrar quórum</button></form>` : ""}`;
+}
+
 function meetingView(p) {
   const rsvp = {
     pending: "Pendiente",
     accepted: "Asistiré",
     declined: "No asistiré",
   };
-  return `<p><strong>Lugar:</strong> ${h(p.meeting.location || "Reunión en línea")}</p>${p.meeting.url ? `<p><a href="${h(p.meeting.url)}" target="_blank" rel="noopener noreferrer">Abrir videollamada</a></p>` : ""}<h3>Orden del día</h3><p class="comm-body-text">${h(p.meeting.agenda)}</p>${p.recipient && puedeParticipar(p) ? `<div class="comm-callout"><h3>Tu participación: ${rsvp[p.recipient.rsvp]}</h3><div class="comm-actions"><button type="button" class="secondary-button" data-rsvp="accepted">Asistiré</button><button type="button" class="secondary-button" data-rsvp="declined">No asistiré</button><button type="button" class="secondary-button" data-rsvp="pending">Decidir después</button></div></div>` : ""}${p.canManage ? `<h3>Participantes y asistencia real</h3><p class="comm-muted">La invitación y la asistencia registrada se conservan por separado. ${p.canRecordAttendance ? "" : "La asistencia se habilita al comenzar una reunión publicada que no esté cancelada."}</p><ul class="comm-participants">${p.recipients.map((r) => `<li><span>${h(r.name)} · ${rsvp[r.rsvp]}</span><label class="comm-check"><input type="checkbox" data-attendance="${h(r.userId)}" ${r.attended ? "checked" : ""} ${p.canRecordAttendance ? "" : "disabled"}>Asistió</label></li>`).join("") || "<li>No hay cuentas invitadas todavía.</li>"}</ul>` : ""}<h3>Acuerdos y tareas</h3>${p.meeting.tasks.length ? `<ul class="comm-tasks">${p.meeting.tasks.map((t) => `<li><strong>${t.done ? "Realizada" : "Pendiente"} · ${h(t.title)}</strong><span>${h(t.responsible || "Sin responsable")}${t.dueAt ? ` · ${h(date(t.dueAt))}` : ""}</span></li>`).join("")}</ul>` : '<p class="comm-muted">Todavía no se registraron acuerdos o tareas.</p>'}<h3>Actas y versiones</h3>${filesView(p, "minutes")}${p.canManage ? uploadForm("minutes") : ""}`;
+  return `<p><strong>Lugar:</strong> ${h(p.meeting.location || "Reunión en línea")}</p>${p.meeting.url ? `<p><a href="${h(p.meeting.url)}" target="_blank" rel="noopener noreferrer">Abrir videollamada</a></p>` : ""}<h3>Orden del día</h3><p class="comm-body-text">${h(p.meeting.agenda)}</p>${p.recipient && puedeParticipar(p) ? `<div class="comm-callout"><h3>Tu participación: ${rsvp[p.recipient.rsvp]}</h3><div class="comm-actions"><button type="button" class="secondary-button" data-rsvp="accepted">Asistiré</button><button type="button" class="secondary-button" data-rsvp="declined">No asistiré</button><button type="button" class="secondary-button" data-rsvp="pending">Decidir después</button></div></div>` : ""}
+    ${meetingAttendanceView(p, rsvp)}
+    <h3>Acuerdos y tareas</h3>${p.meeting.tasks.length ? `<ul class="comm-tasks">${p.meeting.tasks.map((t) => `<li><strong>${t.done ? "Realizada" : "Pendiente"} · ${h(t.title)}</strong><span>${h(t.responsible || "Sin responsable")}${t.dueAt ? ` · ${h(date(t.dueAt))}` : ""}</span></li>`).join("")}</ul>` : '<p class="comm-muted">Todavía no se registraron acuerdos o tareas.</p>'}<h3>Actas y versiones</h3>${filesView(p, "minutes")}${p.canManage ? uploadForm("minutes") : ""}`;
 }
 /** La parte social (comentar/votar/confirmar) se controla con
  * el permiso comm:participacion de cada rol. */
@@ -1033,8 +1390,10 @@ function participationView(p) {
       p.pollMajority ? ` · ${h(p.pollMajority)}` : ""
     }.</p>${p.ballot.length ? `<p class="comm-callout">Tu respuesta quedó registrada: ${p.ballot.map((i) => h(p.poll.options[i])).join(", ")}.</p>` : p.pollOpen && p.canVote ? `<form id="comm-ballot">${p.poll.options.map((o, i) => `<label class="comm-check"><input type="${p.poll.multiple ? "checkbox" : "radio"}" name="choice" value="${i}">${h(o)}</label>`).join("")}<button class="primary-button" type="submit">Confirmar respuesta</button></form>` : `<p>${p.votingSuspended ? "Tu derecho de voto está suspendido en esta comunidad." : p.pollOpen ? "Tu cuenta no pertenece al electorado de esta consulta." : "La consulta no está abierta."}</p>`}${p.pollResults ? `<h4>${h(pollResultsHeading(p.pollResults))}</h4>${p.poll.options.map((o, i) => `<div class="comm-result"><span>${h(o)}</span><progress max="${Math.max(1, p.pollResults.total)}" value="${p.pollResults.counts[i]}"></progress><strong>${pollWeight(p.pollResults.counts[i])}</strong></div>`).join("")}` : '<p class="comm-muted">Los resultados se mostrarán al cerrar la consulta.</p>'}</section>`;
   }
+  const meetingVote = meetingVoteView(p, { h, date });
   if (!participa)
-    return '<p class="comm-muted">La participación (comentarios y consultas) no está habilitada para tu rol.</p>';
+    return `${meetingVote ? poll + meetingVote : ""}<p class="comm-muted">La participación (comentarios y consultas) no está habilitada para tu rol.</p>`;
+  poll += meetingVote;
   return `${p.representationNotice ? `<p class="comm-callout" role="status">${h(p.representationNotice)}</p>` : ""}${poll}<h3>Comentarios</h3>${p.comments.length ? `<div class="comm-comments">${p.comments.map((c) => `<article><div class="comm-card-meta"><strong>${h(c.author)}</strong><span>${h(date(c.createdAt))}</span>${c.canDelete ? `<button type="button" class="icon-action-btn btn-delete" data-delete-comment="${h(c.id)}" aria-label="Eliminar comentario" title="Eliminar comentario">${TRASH_ICON}</button>` : ""}</div><p class="comm-body-text">${h(c.body)}</p></article>`).join("")}</div>` : '<p class="comm-muted">Todavía no hay comentarios.</p>'}${p.commentsEnabled && interactive ? '<form id="comm-comment"><label>Tu comentario<textarea name="comment" rows="3" required maxlength="3000"></textarea></label><button type="submit" class="primary-button">Publicar comentario</button></form>' : `<p class="comm-muted">${p.commentsEnabled ? "Esta publicación no admite nuevas respuestas por su estado." : "Los comentarios están desactivados."}</p>`}`;
 }
 function trackingView(p) {
@@ -1052,9 +1411,18 @@ function trackingView(p) {
     updated: "Publicación editada",
     "poll-closed": "Consulta cerrada",
     "poll-reopened": "Consulta reabierta",
+    "meeting-vote-online": "Voto registrado en línea",
+    "meeting-vote-room": "Voto registrado en sala",
+    "meeting-vote-proxy": "Voto registrado por delegación",
+    "meeting-vote-duplicate": "Intento de voto duplicado bloqueado",
+    "meeting-proxy-policy": "Reglas de delegación guardadas",
+    "meeting-proxy-granted": "Delegación registrada",
+    "meeting-proxy-revoked": "Delegación revocada",
     unchanged: "Guardado sin cambios de contenido",
     cancelled: "Publicación cancelada",
     "minutes-uploaded": "Borrador de acta subido",
+    "minutes-generated": "Borrador de acta generado",
+    "minutes-edited": "Nueva versión de acta guardada",
     "minutes-published": "Acta publicada",
     "attachment-uploaded": "Documento adjuntado",
     "attachment-deleted": "Documento eliminado",

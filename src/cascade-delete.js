@@ -148,6 +148,15 @@ function graph(collection, id) {
     "communication_files",
     "communication_audit",
     "communication_outbox",
+    "meeting_ballot_channel",
+    "meeting_vote_policy",
+    "meeting_vote_proxies",
+    "meeting_notice_accounts",
+    "meeting_notice_snapshots",
+    "meeting_attendance_census",
+    "meeting_attendance_entries",
+    "meeting_quorum_records",
+    "meeting_minutes_versions",
   ])
     postChildren[table] = db
       .prepare(
