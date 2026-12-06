@@ -32,16 +32,37 @@ for (const viewport of [
     const tableWrap = section.locator(".table-wrap");
     const table = tableWrap.getByRole("table");
     await expect(table).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      viewport.width,
-    );
+    const pageLayout = await page.evaluate(() => {
+      const { clientWidth, scrollWidth } = document.documentElement;
+      const overflow = [];
+      if (scrollWidth > clientWidth) {
+        for (const element of document.body.querySelectorAll("*")) {
+          const { right, width } = element.getBoundingClientRect();
+          if (!width || right <= clientWidth) continue;
+          let parent = element.parentElement;
+          while (parent && getComputedStyle(parent).overflowX === "visible")
+            parent = parent.parentElement;
+          if (parent && parent !== document.body && parent !== document.documentElement) continue;
+          const label = element.id
+            ? `#${element.id}`
+            : [...element.classList].slice(0, 2).join(".");
+          overflow.push(`${element.localName}:${label} ${Math.ceil(right)}px`);
+          if (overflow.length === 8) break;
+        }
+      }
+      return { clientWidth, scrollWidth, overflow };
+    });
+    expect(
+      pageLayout.scrollWidth,
+      `Desbordamiento: ${pageLayout.overflow.join(", ")}`,
+    ).toBeLessThanOrEqual(pageLayout.clientWidth);
     const tableLayout = await tableWrap.evaluate((el) => ({
       width: el.clientWidth,
       contentWidth: el.scrollWidth,
       right: el.getBoundingClientRect().right,
       overflow: getComputedStyle(el).overflowX,
     }));
-    expect(tableLayout.right).toBeLessThanOrEqual(viewport.width);
+    expect(tableLayout.right).toBeLessThanOrEqual(pageLayout.clientWidth);
     if (tableLayout.contentWidth > tableLayout.width) {
       expect(["auto", "scroll"]).toContain(tableLayout.overflow);
       expect(
