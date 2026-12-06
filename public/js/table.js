@@ -187,6 +187,25 @@ function crearInstancia(options) {
   if (addButton) actionSlot.append(addButton);
   mount.append(controls);
 
+  // En vista de tarjetas se oculta la cabecera; conservar la misma ordenación
+  // como selector nativo, usable también con teclado.
+  const sortLabel = el("label", "table-compact-sort");
+  const compactSort = el("select", "filter-select");
+  compactSort.dataset.noCombo = "";
+  compactSort.append(new Option("Sin ordenar", ""));
+  for (const col of columns.filter((column) => sortableKeys.has(column.key))) {
+    compactSort.add(new Option(`${col.label} (ascendente)`, `asc:${col.key}`));
+    compactSort.add(new Option(`${col.label} (descendente)`, `desc:${col.key}`));
+  }
+  compactSort.addEventListener("change", () => {
+    const [direction, ...key] = compactSort.value.split(":");
+    sortKey = key.join(":") || null;
+    sortDir = direction === "desc" ? "desc" : "asc";
+    refresh();
+  });
+  sortLabel.append(el("span", null, "Ordenar por"), compactSort);
+  if (sortableKeys.size) mount.append(sortLabel);
+
   // Tabla
   const tableWrap = el("div", "table-wrap");
   const table = el("table");
@@ -432,6 +451,7 @@ function crearInstancia(options) {
   }
 
   function refresh() {
+    compactSort.value = sortKey ? `${sortDir}:${sortKey}` : "";
     const allRows = getRows() || [];
     const rows = configuredRows();
 

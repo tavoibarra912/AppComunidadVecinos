@@ -354,10 +354,26 @@ test("cuotas: resumen de Inicio respeta rol, ámbito y saldos pendientes", async
   assert.equal(ownerSummary.counts.receipts, 2);
   assert.equal(ownerSummary.counts.partial, 1);
   assert.equal(ownerSummary.counts.withBalance, 2);
-  assert.equal(ownerSummary.nextDue?.period, "2026-12");
   assert.equal((await staff(`/fees/summary?communityId=${c2}`)).status, 403);
   assert.equal((await owner(`/fees/summary?communityId=${c2}`)).status, 403);
   assert.equal((await tenant("/fees/summary")).status, 403);
+});
+
+test("cuotas: el resumen de Inicio mueve el recibo a vencidos después del día límite", () => {
+  const titular = db.prepare("SELECT * FROM users WHERE usuario='urucp1'").get();
+  for (const date of ["2026-12-04", "2026-12-05"]) {
+    const summary = fees.feeSummary(titular, c1, date);
+    assert.equal(summary.nextDue?.period, "2026-12");
+    assert.equal(summary.nextDue?.dueDate, "2026-12-05");
+    assert.equal(summary.nextDue?.outstanding, 2500);
+    assert.equal(summary.counts.overdue, 1);
+    assert.equal(summary.totals.overdue, 1500);
+  }
+  const afterDue = fees.feeSummary(titular, c1, "2026-12-06");
+  assert.equal(afterDue.nextDue, null);
+  assert.equal(afterDue.oldestOverdue?.period, "2026-11");
+  assert.equal(afterDue.counts.overdue, 2);
+  assert.equal(afterDue.totals.overdue, 4000);
 });
 
 test("cuotas: justificantes privados, contenido validado y revisión independiente del cobro", async () => {

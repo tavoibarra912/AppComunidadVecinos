@@ -117,11 +117,18 @@ function feeSummaryBody(personal) {
     return `<div class="dashboard-finance-grid">
       <article class="dashboard-finance-kpi"><span>Pendiente</span><strong>${money(totals.pending)}</strong><small>${counts.withBalance} ${counts.withBalance === 1 ? "recibo con saldo" : "recibos con saldo"}</small></article>
       <article class="dashboard-finance-kpi ${totals.overdue ? "is-warning" : ""}"><span>Vencido</span><strong>${money(totals.overdue)}</strong><small>${counts.overdue ? `${counts.overdue} ${counts.overdue === 1 ? "recibo vencido" : "recibos vencidos"}${oldest ? ` · desde ${shortDate(oldest.dueDate)}` : ""}` : "Sin recibos vencidos"}</small></article>
-      <article class="dashboard-finance-kpi"><span>Vencimiento</span><strong>${next ? shortDate(next.dueDate) : "—"}</strong><small>${next ? `${money(next.outstanding)} · ${next.property}${feeSummary.nextDue ? "" : " · vencido"}` : "Sin vencimientos pendientes"}</small></article>
+      <article class="dashboard-finance-kpi"><span>Vencimiento</span><strong>${next ? shortDate(next.dueDate) : "—"}</strong><small>${next ? `${money(next.outstanding)} · ${h(next.property)}${feeSummary.nextDue ? "" : " · vencido"}` : "Sin vencimientos pendientes"}</small></article>
       <article class="dashboard-finance-kpi"><span>Pagado</span><strong>${money(totals.paid)}</strong><small>${counts.paid} ${counts.paid === 1 ? "recibo pagado" : "recibos pagados"}</small></article>
     </div>
     <p class="dashboard-caption">${totals.credit ? `Saldo a favor: ${money(totals.credit)}. ` : ""}Los importes corresponden a tus recibos visibles en el ámbito seleccionado.</p>`;
   }
+  const { nextDue, oldestOverdue } = feeSummary;
+  const deadlineSummary = nextDue
+    ? `Próximo vencimiento: ${shortDate(nextDue.dueDate)} · ${money(nextDue.outstanding)} (${h(nextDue.property)}).`
+    : "Sin próximos vencimientos.";
+  const overdueSummary = counts.overdue
+    ? `${counts.overdue === 1 ? "Queda 1 recibo vencido" : `Quedan ${counts.overdue} recibos vencidos`} por ${money(totals.overdue)}${oldestOverdue ? ` · el más antiguo venció el ${shortDate(oldestOverdue.dueDate)}` : ""}. `
+    : "";
   return `<div class="dashboard-finance-grid">
     <article class="dashboard-finance-kpi"><span>Emitido</span><strong>${money(totals.issued)}</strong><small>${counts.receipts} ${counts.receipts === 1 ? "recibo" : "recibos"}</small></article>
     <article class="dashboard-finance-kpi"><span>Cobrado</span><strong>${money(totals.paid)}</strong><small>${feeSummary.collectionRate || 0}% del emitido</small></article>
@@ -129,7 +136,7 @@ function feeSummaryBody(personal) {
     <article class="dashboard-finance-kpi ${totals.overdue ? "is-warning" : ""}"><span>Vencido</span><strong>${money(totals.overdue)}</strong><small>${counts.overdue ? `${counts.overdue} ${counts.overdue === 1 ? "recibo" : "recibos"}${totals.dueSoon ? ` · ${money(totals.dueSoon)} por vencer en 7 días` : " · requiere seguimiento"}` : totals.dueSoon ? `${money(totals.dueSoon)} por vencer en 7 días` : "Sin recibos vencidos"}</small></article>
   </div>
   <div class="dashboard-finance-progress" role="img" aria-label="Cobrado ${feeSummary.collectionRate || 0}% del importe emitido"><span style="width:${Math.min(100, Math.max(0, feeSummary.collectionRate || 0))}%"></span></div>
-  <p class="dashboard-caption">${feeSummary.nextDue ? `Próximo vencimiento: ${shortDate(feeSummary.nextDue.dueDate)} · ${money(feeSummary.nextDue.outstanding)} (${feeSummary.nextDue.property}). ` : "Sin vencimientos próximos. "}${counts.proofsPending ? `${counts.proofsPending} ${counts.proofsPending === 1 ? "justificante pendiente" : "justificantes pendientes"} de revisión. ` : ""}${totals.credit ? `Saldo a favor: ${money(totals.credit)}.` : ""}</p>`;
+  <p class="dashboard-caption">${overdueSummary}${deadlineSummary} ${counts.proofsPending ? `${counts.proofsPending} ${counts.proofsPending === 1 ? "justificante pendiente" : "justificantes pendientes"} de revisión. ` : ""}${totals.credit ? `Saldo a favor: ${money(totals.credit)}.` : ""}</p>`;
 }
 function feeSection(personal) {
   return `<section class="dashboard-panel dashboard-finance" id="dashboard-finance" data-personal="${personal}">

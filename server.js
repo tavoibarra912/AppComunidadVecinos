@@ -175,8 +175,10 @@ app.use((error, req, res, next) => {
   });
 });
 
-app.listen(PORT, HOST, () => {
+export const httpServer = app.listen(PORT, HOST, () => {
   startCommunicationWorker();
-  console.log(`[server] AppComunidadVecinos escuchando en http://localhost:${PORT}`);
+  console.log(
+    `[server] AppComunidadVecinos escuchando en http://localhost:${httpServer.address().port}`,
+  );
   console.log("[server] Documentación de la API: GET /api/bootstrap, /api/health");
 });

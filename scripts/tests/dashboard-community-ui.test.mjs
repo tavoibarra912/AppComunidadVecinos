@@ -326,13 +326,13 @@ test("Inicio: renderiza recuentos y abre acciones de registros reales", async ()
     openCommunicationPost: (id) => calls.push(id),
     openCommunicationComposer: noop,
     api: {
-      fees: async () => ({
+      fees: async (route) => ({
         accessible: true,
         totals: {
           issued: 10000,
           paid: 5000,
           pending: 5000,
-          overdue: 0,
+          overdue: route.includes("communityId=a") ? 5000 : 0,
           dueSoon: 0,
           credit: 0,
         },
@@ -342,13 +342,13 @@ test("Inicio: renderiza recuentos y abre acciones de registros reales", async ()
           partial: 0,
           pending: 1,
           withBalance: 1,
-          overdue: 0,
+          overdue: route.includes("communityId=a") ? 1 : 0,
           cancelled: 0,
           proofsPending: 0,
         },
         collectionRate: 50,
         nextDue: null,
-        oldestOverdue: null,
+        oldestOverdue: route.includes("communityId=a") ? { dueDate: "2026-12-05" } : null,
         byCommunity: [],
       }),
     },
@@ -370,6 +370,10 @@ test("Inicio: renderiza recuentos y abre acciones de registros reales", async ()
     assert.match(root.textContent, /Situación de cuotas/);
     assert.match(root.textContent, /Emitido/);
     assert.match(root.textContent, /50% del emitido/);
+    const feeCaption = () =>
+      root.querySelector("#dashboard-finance-body .dashboard-caption").textContent;
+    assert.match(feeCaption(), /Sin próximos vencimientos/);
+    assert.doesNotMatch(feeCaption(), /vencido por/);
     assert.doesNotMatch(root.textContent, /Sistema Operativo|cuotas y derechos al día/i);
     assert.equal(root.querySelector(".dashboard-metric strong").textContent, "2");
     const filter = root.querySelector("#dashboard-community");
@@ -383,6 +387,7 @@ test("Inicio: renderiza recuentos y abre acciones de registros reales", async ()
     await flush();
     assert.equal(root.querySelector("#dashboard-community").value, "a");
     assert.equal(root.querySelector(".dashboard-metric strong").textContent, "1");
+    assert.match(feeCaption(), /Queda 1 recibo vencido por 50,00\s*€.*Sin próximos vencimientos/);
     root.querySelector('[data-dashboard-action="post"]').click();
     await flush();
     assert.ok(calls.includes("post"));

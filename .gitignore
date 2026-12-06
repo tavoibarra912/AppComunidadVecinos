@@ -155,3 +155,5 @@ uploads/
 /qa-evidence/
 /QA-REPORT.md
 /test-output.txt
+/test-results/
+/playwright-report/
