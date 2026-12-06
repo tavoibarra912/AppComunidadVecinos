@@ -42,6 +42,9 @@ async function loadNavModule(name) {
     case "notificaciones":
       mod = await import("./notificaciones.js");
       break;
+    case "ayuda":
+      mod = await import("./help.js");
+      break;
     default:
       throw new Error(`Módulo de navegación desconocido: ${name}`);
   }
@@ -108,6 +111,7 @@ const ROUTES = {
   cuotas: "/cuotas",
   informes: "/informes",
   comunicacion: "/comunicacion",
+  ayuda: "/ayuda",
 };
 
 function getPathname() {
@@ -172,6 +176,8 @@ const navCuotas = document.querySelector("#nav-cuotas");
 const mobileNavCuotas = document.querySelector("#mobile-nav-cuotas");
 const navInformes = document.querySelector("#nav-informes");
 const mobileNavInformes = document.querySelector("#mobile-nav-informes");
+const helpLinks = [document.querySelector("#nav-ayuda"), document.querySelector("#mobile-nav-ayuda")];
+const helpLoginScreen = document.querySelector("#login-screen");
 const mobileNavInquilinos = document.querySelector("#mobile-nav-inquilinos");
 const sidebarLabel = document.querySelector("#sidebar-label");
 const comHeadingEyebrow = document.querySelector("#comunidades-heading-eyebrow");
@@ -198,6 +204,7 @@ const SECTION_IDS = {
   administracion: "#administracion",
   cuotas: "#cuotas",
   informes: "#informes",
+  ayuda: "#ayuda",
 };
 
 function getSec(route) {
@@ -206,10 +213,21 @@ function getSec(route) {
 
 const communicationSection = () => document.querySelector("#comunicacion");
 
+function updateHelpLinks(visible) {
+  for (const link of helpLinks) {
+    if (link) link.hidden = !visible;
+  }
+}
+
+function hasHelpSession() {
+  return Boolean(helpLoginScreen?.hidden && getCurrentUser());
+}
+
 export function applyRoleUI() {
   refreshExportControls();
   const isOwner = state.activeRole === "owner";
   const user = getCurrentUser();
+  updateHelpLinks(hasHelpSession());
   const feeAccess = feeNavigation();
   if (navCuotas) {
     navCuotas.hidden = !feeAccess.visible;
@@ -314,6 +332,7 @@ function hideAllSections() {
     getSec("administracion"),
     getSec("cuotas"),
     getSec("informes"),
+    getSec("ayuda"),
   ];
   const commSection = communicationSection();
   for (const section of sections) {
@@ -346,6 +365,7 @@ function clearActiveNav() {
     mobileNavCuotas,
     navInformes,
     mobileNavInformes,
+    ...helpLinks,
   ];
   for (const el of navLinks) {
     if (el) {
@@ -418,11 +438,47 @@ function showSection(section, navLinks) {
   syncMobileMenu(mobileActive);
 }
 
-export async function handleRouting() {
+let helpFeature;
+let routingRevision = 0;
+
+export async function handleRouting({ refreshHelp = false, focusHelp = false } = {}) {
+  const revision = ++routingRevision;
   const path = getPathname();
   const route = getRouteFromPath(path);
   const isOwner = state.activeRole === "owner";
   const commSection = communicationSection();
+
+  if (route === "ayuda" && hasHelpSession()) {
+    const section = getSec("ayuda");
+    if (section?.hidden !== false) {
+      hideAllSections();
+      clearActiveNav();
+      showSection(section, helpLinks);
+      if (focusHelp) section?.querySelector("#help-title")?.focus();
+      focusHelp = false;
+    }
+    document.title = `Centro de ayuda · ${brandTitle()}`;
+    if (!helpFeature) {
+      try {
+        const module = await loadNavModule("ayuda");
+        if (!helpFeature) {
+          module.initHelp(navigateToHelp, isPlainLinkClick);
+          helpFeature = module;
+        }
+      } catch {
+        if (revision === routingRevision && hasHelpSession()) {
+          section.querySelector("#help-error").textContent =
+            "No se ha podido abrir el Centro de ayuda. Recarga la página para volver a intentarlo.";
+        }
+        return;
+      }
+      if (revision !== routingRevision || !hasHelpSession()) return;
+    }
+    helpFeature.renderHelp({ force: refreshHelp, focus: focusHelp });
+    return;
+  }
+  helpFeature?.clearHelp();
+  if (route === "ayuda") return;
 
   hideAllSections();
   clearActiveNav();
@@ -438,6 +494,7 @@ export async function handleRouting() {
   switch (route) {
     case "cuotas": {
       const feeNav = await getFeeNavigation();
+      if (revision !== routingRevision) return;
       if (!feeNav?.visible) {
         navigateToRoute("home", true);
         return;
@@ -517,6 +574,7 @@ export async function handleRouting() {
 }
 
 export async function navigateToRoute(route, replace = false) {
+  if (route === "ayuda") return navigateToHelp(ROUTES.ayuda, { replace, focus: true });
   const targetPath = getRoutePath(route);
   const currentPath = getPathname();
   if (currentPath !== targetPath) {
@@ -538,6 +596,56 @@ function handleNavClick(route) {
 
 [navHome, mobileNavHome].forEach((el) => {
   if (el) el.addEventListener("click", handleNavClick("home"));
+});
+
+function navigateToHelp(url, { focus = false, replace = false } = {}) {
+  if (!hasHelpSession()) return;
+  if (window.location.pathname + window.location.search + window.location.hash !== url) {
+    if (replace) history.replaceState({ route: "ayuda" }, "", url);
+    else history.pushState({ route: "ayuda" }, "", url);
+  }
+  return handleRouting({ refreshHelp: true, focusHelp: focus });
+}
+
+function isPlainLinkClick(event) {
+  return (
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
+for (const link of helpLinks) {
+  link?.addEventListener("click", (event) => {
+    if (!isPlainLinkClick(event)) return;
+    event.preventDefault();
+    navigateToHelp(ROUTES.ayuda, { focus: true });
+  });
+}
+
+function resetHelpSession() {
+  const section = getSec("ayuda");
+  if (section) section.hidden = true;
+  helpFeature?.clearHelp();
+  updateHelpLinks(false);
+}
+
+window.addEventListener("auth:expired", resetHelpSession);
+if (helpLoginScreen && window.MutationObserver) {
+  // El cierre de sesión voluntario y el de otra pestaña comparten la pantalla de login.
+  new window.MutationObserver(() => {
+    if (!helpLoginScreen.hidden) resetHelpSession();
+  }).observe(helpLoginScreen, { attributes: true, attributeFilter: ["hidden"] });
+}
+window.addEventListener("pagehide", () => {
+  routingRevision++;
+  helpFeature?.clearHelp();
+});
+window.addEventListener("pageshow", ({ persisted }) => {
+  if (persisted && getRouteFromPath(getPathname()) === "ayuda") window.location.reload();
 });
 
 [navComunidades, mobileNavComunidades].forEach((el) => {
@@ -562,7 +670,7 @@ for (const link of [navCuotas, mobileNavCuotas])
 for (const link of [navAdministracion, mobileNavAdministracion])
   link?.addEventListener("click", handleNavClick("administracion"));
 
-window.addEventListener("popstate", handleRouting);
+window.addEventListener("popstate", () => handleRouting({ refreshHelp: true, focusHelp: true }));
 
 [navInformes, mobileNavInformes].forEach((el) => {
   if (el) el.addEventListener("click", handleNavClick("informes"));
@@ -607,6 +715,7 @@ export async function navigateToSection(targetHash) {
   const [route, query] = parseHash(targetHash);
   const mappedRoute = ROUTES[route] ? route : "home";
   const target = getRoutePath(mappedRoute) + query;
+  if (mappedRoute === "ayuda") return navigateToHelp(target, { focus: true });
   if (window.location.pathname + window.location.search !== target)
     history.pushState({ route: mappedRoute }, "", target);
   await handleRouting();

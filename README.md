@@ -601,6 +601,33 @@ protección de sus copias de seguridad para producción.
 
 ## Funcionalidad principal
 
+### Centro de ayuda
+
+Las cuentas con sesión iniciada tienen **Centro de ayuda** en el menú lateral
+y en la navegación móvil. Se puede buscar por texto (sin distinguir tildes),
+filtrar por categoría o compartir un enlace como `/ayuda?articulo=<id>`.
+El enlace no concede acceso: el servidor vuelve a validar cada consulta.
+
+El catálogo vive en `src/help-catalog.js`, fuera de los archivos públicos. Para
+editarlo, cada artículo declara categoría, tipo, estado, autor, fechas y
+visibilidad. No hay editor ni métricas de uso. La matriz es:
+
+- `{ general: true }`: todas las cuentas autenticadas, tengan o no un perfil.
+- `roles`: cualquiera de los roles declarados. Si se indican también
+  `permissions`, la cuenta debe cumplir **todos** esos permisos efectivos.
+- `profile: "tenant"`: requiere una ficha de inquilino propia y consultable;
+  poder consultar la ficha de otra persona no habilita esta guía.
+- `communityId` y/o `propertyId`: la comunidad/unidad debe existir y ser visible
+  para la cuenta. Si se indican ambas, la unidad debe pertenecer a la comunidad.
+  Los permisos de cuotas, comunicaciones, comunidad e informes se verifican en
+  la comunidad correspondiente; los de unidad, en la unidad.
+
+La aplicación tiene un rol efectivo por cuenta; los perfiles simultáneos de
+propietario e inquilino se resuelven por la política existente. Solo se entregan
+artículos publicados. `GET /api/help` filtra antes de buscar y construir las
+categorías; `GET /api/help/:id` devuelve el mismo `404` para IDs inexistentes o
+no visibles. Las respuestas no se almacenan en caché.
+
 ### Inicio
 
 - Panel con métricas de los registros visibles para la cuenta, filtro de comunidad y actualización manual. Los inmuebles con varios titulares se cuentan una sola vez; el usuario ve sus vínculos reales, incluidas varias comunidades si corresponde.

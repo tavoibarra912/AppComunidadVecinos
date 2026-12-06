@@ -14,6 +14,7 @@ import feesRouter from "./fees.js";
 import issuesRouter from "./issues.js";
 import exportRouter from "./export.js";
 import privacyRouter from "./privacy.js";
+import helpRouter from "./help.js";
 import { auditRequests, listAudit } from "../audit.js";
 import {
   requireSession,
@@ -179,6 +180,7 @@ router.use("/documents", documentsRouter);
 router.use("/notifications", notificationAccess, notificationsRouter);
 router.use("/communications", communicationsRouter);
 router.use("/fees", feesRouter);
+router.use("/help", helpRouter);
 router.use("/export", exportRouter);
 router.use("/owners/contact", verificationRouter);
 router.use(
