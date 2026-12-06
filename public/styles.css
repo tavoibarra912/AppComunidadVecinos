@@ -2463,9 +2463,16 @@ select {
     padding: 0 18px;
     gap: 8px;
   }
-  .topbar-actions {
-    gap: 8px;
+  .topbar .brand {
+    /* La marca cede espacio antes de desplazar los controles de sesión. */
     min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar-actions {
+    flex: 0 0 auto;
+    gap: 8px;
   }
   .topbar .account-toggle #user-role-label {
     display: none;
@@ -8320,14 +8327,7 @@ input.table-engine-search {
     gap: 10px;
   }
   .topbar .brand {
-    min-width: 0;
     font-size: 20px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .topbar-actions {
-    flex: 0 0 auto;
   }
   .content {
     /* Deja libre la esquina del botón flotante «Reportar un error» (46 px a

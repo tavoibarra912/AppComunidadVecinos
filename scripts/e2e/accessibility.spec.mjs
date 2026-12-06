@@ -56,6 +56,9 @@ for (const viewport of [
       pageLayout.scrollWidth,
       `Desbordamiento: ${pageLayout.overflow.join(", ")}`,
     ).toBeLessThanOrEqual(pageLayout.clientWidth);
+    await expect(page.getByRole("button", { name: "Abrir menú de usuario" })).toBeInViewport({
+      ratio: 1,
+    });
     const tableLayout = await tableWrap.evaluate((el) => ({
       width: el.clientWidth,
       contentWidth: el.scrollWidth,
