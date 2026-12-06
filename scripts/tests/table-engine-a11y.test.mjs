@@ -99,6 +99,26 @@ test("tablas: las columnas se reordenan con botones, sin depender del arrastre",
   assert.equal(w.document.querySelector("th").dataset.col, "score");
 });
 
+test("tablas: el selector compacto comparte orden, cabecera y exportación", (t) => {
+  const { w, table } = fixture(t, [
+    { id: "1", name: "Ana", score: 2 },
+    { id: "2", name: "Beatriz", score: 3 },
+  ]);
+  const sort = w.document.querySelector(".table-compact-sort select");
+  const head = () => w.document.querySelector('th[data-col="name"]');
+  sort.focus();
+  sort.value = "desc:name";
+  sort.dispatchEvent(new w.Event("change"));
+  assert.equal(w.document.activeElement, sort);
+  assert.equal(head().getAttribute("aria-sort"), "descending");
+  assert.equal(w.document.querySelector("tbody tr td").textContent, "Beatriz");
+  assert.deepEqual([...table.getExportState().itemIds], ["2", "1"]);
+  assert.equal(table.getExportState().sort.dir, "desc");
+  head().querySelector("button").click();
+  assert.equal(sort.value, "");
+  assert.equal(table.getExportState().sort, null);
+});
+
 test("tablas: sin filas se oculta la tabla y queda el estado vacío", (t) => {
   const { w } = fixture(t, []);
   assert.equal(w.document.querySelector(".table-wrap").classList.contains("is-empty"), true);

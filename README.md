@@ -331,17 +331,17 @@ El frontend y la API deben salir del mismo servidor Node; Live Server de VS Code
 no sirve la API. Para los usuarios demo iniciales, el usuario y la contraseña
 coinciden (por ejemplo, `super_admin` / `super_admin`), salvo que hayas cambiado la contraseña.
 
-Cuentas demo estándar (usuario = contraseña = email local = nombre):
+Cuentas demo de una base local nueva (el usuario es la contraseña inicial):
 
-| Usuario                                    | Rol             | Escenario                                     |
-| ------------------------------------------ | --------------- | --------------------------------------------- |
-| `super_admin`                              | super_admin     | Acceso total, sin perfil                      |
-| `admin`                                    | administrator   | Crea y administra todas las comunidades       |
-| `comm_admin`                               | community_admin | Administra la comunidad asignada (Peñarrubia) |
-| `usuario_r_user_s_perfil`                  | user            | Sin perfil vinculado                          |
-| `usuario_r_user_c_propietario`             | user            | Con perfil de propietario                     |
-| `usuario_r_user_c_inquilino`               | user            | Con perfil de inquilino                       |
-| `usuario_r_user_c_propietario_c_inquilino` | user            | Con perfiles de propietario e inquilino       |
+| Usuario     | Rol             | Escenario                               |
+| ----------- | --------------- | --------------------------------------- |
+| `super_admin` | super_admin     | Acceso total, sin perfil                |
+| `admin`       | administrator   | Crea y administra las comunidades      |
+| `ca1`, `ca2`  | community_admin | Solo las comunidades asignadas         |
+| `urusp1`      | user            | Sin perfil vinculado                    |
+| `urucp1`      | user            | Propietario con recibos de demostración |
+| `uruci1`      | user            | Con perfil de inquilino                 |
+| `urucpci1`    | user            | Propietario e inquilino                 |
 
 Permisos destacados configurables por rol (Administración → Roles):
 
@@ -705,6 +705,37 @@ ni identificadores de GitHub.
 `npm test` ejecuta pruebas de dominio, arranque desde cero, migraciones, sesiones,
 permisos, rutas HTTP, subidas y referencias de JavaScript. Las pruebas crean sus
 bases y archivos dentro de directorios temporales y no usan los datos locales.
+
+Para ejecutar las pruebas de navegador:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+`node scripts/e2e-ui.mjs` es equivalente. El runner inicia su propia aplicación en
+un puerto libre de loopback y crea una base demo temporal; no requiere una app en
+el puerto 3000 y no lee `.env` ni usa la base, los adjuntos o las integraciones
+configuradas en el entorno habitual. En Linux, si faltan bibliotecas, instala el
+navegador con `npx playwright install --with-deps chromium`. El workflow
+**QA en navegador** ejecuta `npm run test:e2e` en las PR, sin desplegar. Los
+checks de validación de GCP y Netlify ejecutan `npm test`.
+
+La suite comprueba el login con cuentas demo, la navegación y el alcance de cada
+perfil, cambios de sesión entre pestañas, caducidad y Atrás. También emite y
+cobra recibos, revierte un cobro con saldo a favor, verifica el certificado PDF
+y la exportación CSV en escritorio y a 360 px, y compara las dependencias antes
+y después de cancelar un borrado avanzado. El runner añade las comunidades de
+demo extendidas para probar un gestor con más de una asignación.
+
+Con teclado y axe se revisa el contraste y la interacción de una tabla y un
+diálogo a 360/768/1280/1440 px. Para comprobar el reflow equivalente a zoom al
+200 %, se reduce el viewport de 1440 × 900 a 720 × 450 px CSS; no es una prueba
+de lector de pantalla ni del control de zoom del navegador.
+
+`npm test` verifica la recuperación mediante un servidor SMTP/TLS local y el
+reporte de errores, con y sin adjuntos, mediante una API de GitHub simulada en
+loopback. No se envían correos reales ni se publican reportes externos.
 
 ## Ejecución y datos existentes
 

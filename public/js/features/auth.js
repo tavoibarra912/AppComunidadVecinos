@@ -7,6 +7,9 @@ import { toast, limpiarGuardia } from "../utils.js";
 import { applyRoleUI, handleRouting, renderUserSelector } from "./navigation.js";
 
 const loginScreen = document.querySelector("#login-screen");
+const sessionChannel =
+  typeof window.BroadcastChannel === "function" ? new BroadcastChannel("vecinos-sesion") : null;
+const notifySessionChange = () => sessionChannel?.postMessage("session-changed");
 let recoveryToken = "";
 export function showRecoveryFromLink() {
   if (!window.location.hash.startsWith("#reset-password=")) return false;
@@ -57,6 +60,9 @@ export function hideLoginScreen() {
 const loginApi = (path, body) => api.auth(path, body);
 
 async function startSession(user) {
+  // La cookie ya cambió. Las demás pestañas no deben conservar información
+  // de la cuenta anterior mientras la nueva sesión carga sus permisos.
+  notifySessionChange();
   // El alta y el SSO pueden devolver un usuario que aún no está en el estado.
   await refreshState();
 
@@ -165,6 +171,7 @@ document.querySelector("#login-reset-form")?.addEventListener("submit", async (e
   }
   try {
     await loginApi("reset-password", { token, password });
+    notifySessionChange();
     clearSession();
     event.target.reset();
     showLoginView("signin");
@@ -186,9 +193,19 @@ window.addEventListener("auth:expired", loggedOut);
 document.querySelector("#user-logout-btn")?.addEventListener("click", async () => {
   try {
     await api.auth("logout");
+    notifySessionChange();
     loggedOut();
   } catch (error) {
     if (error.status === 401) loggedOut();
     else toast(error.message);
   }
+});
+
+sessionChannel?.addEventListener("message", ({ data }) => {
+  // Un enlace de recuperación es independiente de la sesión de otras pestañas.
+  if (data !== "session-changed" || recoveryToken) return;
+  loggedOut();
+  // Arranca con la cookie vigente y sin vistas, formularios ni peticiones en
+  // memoria de la cuenta anterior. No vuelve a emitir el evento.
+  window.location.reload();
 });
