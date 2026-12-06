@@ -4,7 +4,7 @@
  */
 const API_BASE = "/api";
 
-async function request(path, options = {}) {
+async function request(path, options = {}, isCurrent = () => true) {
   let response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -37,12 +37,22 @@ async function request(path, options = {}) {
       path !== "/auth/me" &&
       path !== "/auth/change-password" &&
       path !== "/auth/deletion-request" &&
-      !path.startsWith("/auth/sign")
+      !path.startsWith("/auth/sign") &&
+      isCurrent()
     )
       window.dispatchEvent(new Event("auth:expired"));
     throw error;
   }
   return result;
+}
+
+function requestHelp(path, { signal, isCurrent } = {}) {
+  const timeout = AbortSignal.timeout(30000);
+  return request(
+    path,
+    { cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
+    isCurrent,
+  );
 }
 
 export const api = {
@@ -114,6 +124,11 @@ export const api = {
     request("/auth/deletion-request", { method: "POST", body: JSON.stringify(payload || {}) }),
   cancelDeletion: () => request("/auth/deletion-request", { method: "DELETE" }),
   getBootstrap: () => request("/bootstrap"),
+
+  // --- Centro de ayuda: cada consulta se valida con la sesión vigente ---
+  helpArticles: ({ q = "", category = "" }, options) =>
+    requestHelp(`/help?${new URLSearchParams({ q, category })}`, options),
+  helpArticle: (id, options) => requestHelp(`/help/${encodeURIComponent(id)}`, options),
 
   // --- Reportes de errores enviados a GitHub ---
   getIssueReporterConfig: () => request("/issues"),

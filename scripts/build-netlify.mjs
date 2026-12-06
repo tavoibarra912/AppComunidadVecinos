@@ -34,6 +34,7 @@ await writeFile(
     `/api/* ${backend}/api/:splat 200!`,
     `/ ${backend}/ 200!`,
     `/index.html ${backend}/ 200!`,
+    `/ayuda ${backend}/ayuda 200!`,
     "",
   ].join("\n"),
 );
@@ -52,6 +53,8 @@ await writeFile(
 /
   Cache-Control: no-store
 /index.html
+  Cache-Control: no-store
+/ayuda
   Cache-Control: no-store
 `,
 );

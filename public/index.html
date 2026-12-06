@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="notifications.css?v=6" />
     <link rel="stylesheet" href="fees.css?v=6" />
     <link rel="stylesheet" href="dashboard.css?v=6" />
+    <link rel="stylesheet" href="/help.css" />
     <link rel="stylesheet" href="issue-reporter.css?v=2" />
   </head>
 
@@ -218,6 +219,7 @@
           >Administración</a
         >
         <a class="mobile-nav-item" href="#informes" id="mobile-nav-informes" hidden>Informes</a>
+        <a class="mobile-nav-item" href="/ayuda" id="mobile-nav-ayuda" hidden>Centro de ayuda</a>
       </div>
     </nav>
     <!-- PANTALLA DE LOGIN SIMULADO -->
@@ -598,6 +600,24 @@
             </svg>
             <span class="nav-item-label">Informes</span>
           </a>
+          <a class="nav-item" href="/ayuda" id="nav-ayuda" hidden>
+            <svg
+              class="nav-icon"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4m.1 3h.01" />
+            </svg>
+            <span class="nav-item-label">Centro de ayuda</span>
+          </a>
         </nav>
       </aside>
 
@@ -624,6 +644,42 @@
       <!-- SECCIÓN: INFORMES (#124) -->
       <section class="content" id="informes" aria-label="Informes y analítica" hidden>
         <div id="informes-page"></div>
+      </section>
+
+      <section class="content" id="ayuda" aria-labelledby="help-title" hidden>
+        <header class="page-heading">
+          <div>
+            <h1 id="help-title" tabindex="-1">Centro de ayuda</h1>
+            <p class="subtitle">
+              Encuentra preguntas frecuentes, guías, tutoriales y documentación.
+            </p>
+          </div>
+        </header>
+        <form
+          class="help-filters"
+          id="help-filters"
+          action="/ayuda"
+          role="search"
+          aria-label="Buscar en el Centro de ayuda"
+        >
+          <label for="help-query">
+            Buscar artículos
+            <input id="help-query" name="q" type="search" maxlength="200" />
+          </label>
+          <label for="help-category">
+            Categoría
+            <select id="help-category" name="category" data-no-combo>
+              <option value="">Todas las categorías</option>
+            </select>
+          </label>
+          <button type="submit" class="secondary-button">Buscar</button>
+        </form>
+        <a class="help-back" id="help-back" href="/ayuda" hidden>Volver a los artículos</a>
+        <h2 class="help-view-title" id="help-view-title" tabindex="-1">Artículos de ayuda</h2>
+        <p class="help-message" id="help-status" role="status" aria-atomic="true"></p>
+        <p class="help-message" id="help-error" role="alert" aria-atomic="true"></p>
+        <button id="help-retry" type="button" class="secondary-button" hidden>Reintentar</button>
+        <div id="help-content"></div>
       </section>
 
       <!-- SECCIÓN: COMUNIDADES -->
