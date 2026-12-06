@@ -1,4 +1,10 @@
-import { problem, profiles, pollRule, votingCoefficientProblem } from "./communication-store.js";
+import {
+  hasPublishedMinutes,
+  problem,
+  profiles,
+  pollRule,
+  votingCoefficientProblem,
+} from "./communication-store.js";
 import { legalConfigOf, votingRuleOf } from "./legal-config.js";
 import { checkMeetingNoticeEdit, normalizeMeetingNotice } from "./meeting-notice.js";
 
@@ -30,6 +36,8 @@ export function validatePost(input, existing, data) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw problem("La publicación debe ser un objeto.");
   checkMeetingNoticeEdit(input, existing, problem);
+  if (existing?.type === "meeting" && input.type !== "meeting" && hasPublishedMinutes(existing.id))
+    throw problem("No se puede cambiar el tipo de una reunión con un acta publicada.", 409);
   const p = {
     communityId: text(input.communityId, 100, "Comunidad", true),
     type: input.type,
@@ -153,7 +161,13 @@ export function validatePost(input, existing, data) {
   const notice =
     existing?.distributed && existing.meeting?.notice
       ? existing.meeting.notice
-      : normalizeMeetingNotice(input.meeting?.notice, p, legalConfigOf(community).regimen, problem);
+      : normalizeMeetingNotice(
+          input.meeting?.notice,
+          p,
+          legalConfigOf(community),
+          problem,
+          existing?.meeting?.notice,
+        );
   if (notice) p.meeting.notice = notice;
   if (input.poll) {
     const v = input.poll;

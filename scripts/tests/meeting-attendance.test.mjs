@@ -261,6 +261,44 @@ test("una programada congela el estado al distribuir, no al guardarse ni según 
   assert.equal(distributed.totals.coefficients.total, 100);
 });
 
+test("la segunda convocatoria admite quórum justo al comenzar y no antes", async (t) => {
+  const f = community("second-call");
+  const ownerId = f.owner("a", f.neighbor);
+  f.property("p", "100", ownerId);
+  const start = Date.now() - 10 * 60000;
+  const second = start + 30 * 60000;
+  const post = await create("second-call", {
+    startsAt: new Date(start).toISOString(),
+    endsAt: at(1),
+    meeting: {
+      ...payload("second-call").meeting,
+      notice: { type: "urgent", secondCallMinutes: 30 },
+    },
+  });
+  const report = await quorum(post, f.moderator);
+  assert.equal(report.secondCallAt, new Date(second).toISOString());
+  assert.equal(report.canRecordSecondCall, false);
+  await quorum(post, f.moderator, "POST", { ...record, call: "first" });
+  const initial = (await quorum(post, f.moderator)).recordedQuorum;
+  try {
+    const now = t.mock.method(Date, "now", () => second - 1);
+    await quorum(post, f.moderator, "POST", record, 409);
+    assert.deepEqual((await quorum(post, f.moderator)).recordedQuorum, initial);
+    assert.ok(
+      db
+        .prepare("SELECT 1 FROM communication_audit WHERE postId=? AND action='quorum-blocked'")
+        .get(post.id),
+    );
+    now.mock.mockImplementation(() => second);
+    assert.equal((await quorum(post, f.moderator)).canRecordSecondCall, true);
+    await quorum(post, f.moderator, "POST", record);
+    assert.equal((await quorum(post, f.moderator)).recordedQuorum.call, "second");
+  } finally {
+    t.mock.restoreAll();
+  }
+  await request("publisher", `/posts/${post.id}`, "DELETE", undefined, 409);
+});
+
 test("registro tradicional: usa la cuenta invitada; fichas compartidas necesitan identificación individual", async () => {
   const f = community("shared");
   const a = f.owner("a", f.neighbor);

@@ -6,8 +6,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { inflateSync } from "node:zlib";
+import createDOMPurify from "dompurify";
 import express from "express";
 import { JSDOM } from "jsdom";
+import { verifyExistingData } from "../../deploy/verify-existing-data.mjs";
 
 const directory = mkdtempSync(path.join(tmpdir(), "meeting-minutes-test-"));
 process.env.APP_DATA_DIR = directory;
@@ -112,6 +114,7 @@ function insertMeeting(extra = {}, { historical = false } = {}) {
 
 const pathFor = (post) => `/posts/${post.id}/minutes`;
 const filePath = (post, fileId) => `/posts/${post.id}/files/${fileId}`;
+const richBody = (content) => ({ body: { format: "html", content } });
 function count(table, postId, filter = "") {
   return db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE postId=? ${filter}`).get(postId).n;
 }
@@ -192,6 +195,7 @@ test("genera el borrador con convocatoria, asistencia, quórum, votos consolidad
   const generated = await request(pathFor(post), "POST", {});
   assert.equal(generated.status, 201, JSON.stringify(generated.body));
   assert.equal(generated.body.version, 1);
+  assert.equal(generated.body.format, "plain");
   assert.equal(generated.body.createdBy, manager.id);
   for (const fragment of [
     "Tipo: Ordinaria",
@@ -212,6 +216,9 @@ test("genera el borrador con convocatoria, asistencia, quórum, votos consolidad
     generated.body.body,
     /Ya ejecutada|Documento interno|acuerdo adoptado|válida la constitución/i,
   );
+  const edited = await request(`${pathFor(post)}/1`, "PUT", richBody("<p>Redacción aprobada</p>"));
+  assert.equal(edited.status, 201, JSON.stringify(edited.body));
+  assert.equal((await request(`${pathFor(post)}/2/publish`, "POST", {})).status, 201);
 });
 
 test("los datos históricos no se convierten en evidencia inexistente; solo se generan actas de juntas cerradas", async () => {
@@ -248,6 +255,7 @@ test("versiones append-only, permisos, publicación atómica, carrera y correcci
   const edited = await request(`${url}/1`, "PUT", { body: literal });
   assert.equal(edited.status, 201, JSON.stringify(edited.body));
   assert.equal(edited.body.body, literal);
+  assert.equal(edited.body.format, "plain");
   assert.equal(edited.body.version, 2);
   assert.equal((await request(`${url}/1`)).body.body, generated.body.body);
   assert.equal((await request(`${url}/1`, "PUT", { body: "edición atrasada" })).status, 409);
@@ -314,8 +322,94 @@ test("versiones append-only, permisos, publicación atómica, carrera y correcci
     (await request(url)).body.versions.map((r) => r.version),
     [3, 2, 1],
   );
-  assert.equal((await request(`/posts/${post.id}`, "DELETE")).status, 200);
-  assert.equal(count("meeting_minutes_versions", post.id), 0);
+  assert.equal((await request(`/posts/${post.id}`, "DELETE")).status, 409);
+  assert.equal(count("meeting_minutes_versions", post.id), 3);
+});
+
+test("la migración mantiene el texto literal y los PDF de la instalación anterior", async () => {
+  const post = insertMeeting({}, { historical: true });
+  const url = pathFor(post);
+  const literal = "Acta antigua con texto <b>literal</b> y &amp; sin interpretar";
+  assert.equal((await request(url, "POST", {})).status, 201);
+  assert.equal((await request(`${url}/1`, "PUT", { body: literal })).status, 201);
+  const published = await request(`${url}/2/publish`, "POST", {});
+  assert.equal(published.status, 201);
+  const file = filePath(post, published.body.fileId);
+  const pdf = (await request(file)).body;
+
+  // Solo en el fixture temporal: simula la tabla del esquema anterior.
+  db.exec("ALTER TABLE meeting_minutes_versions DROP COLUMN format");
+  const result = await verifyExistingData({
+    dataDir: directory,
+    loadDatabase: () => import("../../src/db.js?oldMinutesFormat"),
+  });
+  assert.equal(result.status, "ok");
+  assert.deepEqual((await request(`${url}/2`)).body, published.body);
+  assert.deepEqual((await request(file)).body, pdf);
+});
+
+test("sanea las versiones HTML y renderiza los bloques y el énfasis en el PDF", async () => {
+  const post = insertMeeting({}, { historical: true });
+  const url = pathFor(post);
+  assert.equal((await request(url, "POST", {})).status, 201);
+  for (const invalid of [
+    "<p>&nbsp;&#8203;<br></p>",
+    "<script>Solo script</script>",
+    "<p>&#11;</p>",
+    "a".repeat(200_001),
+  ]) {
+    assert.equal((await request(`${url}/1`, "PUT", richBody(invalid))).status, 400);
+  }
+  assert.equal(
+    (await request(`${url}/1`, "PUT", { body: { format: "markdown", content: "Otro formato" } }))
+      .status,
+    400,
+  );
+  const edited = await request(
+    `${url}/1`,
+    "PUT",
+    richBody(`<h3 style="color:red">Decisiones &amp; próximos pasos</h3>
+      <p>Primer párrafo con <strong>énfasis <em>combinado</em></strong>.</p>
+      <div>Segundo bloque<br>Continúa con &lt;tres&gt; firmas.</div>
+      <ol><li>Primer punto</li><li>Segundo punto<ul><li>Subpunto</li></ul></li></ol>
+      <!-- texto no visible --><script>Contenido de script</script><img src="x" onerror="alert(1)">
+      <p><a href="jav&#97;script:alert(1)">Enlace sin destino</a></p>`),
+  );
+  assert.equal(edited.status, 201, JSON.stringify(edited.body));
+  const { body, format, version } = edited.body;
+  assert.equal(format, "html");
+  assert.equal(version, 2);
+  assert.match(body, /<h3>Decisiones &amp; próximos pasos<\/h3>/);
+  assert.match(body, /<ol><li>Primer punto<\/li><li>Segundo punto<ul><li>Subpunto<\/li><\/ul>/);
+  assert.match(body, /<strong>énfasis <em>combinado<\/em><\/strong>/);
+  assert.doesNotMatch(body, /script|onerror|<img|style=|no visible|<a[ >]/i);
+  assert.equal((await request(`${url}/2`, "PUT", richBody(body))).status, 400);
+  assert.equal((await request(`${url}/2`)).body.body, body);
+  assert.deepEqual(
+    (await request(url)).body.versions.map((r) => r.format),
+    ["html", "plain"],
+  );
+
+  const published = await request(`${url}/2/publish`, "POST", {});
+  assert.equal(published.status, 201, JSON.stringify(published.body));
+  const file = await request(filePath(post, published.body.fileId), "GET", undefined, "owner");
+  assert.equal(file.status, 200);
+  const rendered = pdfText(file.body);
+  assert.match(rendered, /Decisiones & próximos pasos/);
+  assert.match(rendered, /Primer párrafo con\s+énfasis\s+combinado/);
+  assert.match(rendered, /Segundo bloque Continúa con <tres> firmas\./);
+  assert.match(rendered, /1\.\s+Primer punto 2\.\s+Segundo punto \x95\s+Subpunto/);
+  assert.match(rendered, /Enlace sin destino/);
+  assert.doesNotMatch(rendered, /<\/?(?:h3|p|div|li|strong|em)\b|script|no visible/i);
+  assert.match(file.body.toString("latin1"), /\/BaseFont \/Helvetica-BoldOblique/);
+  assert.equal(
+    db.prepare("SELECT name FROM communication_files WHERE id=?").get(published.body.fileId).name,
+    "Acta - versión 2.pdf",
+  );
+  assert.equal(
+    minutes.getPublishedMinutesReference(post.id, published.body.fileId, owner).version,
+    2,
+  );
 });
 
 test("un acta PDF manual publicada conserva su flujo y sirve como referencia para acuerdos", async () => {
@@ -352,20 +446,18 @@ test("un traslado de comunidad no comparte los borradores ni los PDF generados c
   assert.equal(minutes.getPublishedMinutesReference(post.id, fileId, manager), null);
 });
 
-test("el panel permite generar, editar como texto literal, consultar el histórico y publicar", async (t) => {
-  const post = insertMeeting({}, { historical: true });
+test("el panel distingue texto plano de HTML, edita con formato, consulta el histórico y publica", async (t) => {
+  const literal = 'Convocatoria <img src="x"><b>Texto literal</b>\nOtra línea';
+  const post = insertMeeting({ body: literal }, { historical: true });
   const dom = new JSDOM("<dialog open></dialog>", { runScripts: "outside-only" });
   t.after(() => dom.window.close());
   const w = dom.window;
   const pending = [];
   const opened = [];
+  const commands = [];
   Object.assign(w, {
     dialog: w.document.querySelector("dialog"),
-    h: (value) =>
-      String(value ?? "").replace(
-        /[&<>"]/g,
-        (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
-      ),
+    DOMPurify: createDOMPurify(w),
     state: { currentUserId: manager.id },
     date: () => "fecha",
     confirm: () => true,
@@ -379,6 +471,12 @@ test("el panel permite generar, editar como texto literal, consultar el históri
     openPost: async (...args) => opened.push(args),
     toast: () => {},
   });
+  w.document.execCommand = (...args) => commands.push(args);
+  const source = (module) =>
+    readFileSync(new URL(`../../public/js/${module}.js`, import.meta.url), "utf8")
+      .replace(/^import .*;\r?\n/gm, "")
+      .replace(/^export /gm, "");
+  w.eval(`${source("html")}\n${source("rich-text")}\nwindow.h = escapeHtml;`);
   const js = readFileSync(
     new URL("../../public/js/features/communication.js", import.meta.url),
     "utf8",
@@ -395,12 +493,24 @@ test("el panel permite generar, editar como texto literal, consultar el históri
   await pending.shift();
   select("[data-generate-minutes]").click();
   await pending.shift();
-  const literal = '</textarea><img src="x"><b>Texto literal</b>';
-  select("textarea").value = literal;
+  const bodyField = () => select("[data-minutes-body]");
+  assert.equal(bodyField().getAttribute("contenteditable"), "true");
+  assert.ok(bodyField().textContent.includes(literal.replace("\n", "")));
+  assert.ok(bodyField().querySelector("br"));
+  assert.equal(select("img, b"), null);
+  select('[data-rich-value="h3"]').click();
+  assert.deepEqual(commands.at(-1), ["formatBlock", false, "h3"]);
+  bodyField().innerHTML =
+    '<h3>Encabezado</h3><div><strong>Texto editado</strong></div><img src="x">';
+  bodyField().dispatchEvent(new w.Event("input", { bubbles: true }));
+  select("[data-publish-generated-minutes]").click();
+  await assert.rejects(pending.shift(), /Guarda el texto/);
   select("[data-minutes-editor]").requestSubmit();
   await pending.shift();
-  assert.equal(select("textarea").value, literal);
+  assert.equal(bodyField().querySelector("h3").textContent, "Encabezado");
+  assert.equal(bodyField().querySelector("strong").textContent, "Texto editado");
   assert.equal(select("img"), null);
+  assert.equal((await request(`${pathFor(post)}/2`)).body.format, "html");
   assert.equal(select("[data-minutes-version]").value, "2");
 
   for (const version of ["1", "2"]) {
@@ -408,7 +518,8 @@ test("el panel permite generar, editar como texto literal, consultar el históri
     history.value = version;
     history.dispatchEvent(new w.Event("change", { bubbles: true }));
     await pending.shift();
-    assert.equal(select("textarea").readOnly, version === "1");
+    assert.equal(bodyField().getAttribute("aria-readonly"), String(version === "1"));
+    assert.equal(!!select(".rich-text-toolbar"), version === "2");
   }
   select("[data-publish-generated-minutes]").click();
   await pending.shift();

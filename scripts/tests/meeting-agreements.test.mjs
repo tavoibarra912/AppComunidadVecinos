@@ -40,6 +40,9 @@ function meeting(postId, communityId = "origin", changes = {}) {
     startsAt: now,
     endsAt: "2024-06-02T00:30:00.000Z",
     publishAt: "2024-05-01T22:30:00.000Z",
+    channels: [],
+    audience: { mode: "all" },
+    meeting: { agenda: "Presupuesto anual", location: "Salón", tasks: [] },
     poll: {
       type: "vote",
       electorate: "owners",
@@ -96,6 +99,13 @@ function file(postId, name = "manual", { final = 1, kind = "minutes" } = {}) {
     final,
     now,
   );
+  return fileId;
+}
+
+async function publishFile(postId, name = "manual") {
+  const fileId = file(postId, name, { final: 0 });
+  const r = await call("manager", `/posts/${postId}/files/${fileId}/final`, "POST");
+  assert.equal(r.status, 200, JSON.stringify(r.data));
   return fileId;
 }
 
@@ -180,8 +190,9 @@ test("alta solo con votación cerrada y acta final de la misma reunión; copia r
   meeting("another");
   const foreign = file("another");
   assert.equal((await call("manager", postRoute("create"), "POST", payload(draft))).status, 409);
-  const manual = file("create");
-  for (const wrong of [draft, attachment, foreign])
+  const historical = file("create", "historical");
+  const manual = await publishFile("create");
+  for (const wrong of [draft, attachment, foreign, historical])
     assert.equal((await call("manager", postRoute("create"), "POST", payload(wrong))).status, 409);
   const opened = {
     ...post,
@@ -197,6 +208,7 @@ test("alta solo con votación cerrada y acta final de la misma reunión; copia r
   const r = await call("manager", postRoute("create"));
   assert.equal(r.data.registration.date, "2024-06-02");
   assert.deepEqual(r.data.registration.positions, ["abstained", "against", "for"]);
+  assert.deepEqual(r.data.registration.minuteIds, [manual]);
   const agreement = await register("create");
   assert.equal(agreement.date, "2024-06-02");
   assert.equal(agreement.status, "pending");
@@ -224,7 +236,7 @@ test("alta solo con votación cerrada y acta final de la misma reunión; copia r
 
 test("filtra archivo, fechas, tipo y comunidad; cambios de seguimiento auditados e inmutabilidad", async () => {
   meeting("filter");
-  file("filter");
+  await publishFile("filter");
   const a = await register(
     "filter",
     "manager",
@@ -288,7 +300,7 @@ test("filtra archivo, fechas, tipo y comunidad; cambios de seguimiento auditados
 test("permisos: miembros no invitados ven seguimiento sin datos del acta, votación ni convocatoria", async () => {
   // El permiso delegado de publicación por sí solo no concede gestión comunitaria.
   meeting("scope");
-  file("scope");
+  await publishFile("scope");
   const a = await register("scope");
   const route = `/agreements/${a.id}`;
   assert.equal((await call(null, "/agreements")).status, 401);
@@ -330,9 +342,9 @@ test("permisos: miembros no invitados ven seguimiento sin datos del acta, votaci
   }
 });
 
-test("las correcciones son anexos de un acta final; mover o borrar no borra el acuerdo ni filtra el origen", async () => {
+test("las correcciones son anexos; mover no filtra el origen y el borrado normal conserva actas y acuerdos", async () => {
   const post = meeting("transfer");
-  file("transfer");
+  await publishFile("transfer");
   const correctionId = file("transfer", "generated");
   const archived = await register("transfer");
   const route = `/agreements/${archived.id}`;
@@ -372,7 +384,7 @@ test("las correcciones son anexos de un acta final; mover o borrar no borra el a
   assert.equal((await call("manager", route)).data.meeting, undefined);
   assert.equal((await call("manager", route)).data.result, undefined);
   assert.equal((await call("manager", corrections, "POST", body)).status, 409);
-  assert.equal((await call("manager", "/posts/transfer", "DELETE")).status, 200);
+  assert.equal((await call("manager", "/posts/transfer", "DELETE")).status, 409);
   assert.equal((await call("manager", route)).data.id, archived.id);
   assert.equal(
     db.prepare("SELECT minuteId,originPostId FROM meeting_agreements WHERE id=?").get(archived.id)
@@ -387,13 +399,74 @@ test("las correcciones son anexos de un acta final; mover o borrar no borra el a
   );
 
   meeting("delete");
-  file("delete", "generated");
+  await publishFile("delete", "generated");
   const deleted = await register("delete", "manager", payload("delete-generated"));
-  assert.equal((await call("manager", "/posts/delete", "DELETE")).status, 200);
+  const postDetails = (await call("manager", "/posts/delete")).data;
+  assert.equal(postDetails.canDelete, false);
+  assert.equal(
+    (await call("manager", "/posts/delete", "PUT", { ...postDetails, type: "event" })).status,
+    409,
+  );
+  assert.equal((await call("manager", "/posts/delete", "DELETE")).status, 409);
   const kept = db
     .prepare("SELECT postId,originPostId,minuteId FROM meeting_agreements WHERE id=?")
     .get(deleted.id);
-  assert.equal(kept.postId, null);
+  assert.equal(kept.postId, "delete");
   assert.equal(kept.originPostId, "delete");
   assert.equal(kept.minuteId, "delete-generated");
+  assert.equal(
+    db.prepare("SELECT final FROM communication_files WHERE id=?").get(kept.minuteId).final,
+    1,
+  );
+  meeting("no-final");
+  file("no-final", "draft", { final: 0 });
+  assert.equal((await call("manager", "/posts/no-final", "DELETE")).status, 200);
+  assert.equal(
+    db.prepare("SELECT 1 FROM communication_files WHERE postId='no-final'").get(),
+    undefined,
+  );
+});
+
+test("reabrir y cambiar el recuento excluye el acta anterior sin modificar el acuerdo previo", async () => {
+  const post = meeting("recount");
+  const first = await publishFile("recount");
+  const original = await register("recount");
+  const minutes = "/posts/recount/minutes";
+  const draft = await call("manager", minutes, "POST", { baseVersion: 0 });
+  assert.equal(draft.status, 201, JSON.stringify(draft.data));
+  const route = postRoute("recount");
+  const update = db.prepare("UPDATE communication_posts SET data=? WHERE id='recount'");
+  update.run(
+    JSON.stringify({
+      ...post,
+      poll: { ...post.poll, closed: false, closesAt: "2099-01-01T00:00:00Z" },
+    }),
+  );
+  assert.equal((await call("manager", route, "POST", payload(first))).status, 409);
+  db.prepare(
+    `INSERT INTO communication_ballots (postId,userId,choices,createdAt,weight,weightFrozen)
+    VALUES ('recount','neighbour','[2]',?,10,1)`,
+  ).run(now);
+  update.run(JSON.stringify(post));
+  const blocked = (await call("manager", route)).data;
+  assert.equal(blocked.registration, null);
+  assert.deepEqual(
+    blocked.publishedMinutes.map((minute) => minute.id),
+    [first],
+  );
+  assert.equal((await call("manager", route, "POST", payload(first))).status, 409);
+  const edited = await call("manager", `${minutes}/1`, "PUT", { body: "Texto revisado" });
+  assert.equal(edited.status, 201, JSON.stringify(edited.data));
+  assert.equal((await call("manager", `${minutes}/2/publish`, "POST")).status, 409);
+  const regenerated = await call("manager", minutes, "POST", { baseVersion: 2 });
+  assert.equal(regenerated.status, 201, JSON.stringify(regenerated.data));
+  const published = await call("manager", `${minutes}/3/publish`, "POST");
+  assert.equal(published.status, 201, JSON.stringify(published.data));
+  const second = published.data.fileId;
+  assert.deepEqual((await call("manager", route)).data.registration.minuteIds, [second]);
+  const fresh = await register("recount", "manager", payload(second));
+  assert.equal(fresh.result.totals.for.votes, 2);
+  const retained = (await call("manager", `/agreements/${original.id}`)).data;
+  assert.equal(retained.minute.id, first);
+  assert.deepEqual(retained.result, original.result);
 });

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import PDFDocument from "pdfkit";
 import { db } from "./db.js";
 import { documentLimits } from "./document-policy.js";
 import {
@@ -14,11 +13,21 @@ import {
   transaction,
 } from "./communication-store.js";
 import { draftMinutesText } from "./meeting-minutes-evidence.js";
+import { renderMinutesPdf } from "./meeting-minutes-pdf.js";
+import {
+  rememberDraftVote,
+  rememberPublishedVote,
+  requireCurrentDraftVote,
+} from "./meeting-minutes-votes.js";
+import { richTextToPlainText, sanitizeRichText } from "./rich-text.js";
 
 const MAX_LENGTH = 200_000;
+// Las entidades y etiquetas pueden ocupar más que el texto visible.
+const MAX_HTML_LENGTH = MAX_LENGTH * 6;
+const INVALID_TEXT = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\uD800-\uDFFF]/u;
 const DISCLAIMER =
   "Este documento refleja lo registrado en la aplicación. No certifica la constitución de la junta, la aprobación ni la validez jurídica de sus acuerdos. La comunidad debe verificar los requisitos legales y estatutarios aplicables.";
-const revisionFields = "version,origin,createdBy,createdAt,fileId,publishedBy,publishedAt";
+const revisionFields = "version,origin,format,createdBy,createdAt,fileId,publishedBy,publishedAt";
 
 function meetingForManagement(postId, actor) {
   const post = postById(postId);
@@ -80,20 +89,42 @@ function checkLatest(post, version) {
 function plainText(value, generated = false) {
   if (typeof value !== "string") throw problem("Escribe el acta en texto plano.");
   const body = value.replace(/\r\n?/g, "\n").normalize("NFC").trim();
-  const invalid = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\uD800-\uDFFF]/u;
-  if (!body || body.length > MAX_LENGTH || (!generated && invalid.test(body)))
+  if (!body || body.length > MAX_LENGTH || (!generated && INVALID_TEXT.test(body)))
     throw problem(
       `El acta debe contener entre 1 y ${MAX_LENGTH} caracteres de texto plano, sin caracteres de control.`,
     );
-  return generated ? body.replace(new RegExp(invalid.source, "gu"), "\uFFFD") : body;
+  return generated ? body.replace(new RegExp(INVALID_TEXT.source, "gu"), "\uFFFD") : body;
 }
 
-function insertRevision(post, actor, baseVersion, origin, body) {
+function htmlText(value) {
+  const invalidBody = () =>
+    problem(
+      `El acta debe contener entre 1 y ${MAX_LENGTH} caracteres de texto visible, sin caracteres de control ni exceso de marcado.`,
+    );
+  if (typeof value !== "string" || value.length > MAX_HTML_LENGTH || INVALID_TEXT.test(value))
+    throw invalidBody();
+  const options = { maxLength: MAX_HTML_LENGTH, document: true };
+  const source = value.replace(/\r\n?/g, "\n").normalize("NFC");
+  if (source.length > MAX_HTML_LENGTH) throw invalidBody();
+  const html = sanitizeRichText(source, options);
+  if (html.length > MAX_HTML_LENGTH) throw invalidBody();
+  const text = richTextToPlainText(html, options);
+  if (
+    !/[^\s\p{Default_Ignorable_Code_Point}]/u.test(text) ||
+    text.length > MAX_LENGTH ||
+    INVALID_TEXT.test(text)
+  )
+    throw invalidBody();
+  return html;
+}
+
+function insertRevision(post, actor, baseVersion, origin, body, format = "plain") {
   const version = baseVersion + 1;
   db.prepare(
-    `INSERT INTO meeting_minutes_versions(postId,communityId,version,origin,body,createdBy,createdAt)
-     VALUES (?,?,?,?,?,?,?)`,
-  ).run(...scope(post), version, origin, body, actor.id, new Date().toISOString());
+    `INSERT INTO meeting_minutes_versions(postId,communityId,version,origin,body,createdBy,createdAt,format)
+     VALUES (?,?,?,?,?,?,?,?)`,
+  ).run(...scope(post), version, origin, body, actor.id, new Date().toISOString(), format);
+  rememberDraftVote(post, version, origin === "edited" ? baseVersion : null);
   audit(post.id, actor.id, origin === "generated" ? "minutes-generated" : "minutes-edited");
   return revision(post, version);
 }
@@ -139,7 +170,9 @@ export function generateMinutesVersion(postId, actor, baseVersion = 0) {
   });
 }
 
-export function editMinutesVersion(postId, actor, rawVersion, text) {
+// El cuerpo anterior (una cadena) sigue siendo texto plano literal. El HTML
+// requiere un formato explícito en el mismo campo `body` de la solicitud.
+export function editMinutesVersion(postId, actor, rawVersion, content) {
   const version = Number(rawVersion);
   return transaction(() => {
     const post = meetingForManagement(postId, actor);
@@ -147,39 +180,12 @@ export function editMinutesVersion(postId, actor, rawVersion, text) {
     requireClosedMeeting(post);
     const previous = revision(post, version);
     checkLatest(post, version);
-    const body = plainText(text);
-    if (previous.body === body) throw problem("El texto no cambió.");
-    return insertRevision(post, actor, version, "edited", body);
-  });
-}
-
-// Helvetica (fuente estándar del proyecto) es WinAnsi. Conserva los signos
-// españoles y no convierte caracteres fuera de esa codificación en glifos
-// incorrectos: se representan con su código Unicode visible.
-function pdfText(text) {
-  return text
-    .replace(/\t/g, "    ")
-    .replace(
-      /[^\n\x20-\x7E\xA0-\xFF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/gu,
-      (character) => `\\u{${character.codePointAt(0).toString(16).toUpperCase()}}`,
-    );
-}
-
-function renderMinutesPdf(version) {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({
-      size: "A4",
-      margin: 48,
-      info: { Title: `Acta de reunión - versión ${version.version}` },
-    });
-    const chunks = [];
-    doc.on("data", (chunk) => chunks.push(chunk));
-    doc.once("error", reject);
-    doc.once("end", () => resolve(Buffer.concat(chunks)));
-    doc.font("Helvetica-Bold").fontSize(18).text(`Acta de reunión - versión ${version.version}`);
-    doc.moveDown(0.75).font("Helvetica-Bold").fontSize(10).text(DISCLAIMER);
-    doc.moveDown().font("Helvetica").fontSize(11).text(pdfText(version.body), { lineGap: 2 });
-    doc.end();
+    const format = content?.format ?? "plain";
+    if (format !== "plain" && format !== "html") throw problem("Formato de acta no válido.");
+    const value = typeof content === "string" ? content : content?.content;
+    const body = format === "html" ? htmlText(value) : plainText(value);
+    if (previous.format === format && previous.body === body) throw problem("El texto no cambió.");
+    return insertRevision(post, actor, version, "edited", body, format);
   });
 }
 
@@ -200,6 +206,7 @@ function readyToPublish(post, version) {
   if (row.fileId) throw problem("Esta versión del acta ya está publicada.", 409);
   checkLatest(post, version);
   requireClosedMeeting(post);
+  requireCurrentDraftVote(post, version);
   return row;
 }
 
@@ -210,7 +217,7 @@ export async function publishMinutesVersion(postId, actor, rawVersion) {
   const draft = readyToPublish(post, version);
   // PDFKit es asíncrono: no se mantiene una transacción abierta mientras
   // compone el documento. Se revalidan el ámbito y la versión bajo bloqueo.
-  const pdf = await renderMinutesPdf(draft);
+  const pdf = await renderMinutesPdf(draft, DISCLAIMER);
   return transaction(() => {
     const current = meetingForManagement(postId, actor);
     if (post.communityId !== current.communityId)
@@ -233,6 +240,7 @@ export async function publishMinutesVersion(postId, actor, rawVersion) {
       `UPDATE meeting_minutes_versions SET fileId=?,publishedBy=?,publishedAt=?
        WHERE postId=? AND communityId=? AND version=?`,
     ).run(fileId, actor.id, now, ...scope(current), version);
+    rememberPublishedVote(current, fileId);
     notifyFinalMinutes(current, actor, now);
     return revision(current, version);
   });
@@ -241,7 +249,7 @@ export async function publishMinutesVersion(postId, actor, rawVersion) {
 export function finalizeUploadedMinutes(post, fileId, actor) {
   return transaction(() => {
     const current = postById(post.id);
-    if (!current || !canPublish(actor, current.communityId))
+    if (current?.type !== "meeting" || !canPublish(actor, current.communityId))
       throw problem("Publicación no encontrada o sin acceso.", 404);
     const file = db
       .prepare("SELECT kind,final FROM communication_files WHERE id=? AND postId=?")
@@ -250,7 +258,10 @@ export function finalizeUploadedMinutes(post, fileId, actor) {
     if (file.final) throw problem("Esta versión del acta ya está publicada.", 409);
     if (!current.distributed)
       throw problem("Publica la convocatoria antes de distribuir el acta.", 409);
+    if (current.poll?.type === "vote" && pollOpen(current))
+      throw problem("Cierra la votación antes de publicar el acta.", 409);
     db.prepare("UPDATE communication_files SET final=1 WHERE id=?").run(fileId);
+    rememberPublishedVote(current, fileId);
     notifyFinalMinutes(current, actor, new Date().toISOString());
   });
 }

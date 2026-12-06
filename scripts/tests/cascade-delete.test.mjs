@@ -959,19 +959,29 @@ test("comunidad: el borrado global opcional de un propietario también limpia su
   assert.ok(get("fee_receipts", f.r2));
 });
 
-test("histórico: conserva publicaciones y adjuntos y permite descargarlos tras borrar la comunidad", async () => {
+test("histórico: conserva publicaciones, actas y evidencia de recuento al borrar la comunidad", async () => {
   const f = fixture(),
     fileId = `${f.post}-file`;
   insert("communication_files", {
     id: fileId,
     postId: f.post,
-    name: "acta.txt",
-    mime: "text/plain",
-    content: Buffer.from("archivo conservado"),
-    kind: "attachment",
+    name: "acta.pdf",
+    mime: "application/pdf",
+    content: Buffer.from("%PDF-1.4 archivo conservado"),
+    kind: "minutes",
+    final: 1,
     createdAt: "now",
     createdBy: admin.uid,
   });
+  insert("meeting_minutes_versions", {
+    postId: f.post, communityId: f.c1, version: 1, origin: "generated",
+    body: "Acta conservada", createdBy: admin.uid, createdAt: "now",
+    fileId, publishedBy: admin.uid, publishedAt: "now",
+  });
+  insert("meeting_minutes_vote_drafts", {
+    postId: f.post, communityId: f.c1, version: 1, fingerprint: "test-digest",
+  });
+  insert("meeting_minutes_vote_final", { postId: f.post, fileId, fingerprint: "test-digest" });
   const p = await plan("communities", f.c1),
     r = await execute("communities", f.c1, p);
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -984,7 +994,11 @@ test("histórico: conserva publicaciones y adjuntos y permite descargarlos tras 
     { headers: { Cookie: `penarrubia_session=${admin.token}` } },
   );
   assert.equal(file.status, 200);
-  assert.equal(await file.text(), "archivo conservado");
+  assert.equal(await file.text(), "%PDF-1.4 archivo conservado");
+  const saved = JSON.parse(get("cascade_archives", r.data.archiveId).data).postChildren;
+  assert.equal(saved.meeting_minutes_versions[0].fileId, fileId);
+  assert.equal(saved.meeting_minutes_vote_drafts[0].fingerprint, "test-digest");
+  assert.equal(saved.meeting_minutes_vote_final[0].fingerprint, "test-digest");
   const history = await request("/cascade-archives");
   assert.ok(history.data.items.some((row) => row.id === r.data.archiveId));
   assert.equal(

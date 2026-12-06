@@ -12,6 +12,7 @@ import {
   transaction,
 } from "./communication-store.js";
 import { MAJORITIES } from "./legal-config.js";
+import { minutesVoteFingerprint, publishedMinutesMatchVote } from "./meeting-minutes-votes.js";
 
 const TYPES = ["general", "finances", "maintenance", "rules", "other"];
 const STATUSES = ["pending", "in_progress", "completed", "archived"];
@@ -226,7 +227,16 @@ export function listMeetingAgreements(user, postId, filters) {
   const scope = readableCommunities(user, data).filter((c) => c.id === post.communityId);
   const canManage = manages(user, post.communityId, data);
   const publishedMinutes = canManage && !transferred(postId) ? minutes(postId) : [];
-  const blocked = canManage ? registrationProblem(post, publishedMinutes) : "";
+  const reason = canManage ? registrationProblem(post, publishedMinutes) : "";
+  const fingerprint = canManage && !reason ? minutesVoteFingerprint(post) : null;
+  const minuteIds = fingerprint
+    ? publishedMinutes
+        .filter((minute) => publishedMinutesMatchVote(post, minute.id, fingerprint))
+        .map((minute) => minute.id)
+    : [];
+  const blocked = reason || (canManage && !minuteIds.length
+    ? "Publica una versión del acta que corresponda al recuento actual."
+    : "");
   return {
     agreements: listRows(user, filters, scope, data, post.id),
     canManage,
@@ -238,6 +248,7 @@ export function listMeetingAgreements(user, postId, filters) {
             options: post.poll.options,
             positions: post.poll.options.map(suggestedPosition),
             date: localDay.format(new Date(post.startsAt)),
+            minuteIds,
           }
         : null,
   };
@@ -332,6 +343,11 @@ export function createAgreement(req) {
     if (blocked) throw problem(blocked, 409);
     const minute = publishedMinute(post.id, input.minuteId);
     if (!minute) throw problem("Elige una versión publicada del acta de esta reunión.", 409);
+    if (!publishedMinutesMatchVote(post, minute.id))
+      throw problem(
+        "El acta elegida no corresponde al recuento actual. Publica una nueva versión antes de registrar el acuerdo.",
+        409,
+      );
     const description = text(input.text, "Texto del acuerdo", 10000, true);
     const type = oneOf(input.type, TYPES, "Tipo");
     const date = day(input.date ?? localDay.format(new Date(post.startsAt)), "Fecha del acuerdo");

@@ -284,6 +284,18 @@ export function attendanceOpen(post, now = Date.now()) {
     !meetingAttendanceTransferred(post.id)
   );
 }
+export function hasPublishedMinutes(postId) {
+  return !!db.prepare(`
+    SELECT 1 FROM communication_files WHERE postId=? AND kind='minutes' AND final=1
+  `).get(postId);
+}
+export function meetingDeletionBlock(post) {
+  if (hasPublishedMinutes(post.id))
+    return "La reunión tiene un acta publicada y se conserva en el histórico.";
+  if (post.distributed && post.meeting?.notice)
+    return "La convocatoria ya se distribuyó. Cancélala si necesitas reemplazarla; el histórico se conserva.";
+  return "";
+}
 export function audit(postId, userId, action) {
   db.prepare("INSERT INTO communication_audit VALUES (?,?,?,?,?)").run(
     crypto.randomUUID(),
@@ -758,9 +770,10 @@ export function detail(post, user) {
     if (attendance) result.attendance = attendance;
   }
   result.canDelete =
-    post.createdBy === user.id ||
-    result.canModerate ||
-    allowed(user, "comm:eliminar", post.communityId);
+    !meetingDeletionBlock(post) &&
+    (post.createdBy === user.id ||
+      result.canModerate ||
+      allowed(user, "comm:eliminar", post.communityId, data));
   const users = db.prepare("SELECT id,nombre,apellido,usuario FROM users").all();
   const name = (id) => {
     const u = users.find((u) => u.id === id);

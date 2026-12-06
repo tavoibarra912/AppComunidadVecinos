@@ -1,13 +1,16 @@
 import { db } from "./db.js";
 import {
   DEFAULT_SECOND_CALL_MINUTES,
+  MAX_NOTICE_DAYS,
   NOTICE_TYPES,
+  noticeDefaultDays,
   noticeMinimumDays,
   noticeMinimumSecondCall,
+  noticeSecondCallTimingError,
   noticeTiming,
 } from "../public/js/features/meeting-notice-rules.js";
 
-export function normalizeMeetingNotice(value, post, regime, problem) {
+export function normalizeMeetingNotice(value, post, config, problem, previous) {
   if (value == null || value === false) return null;
   if (
     post.type !== "meeting" ||
@@ -19,13 +22,19 @@ export function normalizeMeetingNotice(value, post, regime, problem) {
   )
     throw problem("Elige un tipo de convocatoria formal válido para la reunión.");
 
-  const baseline = noticeMinimumDays(value.type, regime);
-  const minimumDays = value.minimumDays ?? baseline;
-  if (!Number.isInteger(minimumDays) || minimumDays < baseline || minimumDays > 365)
-    throw problem(`El plazo de referencia debe estar entre ${baseline} y 365 días naturales.`);
+  const baseline = noticeMinimumDays(value.type, config.regimen);
+  const minimumDays =
+    value.minimumDays ??
+    (previous?.type === value.type ? previous.minimumDays : undefined) ??
+    noticeDefaultDays(value.type, config.regimen, config.convocatorias);
+  if (!Number.isInteger(minimumDays) || minimumDays < baseline || minimumDays > MAX_NOTICE_DAYS)
+    throw problem(
+      `El plazo de referencia debe estar entre ${baseline} y ${MAX_NOTICE_DAYS} días naturales.`,
+    );
 
-  const minimumGap = noticeMinimumSecondCall(regime);
-  const secondCallMinutes = value.secondCallMinutes ?? DEFAULT_SECOND_CALL_MINUTES;
+  const minimumGap = noticeMinimumSecondCall(config.regimen);
+  const secondCallMinutes =
+    value.secondCallMinutes ?? previous?.secondCallMinutes ?? DEFAULT_SECOND_CALL_MINUTES;
   if (
     !Number.isInteger(secondCallMinutes) ||
     secondCallMinutes < minimumGap ||
@@ -34,6 +43,12 @@ export function normalizeMeetingNotice(value, post, regime, problem) {
     throw problem(
       `La segunda convocatoria debe ser entre ${minimumGap} y 14.400 minutos después de la primera.`,
     );
+  const secondCallError = noticeSecondCallTimingError(
+    post.startsAt,
+    post.endsAt,
+    secondCallMinutes,
+  );
+  if (secondCallError) throw problem(secondCallError);
 
   const timing = noticeTiming(
     post.startsAt,

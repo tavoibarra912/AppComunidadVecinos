@@ -156,6 +156,8 @@ function graph(collection, id) {
     "meeting_attendance_census",
     "meeting_attendance_entries",
     "meeting_quorum_records",
+    "meeting_minutes_vote_drafts",
+    "meeting_minutes_vote_final",
     "meeting_minutes_versions",
   ])
     postChildren[table] = db

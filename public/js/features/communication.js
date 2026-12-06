@@ -1,9 +1,11 @@
 import { createExportDropdown } from "../export-client.js";
 import { api } from "../api.js";
 import { state, hasPermission } from "../state.js";
-import { escapeHtml as h } from "../html.js";
+import { escapeHtml as h, sanitizeHtml } from "../html.js";
+import { createRichText } from "../rich-text.js";
 import { toast, fieldLabel, mensajeDeValidez, validateDocumentFiles } from "../utils.js";
 import { mountMeetingElections } from "./meeting-elections.js";
+import { noticeDate, NOTICE_TIME_ZONE } from "./meeting-notice-rules.js";
 import {
   bindMeetingNoticeCallout,
   bindMeetingNoticeEditor,
@@ -573,16 +575,16 @@ function openEditor(post = null, defaults = null) {
     }
   }
   const noticeEditor = $("#comm-meeting-notice-editor");
-  const getNoticeRegime = () =>
-    metadata.communities.find((c) => c.id === form.elements.communityId.value)?.regimen;
+  const getNoticeCommunity = () =>
+    metadata.communities.find((c) => c.id === form.elements.communityId.value);
   const mountNoticeEditor = () => {
     if (form.elements.type.value !== "meeting" || noticeEditor.firstElementChild) return;
     noticeEditor.innerHTML = meetingNoticeEditorFields({
       notice,
-      regime: getNoticeRegime(),
+      community: getNoticeCommunity(),
       issued: post?.distributed,
     });
-    bindMeetingNoticeEditor(form, getNoticeRegime, post?.distributed ? notice : null);
+    bindMeetingNoticeEditor(form, getNoticeCommunity, { notice, issued: post?.distributed });
   };
   form.elements.type.addEventListener("change", mountNoticeEditor);
   mountNoticeEditor();
@@ -1183,6 +1185,17 @@ function bindGeneratedMinutes(post) {
   const url = `/posts/${encodeURIComponent(post.id)}/minutes`;
   const authors = new Map((post.history || []).map((item) => [item.userId, item.name]));
   const name = (id) => authors.get(id) || (state.currentUserId === id ? "Tú" : "Cuenta de gestión");
+  const sanitize = (html) =>
+    sanitizeHtml(html, {
+      ALLOWED_TAGS: [
+        "a", "b", "blockquote", "br", "div", "em", "h3", "h4", "i", "li", "ol", "p", "s", "strong",
+        "u", "ul",
+      ],
+      ALLOWED_ATTR: ["href", "rel", "target"],
+      ALLOW_ARIA_ATTR: false,
+      ALLOW_DATA_ATTR: false,
+      ALLOWED_URI_REGEXP: /^(?:https?:\/\/|mailto:|\/(?![/\\]))/i,
+    });
 
   async function load(selected) {
     const data = await request(url);
@@ -1201,7 +1214,25 @@ function bindGeneratedMinutes(post) {
           <select data-minutes-version>${data.versions.map((r) => `<option value="${r.version}"${r.version === item.version ? " selected" : ""}>${h(`Versión ${r.version} · ${r.fileId ? "Publicada" : r.version === latest.version ? "Borrador" : "Histórica"} · ${date(r.createdAt)}`)}</option>`).join("")}</select>
         </label>
         <p class="comm-muted">${h(`${item.origin === "generated" ? "Generada" : "Editada"} por ${name(item.createdBy)} · ${date(item.createdAt)}`)}${item.publishedAt ? ` · ${h(`Publicada por ${name(item.publishedBy)} · ${date(item.publishedAt)}`)}` : ""}</p>
-        <label>Texto del acta<textarea name="body" rows="16" maxlength="${data.maxLength}" ${editable ? "required" : "readonly"}>\n${h(item.body)}</textarea></label>
+        <div class="rich-text-field">
+          <span class="rich-text-label" id="comm-minutes-body-label">Texto del acta</span>
+          <div class="rich-text-editor">
+            ${editable ? `<div class="rich-text-toolbar" role="group" aria-label="Formato del acta">
+              <button type="button" data-rich-command="formatBlock" data-rich-value="p">Párrafo</button>
+              <button type="button" data-rich-command="formatBlock" data-rich-value="h3">Título</button>
+              <button type="button" data-rich-command="formatBlock" data-rich-value="h4">Subtítulo</button>
+              <button type="button" data-rich-command="bold">Negrita</button>
+              <button type="button" data-rich-command="italic">Cursiva</button>
+              <button type="button" data-rich-command="insertUnorderedList">Viñetas</button>
+              <button type="button" data-rich-command="insertOrderedList">Lista numerada</button>
+            </div>` : ""}
+            <div class="rich-text-content" role="textbox" aria-multiline="true"
+              aria-labelledby="comm-minutes-body-label" tabindex="0"
+              style="white-space: pre-wrap; overflow-wrap: anywhere"
+              data-maxlength="${h(data.maxLength)}" data-minutes-body></div>
+          </div>
+          <input type="hidden" name="body">
+        </div>
         ${editable ? `<div class="comm-actions">
           <button type="submit" class="secondary-button">${item.fileId ? "Guardar corrección como nueva versión" : "Guardar como nueva versión"}</button>
           ${item.fileId ? "" : '<button type="button" class="primary-button" data-publish-generated-minutes>Publicar PDF y notificar</button>'}
@@ -1210,7 +1241,22 @@ function bindGeneratedMinutes(post) {
     </section>`;
     const form = panel.querySelector("[data-minutes-editor]");
     const versions = panel.querySelector("[data-minutes-version]");
-    const dirty = () => editable && !!form && form.elements.body.value !== item.body;
+    const bodyField = form?.querySelector("[data-minutes-body]");
+    const editor =
+      form &&
+      createRichText({
+        editor: bodyField,
+        input: form.elements.body,
+        toolbar: form.querySelector(".rich-text-toolbar"),
+        sanitize,
+      });
+    const initialBody = editor?.setValue(item.body, {
+      format: item.format === "html" ? "html" : "plain",
+    });
+    editor?.setReadOnly(!editable);
+    // Impide que el navegador inserte HTML arrastrado sin pasar por el saneador.
+    bodyField?.addEventListener("drop", (event) => event.preventDefault());
+    const dirty = () => editable && editor.sync() !== initialBody;
     const discard = () => !dirty() || window.confirm("¿Descartar los cambios sin guardar?");
     const guarded = (fn, button) =>
       action(async () => {
@@ -1245,9 +1291,12 @@ function bindGeneratedMinutes(post) {
     });
     form?.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (!editable) return;
       guarded(async () => {
+        const content = editor.sync();
+        if (content === initialBody) throw new Error("El texto no cambió.");
         const saved = await request(`${url}/${item.version}`, "PUT", {
-          body: form.elements.body.value,
+          body: { format: "html", content },
         });
         await load(saved.version);
         toast("Nueva versión del acta guardada.");
@@ -1296,7 +1345,8 @@ function meetingAttendanceView(p, rsvp) {
   const report = p.attendance;
   if (!report)
     return p.canModerate ? '<p class="comm-muted">El registro de asistencia no está disponible en esta comunidad.</p>' : "";
-  const { participants, censusStatus, regime, totals, recordedQuorum } = report;
+  const { participants, censusStatus, regime, totals, recordedQuorum, secondCallAt } = report;
+  const earlySecondCall = secondCallAt && !report.canRecordSecondCall;
   const names = new Map(participants.map((r) => [r.id, r.name]));
   const representatives = participants.filter((r) => ["in_person", "remote"].includes(r.mode));
   const participantKinds = {
@@ -1339,7 +1389,8 @@ function meetingAttendanceView(p, rsvp) {
     ${recordedQuorum ? `<h4>Constancia registrada</h4><p><strong>${meetingCalls[recordedQuorum.call]}</strong> · ${h(recordedQuorum.matter)} · ${h(date(recordedQuorum.recordedAt))}</p>
     <p>${savedThreshold("first")}<br>${savedThreshold("second")}</p>${quorumCounts(recordedQuorum.totals)}
     <p>Comparación con los umbrales de esa convocatoria: personas, ${comparison(recordedQuorum.comparison.people)}${regime !== "asociacion" ? `; cuotas, ${comparison(recordedQuorum.comparison.coefficients)}` : ""}.</p>` : "<p>Todavía no hay una convocatoria registrada para el acta.</p>"}
-    ${p.canRecordAttendance ? `<form data-meeting-quorum><label>Convocatoria de constitución<select name="call" required><option value="">Selecciona la convocatoria</option>${Object.entries(meetingCalls).map(([call, label]) => `<option value="${call}" ${recordedQuorum?.call === call ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+    ${p.canRecordAttendance ? `<form data-meeting-quorum><label>Convocatoria de constitución<select name="call" required><option value="">Selecciona la convocatoria</option>${Object.entries(meetingCalls).map(([call, label]) => `<option value="${call}" ${earlySecondCall && call === "second" ? "disabled" : ""} ${recordedQuorum?.call === call && !(earlySecondCall && call === "second") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+    ${earlySecondCall ? `<p class="comm-muted">El quórum de segunda convocatoria se habilita el ${h(noticeDate(secondCallAt))} (${NOTICE_TIME_ZONE}). Vuelve a abrir la reunión a partir de esa hora.</p>` : ""}
     <label>Asunto o criterio del quórum<input name="matter" required maxlength="200" value="${h(recordedQuorum?.matter || "")}"></label>
     <p class="comm-muted">Deja vacío cualquier umbral no configurado. Al guardar se conserva el recuento de ese momento para el acta.</p>
     <div class="comm-form-grid">${thresholds("first")}${thresholds("second")}</div>

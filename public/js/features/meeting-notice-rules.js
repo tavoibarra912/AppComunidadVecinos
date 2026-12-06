@@ -16,8 +16,26 @@ export const NOTICE_TEMPLATES = Object.freeze({
 });
 export const noticeMinimumDays = (type, regime) =>
   type === "ordinary" && regime !== "asociacion" ? 6 : 0;
+export const MAX_NOTICE_DAYS = 365;
+export function noticeDefaultDays(type, regime, configuredDays) {
+  const minimum = noticeMinimumDays(type, regime);
+  const days = configuredDays?.[type];
+  return Number.isInteger(days) && days >= minimum && days <= MAX_NOTICE_DAYS ? days : minimum;
+}
+
 export const noticeMinimumSecondCall = (regime) => (regime === "asociacion" ? 1 : 30);
 export const DEFAULT_SECOND_CALL_MINUTES = 30;
+
+export function noticeSecondCallTimingError(startsAt, endsAt, secondCallMinutes) {
+  const starts = Date.parse(startsAt);
+  const ends = Date.parse(endsAt);
+  return Number.isFinite(starts) &&
+    Number.isFinite(ends) &&
+    Number.isInteger(secondCallMinutes) &&
+    starts + secondCallMinutes * 60000 >= ends
+    ? "La segunda convocatoria debe ser anterior a la hora de fin programada de la junta."
+    : "";
+}
 
 const calendarDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: NOTICE_TIME_ZONE,

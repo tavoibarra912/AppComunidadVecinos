@@ -1,5 +1,6 @@
 import { db } from "./db.js";
 import { legalConfigOf } from "./legal-config.js";
+import { meetingNoticeSnapshot } from "./meeting-notice.js";
 import { allowed, policyData } from "./security.js";
 
 const modes = ["in_person", "remote", "represented", "absent"];
@@ -303,6 +304,14 @@ function evaluate(totals, requirement) {
   };
 }
 
+function announcedSecondCall(post) {
+  const announced = Date.parse(meetingNoticeSnapshot(post)?.secondCallAt);
+  if (Number.isFinite(announced)) return announced;
+  const gap = post.meeting?.notice?.secondCallMinutes;
+  const start = Date.parse(post.startsAt);
+  return Number.isInteger(gap) && Number.isFinite(start) ? start + gap * 60000 : null;
+}
+
 export function saveMeetingQuorum(post, input, actorId) {
   if (
     !calls.includes(input?.call) ||
@@ -311,6 +320,12 @@ export function saveMeetingQuorum(post, input, actorId) {
     input.matter.trim().length > 200
   )
     throw issue("Selecciona la convocatoria e indica el asunto o criterio del quórum.");
+  const secondCallAt = announcedSecondCall(post);
+  if (input.call === "second" && secondCallAt != null && Date.now() < secondCallAt)
+    throw Object.assign(
+      issue("Todavía no puede registrarse el quórum: la segunda convocatoria no ha comenzado.", 409),
+      { code: "meeting-second-call-not-started" },
+    );
   const { census, participants } = register(post);
   const isObject = (value) => value && typeof value === "object" && !Array.isArray(value);
   if (input.thresholds != null && !isObject(input.thresholds))
@@ -367,12 +382,15 @@ export function readMeetingAttendance(post, user, data = policyData()) {
   const saved = db
     .prepare("SELECT data,recordedAt,recordedBy FROM meeting_quorum_records WHERE postId=?")
     .get(post.id);
+  const secondCallAt = announcedSecondCall(post);
   return {
     censusStatus,
     capturedAt,
     regime: census?.regime ?? null,
     participants,
     totals: attendanceTotals(census, participants),
+    secondCallAt: secondCallAt == null ? null : new Date(secondCallAt).toISOString(),
+    canRecordSecondCall: secondCallAt == null || Date.now() >= secondCallAt,
     recordedQuorum: saved
       ? { ...JSON.parse(saved.data), recordedAt: saved.recordedAt, recordedBy: saved.recordedBy }
       : null,

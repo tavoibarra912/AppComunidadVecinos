@@ -32,6 +32,7 @@ import {
   canRead,
   phase,
   attendanceOpen,
+  meetingDeletionBlock,
   audit,
   getPreferences,
   consentSnapshot,
@@ -201,12 +202,17 @@ router.get(
     );
     res.json({
       superAdmin: superAdmin(req.user, data),
-      communities: communities.map((c) => ({
-        id: c.id,
-        name: c.name,
-        regimen: legalConfigOf(c).regimen,
-        canManage: canPublish(req.user, c.id, data),
-      })),
+      communities: communities.map((c) => {
+        const { regimen, convocatorias } = legalConfigOf(c);
+        const canManage = canPublish(req.user, c.id, data);
+        return {
+          id: c.id,
+          name: c.name,
+          regimen,
+          canManage,
+          ...(canManage && convocatorias ? { convocatorias } : {}),
+        };
+      }),
       selectors: communities
         .filter((c) => canPublish(req.user, c.id, data))
         .map((c) => {
@@ -401,9 +407,10 @@ router.put(
       const contentChanged = comparable(previous) !== comparable(p);
       const onlyPollState =
         !!old.poll && !!p.poll && old.poll.closed !== p.poll.closed && !contentChanged;
-      db.prepare(
-        "UPDATE communication_posts SET data=?,updatedAt=?,version=version+1 WHERE id=?",
-      ).run(JSON.stringify(p), new Date().toISOString(), old.id);
+      const saved = db.prepare(
+        "UPDATE communication_posts SET data=?,updatedAt=?,version=version+1 WHERE id=? AND version=?",
+      ).run(JSON.stringify(p), new Date().toISOString(), old.id, old.version);
+      if (!saved.changes) throw problem("La publicación cambió. Recárgala antes de guardar.", 409);
       if (!contentChanged || (issuedNotice && !noticeCancelled))
         db.prepare(
           "UPDATE communication_outbox SET version=? WHERE postId=? AND version=? AND state IN ('pending','failed','skipped','uncertain')",
@@ -445,25 +452,29 @@ registerMeetingNoticeRoutes(router, { route, find });
 router.delete(
   "/posts/:id",
   route((req, res) => {
-    const p = find(req);
-    const data = policyData();
-    const canErase =
-      p.createdBy === req.user.id ||
-      canModerate(req.user, p.communityId, data) ||
-      allowed(req.user, "comm:eliminar", p.communityId, data);
-    if (!canErase) throw problem("No puedes eliminar esta publicación.", 403);
-    // Se conserva un rastro de auditoría global aunque las filas post-específicas
-    // de communication_audit se borren con la publicación.
-    recordAudit({
-      actor: req.user,
-      action: "communications.post-deleted",
-      resourceType: "post",
-      resourceId: p.id,
-      outcome: "success",
-      req,
-      details: { createdBy: p.createdBy, communityId: p.communityId },
-    });
+    const { id } = find(req);
     transaction(() => {
+      const p = postById(id);
+      const data = policyData();
+      if (!p || !canRead(req.user, p, data))
+        throw problem("Publicación no encontrada o sin acceso.", 404);
+      const canErase =
+        p.createdBy === req.user.id ||
+        canModerate(req.user, p.communityId, data) ||
+        allowed(req.user, "comm:eliminar", p.communityId, data);
+      if (!canErase) throw problem("No puedes eliminar esta publicación.", 403);
+      const blocked = meetingDeletionBlock(p);
+      if (blocked) throw problem(blocked, 409);
+      // Si falla el borrado tampoco se registra como ejecutado.
+      recordAudit({
+        actor: req.user,
+        action: "communications.post-deleted",
+        resourceType: "post",
+        resourceId: p.id,
+        outcome: "success",
+        req,
+        details: { createdBy: p.createdBy, communityId: p.communityId },
+      });
       db.prepare("DELETE FROM communication_recipients WHERE postId=?").run(p.id);
       db.prepare("DELETE FROM communication_comments WHERE postId=?").run(p.id);
       db.prepare("DELETE FROM communication_ballots WHERE postId=?").run(p.id);
@@ -672,10 +683,15 @@ router.post(
   route((req, res) => {
     const p = findAttendanceMeeting(req);
     assertAttendanceOpen(p, req.user.id, "quorum-blocked");
-    transaction(() => {
-      saveMeetingQuorum(p, req.body, req.user.id);
-      audit(p.id, req.user.id, "quorum-recorded");
-    });
+    try {
+      transaction(() => {
+        saveMeetingQuorum(p, req.body, req.user.id);
+        audit(p.id, req.user.id, "quorum-recorded");
+      });
+    } catch (error) {
+      if (error.code === "meeting-second-call-not-started") audit(p.id, req.user.id, "quorum-blocked");
+      throw error;
+    }
     res.json({ ok: true });
   }),
 );

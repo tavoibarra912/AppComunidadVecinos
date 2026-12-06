@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { dashboardData } from "../../public/js/dashboard-data.js";
+import {
+  MAX_NOTICE_DAYS,
+  noticeMinimumDays,
+} from "../../public/js/features/meeting-notice-rules.js";
 
 const html = readFileSync("public/index.html", "utf8");
 const source = (file) =>
@@ -49,6 +53,7 @@ function communityFixture() {
         otherPhone: "623456789",
         constitutionYear: "1996",
         reserveFund: "3500.25",
+        legalConfig: { regimen: "lph", convocatorias: { ordinary: 12 } },
         documents: [
           {
             id: "doc",
@@ -77,6 +82,8 @@ function communityFixture() {
   Object.assign(w, {
     mountFeeShortcut: noop,
     state,
+    MAX_NOTICE_DAYS,
+    noticeMinimumDays,
     sanitizeHtml: (value) => value,
     escapeHtml,
     api: new Proxy(
@@ -220,6 +227,7 @@ test("Comunidad Ver: nuevos controles también quedan bloqueados y Editar recupe
     proxy.click();
     assert.deepEqual(f.calls, []);
     assert.equal(form.elements.city.disabled, true);
+    assert.equal(form.elements.legalNoticeOrdinaryDays.disabled, true);
     f.w.communityUI.closeCommunityEditor();
     f.w.communityUI.openCommunityEditor("c1", "details", false);
     await flush();
@@ -229,6 +237,10 @@ test("Comunidad Ver: nuevos controles también quedan bloqueados y Editar recupe
     assert.equal(form.elements.name.disabled, false);
     assert.equal(form.elements.constitutionYear.value, "1996");
     assert.equal(form.elements.reserveFund.value, "3500.25");
+    const noticeDays = form.elements.legalNoticeOrdinaryDays;
+    assert.equal(noticeDays.disabled, false);
+    assert.equal(noticeDays.value, "12");
+    assert.equal(noticeDays.min, "6");
     assert.ok(
       [...form.elements.constitutionYear.options].some(
         (o) => o.value === String(new Date().getFullYear()),

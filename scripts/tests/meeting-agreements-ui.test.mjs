@@ -90,12 +90,18 @@ test("detalle: alta con posiciones y acta seleccionada; actualización de seguim
       return {
         agreements: saved ? [saved] : [],
         canManage: true,
-        publishedMinutes: [file],
-        registration: { options: ["No", "Sí"], positions: ["against", "for"], date: "2025-01-02" },
+        publishedMinutes: [{ ...file, id: "older" }, file],
+        registration: {
+          options: ["No", "Sí"],
+          positions: ["against", "for"],
+          date: "2025-01-02",
+          minuteIds: [file.id],
+        },
       };
     },
   });
   const form = host.querySelector("[data-agreement-create]");
+  assert.equal(form.querySelector('option[value="older"]'), null);
   assert.equal(form.elements.namedItem("position1").value, "for");
   form.elements.namedItem("text").value = "Reparar el portal";
   form.elements.namedItem("minuteId").value = file.id;

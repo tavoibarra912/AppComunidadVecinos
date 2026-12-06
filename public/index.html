@@ -3090,8 +3090,8 @@
                 <h3>Régimen jurídico y estatutos de referencia</h3>
                 <p class="detail-section-subtitle">
                   Identifica el tipo de entidad y los estatutos que sirven de referencia. Las reglas
-                  de deuda, crédito, traslados y votaciones se configuran en Reglas; los archivos de
-                  los estatutos se publican en Documentacion.
+                  de deuda, crédito, traslados, votaciones y convocatorias se configuran en
+                  Reglas; los archivos de los estatutos se publican en Documentacion.
                 </p>
               </div>
               <label
@@ -3275,6 +3275,42 @@
                   ></span
                 ></label
               >
+              <div class="full">
+                <h3>Plazos de convocatoria</h3>
+                <p class="detail-section-subtitle" id="legalNoticeDays-hint">
+                  Días naturales de antelación para las nuevas convocatorias. Si dejas un campo
+                  vacío, se usa el valor por defecto del tipo de junta y régimen jurídico. El
+                  plazo se puede ajustar en cada convocatoria antes de publicarla; estos cambios
+                  de configuración no alteran las convocatorias ya guardadas.
+                </p>
+              </div>
+              <label>
+                Junta ordinaria (días naturales, opcional)
+                <input
+                  name="legalNoticeOrdinaryDays"
+                  type="number"
+                  step="1"
+                  aria-describedby="legalNoticeDays-hint"
+                />
+              </label>
+              <label>
+                Junta extraordinaria (días naturales, opcional)
+                <input
+                  name="legalNoticeExtraordinaryDays"
+                  type="number"
+                  step="1"
+                  aria-describedby="legalNoticeDays-hint"
+                />
+              </label>
+              <label>
+                Junta urgente (días naturales, opcional)
+                <input
+                  name="legalNoticeUrgentDays"
+                  type="number"
+                  step="1"
+                  aria-describedby="legalNoticeDays-hint"
+                />
+              </label>
             </section>
           </div>
           <section

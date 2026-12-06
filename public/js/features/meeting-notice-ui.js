@@ -1,18 +1,23 @@
 import {
   DEFAULT_SECOND_CALL_MINUTES,
+  MAX_NOTICE_DAYS,
   NOTICE_TEMPLATES,
   NOTICE_TIME_ZONE,
   NOTICE_TYPES,
   noticeDate,
+  noticeDefaultDays,
   noticeMinimumDays,
   noticeMinimumSecondCall,
+  noticeSecondCallTimingError,
   noticeTiming,
   noticeTimingWarning,
 } from "./meeting-notice-rules.js";
 
-export function meetingNoticeEditorFields({ notice, regime, issued }) {
+export function meetingNoticeEditorFields({ notice, community, issued }) {
   const type = notice?.type || "ordinary";
+  const regime = community?.regimen;
   const minimum = noticeMinimumDays(type, regime);
+  const defaultDays = noticeDefaultDays(type, regime, community?.convocatorias);
   return `<label class="comm-check"><input name="formalNotice" type="checkbox" ${notice ? "checked" : ""} ${issued ? "disabled" : ""}>Emitir convocatoria formal</label>
     <fieldset id="comm-meeting-notice-fields" ${issued && notice ? "disabled" : ""} ${notice ? "" : "hidden"}>
       <legend>Convocatoria formal</legend>
@@ -23,20 +28,40 @@ export function meetingNoticeEditorFields({ notice, regime, issued }) {
               `<option value="${id}" ${id === type ? "selected" : ""}>${label}</option>`,
           )
           .join("")}</select></label>
-        <label>Plazo de referencia (días naturales)<input name="noticeMinimumDays" type="number" min="${minimum}" max="365" value="${notice?.minimumDays ?? minimum}" required></label>
-        <label>Segunda convocatoria (minutos después de la primera)<input name="noticeSecondCallMinutes" type="number" min="${noticeMinimumSecondCall(regime)}" max="14400" value="${notice?.secondCallMinutes ?? DEFAULT_SECOND_CALL_MINUTES}" required></label>
+        <label>Plazo de referencia (días naturales)<input name="noticeMinimumDays" type="number" min="${minimum}" max="${MAX_NOTICE_DAYS}" value="${notice?.minimumDays ?? defaultDays}" required></label>
+        <label>Segunda convocatoria (minutos después de la primera)<input name="noticeSecondCallMinutes" type="number" min="${noticeMinimumSecondCall(regime)}" max="14400" value="${notice?.secondCallMinutes ?? DEFAULT_SECOND_CALL_MINUTES}" aria-describedby="comm-notice-second-call-error" required></label>
       </div>
+      <p class="comm-warning" id="comm-notice-second-call-error" aria-live="polite" hidden></p>
       ${issued ? "<p>La convocatoria ya está distribuida. Para rectificarla, cancélala y crea otra; se conservará el histórico.</p>" : '<button type="button" class="secondary-button" data-apply-notice-template>Usar plantilla del tipo de junta</button><p class="comm-muted">El orden del día de la plantilla se puede editar. Para referenciar adjuntos en el PDF, guarda primero un borrador, sube los documentos y luego publica.</p>'}
       <p class="comm-warning" data-notice-timing-warning aria-live="polite"></p>
     </fieldset>`;
 }
 
-export function bindMeetingNoticeEditor(form, getRegime, lockedNotice) {
+export function bindMeetingNoticeEditor(form, getCommunity, { notice, issued } = {}) {
   const f = form.elements;
   const fields = form.querySelector("#comm-meeting-notice-fields");
+  const secondCallWarning = fields.querySelector("#comm-notice-second-call-error");
+  const lockedNotice = issued ? notice : null;
+  const defaultDays = () => {
+    const community = getCommunity();
+    return noticeDefaultDays(f.noticeType.value, community?.regimen, community?.convocatorias);
+  };
+  let lastDefault = defaultDays();
   function updateTiming() {
     const active = f.type.value === "meeting" && f.formalNotice.checked;
     fields.hidden = !active;
+    const secondCallError =
+      active && !issued
+        ? noticeSecondCallTimingError(
+            f.startsAt.value,
+            f.endsAt.value,
+            f.noticeSecondCallMinutes.valueAsNumber,
+          )
+        : "";
+    f.noticeSecondCallMinutes.setCustomValidity(secondCallError);
+    if (secondCallWarning.textContent !== secondCallError)
+      secondCallWarning.textContent = secondCallError;
+    secondCallWarning.hidden = !secondCallError;
     const minimum = lockedNotice?.minimumDays ?? Number(f.noticeMinimumDays.value);
     const effectiveAt = Math.max(new Date(f.publishAt.value).getTime(), Date.now());
     const timing =
@@ -54,20 +79,16 @@ export function bindMeetingNoticeEditor(form, getRegime, lockedNotice) {
     });
   }
   function updateDefaults(typeChanged = false) {
-    if (!lockedNotice) {
-      const regime = getRegime();
-      const min = noticeMinimumDays(f.noticeType.value, regime);
-      if (
-        typeChanged ||
-        f.noticeMinimumDays.value === f.noticeMinimumDays.min ||
-        Number(f.noticeMinimumDays.value) < min
-      )
-        f.noticeMinimumDays.value = min;
-      f.noticeMinimumDays.min = min;
-      const secondMin = noticeMinimumSecondCall(regime);
-      if (Number(f.noticeSecondCallMinutes.value) < secondMin)
-        f.noticeSecondCallMinutes.value = secondMin;
-      f.noticeSecondCallMinutes.min = secondMin;
+    if (!issued) {
+      const regime = getCommunity()?.regimen;
+      const type = f.noticeType.value;
+      const nextDefault = defaultDays();
+      if (typeChanged || (!notice && f.noticeMinimumDays.value === String(lastDefault)))
+        f.noticeMinimumDays.value =
+          (notice?.type === type ? notice.minimumDays : undefined) ?? nextDefault;
+      lastDefault = nextDefault;
+      f.noticeMinimumDays.min = noticeMinimumDays(type, regime);
+      f.noticeSecondCallMinutes.min = noticeMinimumSecondCall(regime);
     }
     updateTiming();
   }

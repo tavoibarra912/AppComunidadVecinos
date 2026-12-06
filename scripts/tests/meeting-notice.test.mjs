@@ -153,6 +153,113 @@ test("plazo en días naturales de Madrid, incluidos cambios de hora y medianoche
   assert.equal(noticeTiming("2027-03-29T21:59:00Z", "2027-03-29T22:10:00Z", 0).warning, true);
 });
 
+test("cada comunidad propone plazos por tipo sin cambiar los valores ya guardados", async () => {
+  const communityUrl = `/communities/${communityId}`;
+  const original = (await admin(communityUrl)).data;
+  const setConfig = async (patch, expected = 200) => {
+    const current = (await admin(communityUrl)).data;
+    const result = await admin(communityUrl, "PUT", {
+      version: current.version,
+      legalConfig: patch,
+    });
+    assert.equal(result.status, expected, JSON.stringify(result.data));
+    return result.data;
+  };
+  const draft = await create({ ...meeting(), status: "draft" });
+  assert.equal(draft.meeting.notice.minimumDays, 6);
+  try {
+    const configured = { ordinary: 12, extraordinary: 4, urgent: 2 };
+    const saved = await setConfig({ convocatorias: configured });
+    assert.deepEqual(saved.legalConfig.convocatorias, configured);
+    const metadata = (await admin("/communications/metadata")).data;
+    assert.deepEqual(
+      metadata.communities.find((c) => c.id === communityId).convocatorias,
+      configured,
+    );
+    assert.equal(metadata.communities.find((c) => c.id === "com-seed-2").convocatorias, undefined);
+    const readerMetadata = (await owner("/communications/metadata")).data;
+    assert.equal(
+      readerMetadata.communities.find((c) => c.id === communityId).convocatorias,
+      undefined,
+    );
+    for (const [type, days] of Object.entries(configured)) {
+      const post = await create({ ...meeting({ type }), status: "draft" });
+      assert.equal(post.meeting.notice.minimumDays, days);
+    }
+
+    const published = await create(meeting());
+    assert.equal(published.meeting.notice.minimumDays, 12);
+    assert.equal(published.meeting.notice.timing.warning, true);
+    const override = await create(meeting({ type: "ordinary", minimumDays: 6 }));
+    assert.equal(override.meeting.notice.minimumDays, 6);
+    const other = await create({
+      ...meeting({ type: "extraordinary" }),
+      communityId: "com-seed-2",
+    });
+    assert.equal(other.meeting.notice.minimumDays, 0);
+    assert.match(
+      (await setConfig({ convocatorias: { ordinary: 5 } }, 400)).error,
+      /ordinaria.*entre 6 y 365/,
+    );
+    const changed = await setConfig({ convocatorias: { ordinary: 15, urgent: null } });
+    assert.deepEqual(changed.legalConfig.convocatorias, { ordinary: 15, extraordinary: 4 });
+    assert.equal((await create(meeting({ type: "urgent" }))).meeting.notice.minimumDays, 0);
+
+    const draftPublished = await update(draft, {
+      status: "published",
+      meeting: { ...draft.meeting, notice: { type: "ordinary" } },
+    });
+    assert.equal(draftPublished.status, 200, JSON.stringify(draftPublished.data));
+    assert.equal(draftPublished.data.meeting.notice.minimumDays, 6);
+    const cancelled = await update(published, { status: "cancelled" });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.data.meeting.notice.minimumDays, 12);
+    assert.match(
+      pdfText((await admin(pdf(published.id), "GET", undefined, true)).data),
+      /plazo de referencia: 12/,
+    );
+
+    const association = await setConfig({
+      regimen: "asociacion",
+      convocatorias: { ordinary: null, extraordinary: "" },
+    });
+    assert.equal(association.legalConfig.convocatorias, undefined);
+    assert.equal((await create(meeting())).meeting.notice.minimumDays, 0);
+    await setConfig({ convocatorias: { ordinary: 3 } });
+    assert.equal((await create(meeting())).meeting.notice.minimumDays, 3);
+  } finally {
+    await setConfig({
+      ...original.legalConfig,
+      convocatorias: { ordinary: null, extraordinary: null, urgent: null },
+    });
+  }
+});
+
+test("la segunda convocatoria debe quedar estrictamente antes del fin programado", async () => {
+  const gap = 30;
+  const startsAt = time(48);
+  const second = Date.parse(startsAt) + gap * 60000;
+  const ends = (offset) => new Date(second + offset).toISOString();
+  const payload = {
+    ...meeting({ type: "ordinary", secondCallMinutes: gap }),
+    status: "draft",
+    startsAt,
+  };
+  for (const offset of [-1, 0]) {
+    const request = { ...payload, endsAt: ends(offset) };
+    for (const url of [posts, "/communications/preview"]) {
+      const result = await admin(url, "POST", request);
+      assert.equal(result.status, 400);
+      assert.match(result.data.error, /segunda convocatoria.*anterior.*fin programada/);
+    }
+  }
+  const valid = await create({ ...payload, endsAt: ends(1) });
+  assert.equal((await update(valid, { endsAt: ends(0) })).status, 400);
+  assert.equal((await admin(`${posts}/${valid.id}`)).data.endsAt, ends(1));
+  const informal = await create({ ...payload, endsAt: ends(-1), meeting: meeting(null).meeting });
+  assert.equal(informal.meeting.notice, undefined);
+});
+
 test("la convocatoria es opt-in, advierte sin bloquear y se materializa con el plazo real", async () => {
   const normal = await create(meeting(null));
   assert.equal(normal.meeting.notice, undefined);
@@ -364,12 +471,13 @@ test("editor muestra el aviso y plantillas editables; el callout diferencia perm
     <select name="type"><option value="meeting">Reunión</option></select>
     <select name="communityId"><option value="${communityId}">Comunidad</option></select>
     <input name="publishAt" value="${time()}"><input name="startsAt" value="${time(24)}">
+    <input name="endsAt" value="${time(25)}">
     <textarea name="meetingAgenda"></textarea>
-    ${meetingNoticeEditorFields({ regime: "lph" })}
+    ${meetingNoticeEditorFields({ community: { regimen: "lph" } })}
     </form>`);
   try {
     const form = dom.window.document.querySelector("form");
-    bindMeetingNoticeEditor(form, () => "lph", null);
+    bindMeetingNoticeEditor(form, () => ({ regimen: "lph" }));
     const warning = form.querySelector("[data-notice-timing-warning]");
     assert.equal(warning.hidden, true);
     form.elements.formalNotice.click();
@@ -394,5 +502,65 @@ test("editor muestra el aviso y plantillas editables; el callout diferencia perm
     assert.doesNotMatch(meetingNoticeCallout(post, false, escape), /Constancia de distribución/);
   } finally {
     dom.window.close();
+  }
+});
+
+test("editor aplica el plazo configurado y conserva el de convocatorias ya guardadas", () => {
+  const communities = {
+    lph: { regimen: "lph", convocatorias: { ordinary: 12, urgent: 3 } },
+    association: { regimen: "asociacion", convocatorias: { ordinary: 4 } },
+  };
+  const savedNotice = { type: "ordinary", minimumDays: 8, secondCallMinutes: 45 };
+  for (const { notice, issued } of [
+    {},
+    { notice: savedNotice },
+    { notice: savedNotice, issued: true },
+  ]) {
+    const dom = new JSDOM(`<form>
+      <select name="type"><option value="meeting">Reunión</option></select>
+      <select name="communityId"><option value="lph">Comunidad</option><option value="association">Asociación</option></select>
+      <input name="publishAt" value="2027-03-28T07:00:00Z">
+      <input name="startsAt" value="2027-03-28T10:00:00+02:00">
+      <input name="endsAt" value="2027-03-28T08:30:00Z">
+      ${meetingNoticeEditorFields({ notice, community: communities.lph, issued })}
+      </form>`);
+    try {
+      const form = dom.window.document.querySelector("form");
+      const fields = form.elements;
+      const change = (name, value, event = "change") => {
+        fields[name].value = value;
+        fields[name].dispatchEvent(new dom.window.Event(event, { bubbles: true }));
+      };
+      bindMeetingNoticeEditor(form, () => communities[fields.communityId.value], {
+        notice,
+        issued,
+      });
+      assert.equal(fields.noticeMinimumDays.valueAsNumber, notice ? 8 : 12);
+      assert.equal(fields.noticeMinimumDays.min, "6");
+      if (!notice) fields.formalNotice.click();
+      const warning = dom.window.document.querySelector("#comm-notice-second-call-error");
+      assert.equal(warning.hidden, issued === true);
+      if (!issued)
+        assert.match(fields.noticeSecondCallMinutes.validationMessage, /anterior.*fin programada/);
+      change("endsAt", "2027-03-28T09:00:00Z", "input");
+      assert.equal(fields.noticeSecondCallMinutes.validationMessage, "");
+      assert.equal(warning.hidden, true);
+
+      change("communityId", "association");
+      assert.equal(fields.noticeMinimumDays.valueAsNumber, notice ? 8 : 4);
+      if (!issued) {
+        assert.equal(fields.noticeMinimumDays.min, "0");
+        change("communityId", "lph");
+        change("noticeType", "urgent");
+        assert.equal(fields.noticeMinimumDays.valueAsNumber, 3);
+        change("noticeType", "ordinary");
+        assert.equal(fields.noticeMinimumDays.valueAsNumber, notice ? 8 : 12);
+        change("noticeMinimumDays", "7", "input");
+        change("communityId", "association");
+        assert.equal(fields.noticeMinimumDays.valueAsNumber, 7);
+      }
+    } finally {
+      dom.window.close();
+    }
   }
 });

@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS communication_files (
  id TEXT PRIMARY KEY, postId TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
  kind TEXT NOT NULL, final INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL, createdBy TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_communication_files_final_minutes
+ ON communication_files(postId) WHERE kind='minutes' AND final=1;
 CREATE TABLE IF NOT EXISTS communication_audit (
  id TEXT PRIMARY KEY, postId TEXT NOT NULL, userId TEXT NOT NULL, action TEXT NOT NULL, createdAt TEXT NOT NULL
 );
@@ -250,10 +252,23 @@ CREATE TABLE IF NOT EXISTS meeting_minutes_versions (
   fileId TEXT UNIQUE REFERENCES communication_files(id) DEFERRABLE INITIALLY DEFERRED,
   publishedBy TEXT,
   publishedAt TEXT,
+  format TEXT NOT NULL DEFAULT 'plain' CHECK(format IN ('plain','html')),
   PRIMARY KEY (postId, communityId, version),
   CHECK ((fileId IS NULL AND publishedBy IS NULL AND publishedAt IS NULL)
       OR (fileId IS NOT NULL AND publishedBy IS NOT NULL AND publishedAt IS NOT NULL))
 );
+CREATE TABLE IF NOT EXISTS meeting_minutes_vote_drafts (
+ postId TEXT NOT NULL, communityId TEXT NOT NULL, version INTEGER NOT NULL, fingerprint TEXT NOT NULL,
+ PRIMARY KEY(postId,communityId,version),
+ FOREIGN KEY(postId,communityId,version)
+   REFERENCES meeting_minutes_versions(postId,communityId,version) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS meeting_minutes_vote_final (
+ postId TEXT NOT NULL REFERENCES communication_posts(id) ON DELETE CASCADE,
+ fileId TEXT PRIMARY KEY REFERENCES communication_files(id) ON DELETE CASCADE,
+ fingerprint TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_meeting_minutes_vote_final_post ON meeting_minutes_vote_final(postId);
 
 CREATE TABLE IF NOT EXISTS meeting_election_roles (
   id TEXT PRIMARY KEY, communityId TEXT NOT NULL, name TEXT NOT NULL, nameKey TEXT NOT NULL,

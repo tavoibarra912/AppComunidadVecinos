@@ -89,6 +89,7 @@ for (const width of [360, 1440]) {
     await page.getByRole("option", { name: "Todos e histórico", exact: true }).click();
     await page.getByRole("button", { name: title, exact: true }).click();
     const modal = page.getByRole("dialog", { name: title, exact: true });
+    await expect(modal.getByRole("button", { name: "Eliminar publicación" })).toHaveCount(0);
     await modal.getByRole("tab", { name: "Reunión y acta" }).click();
     await expect(modal.getByRole("heading", { name: /Convocatoria formal/ })).toBeVisible();
     const [download] = await Promise.all([
@@ -115,7 +116,13 @@ for (const width of [360, 1440]) {
     await modal.getByRole("button", { name: "Gestionar acta de texto" }).click();
     await modal.getByRole("button", { name: "Generar borrador del acta" }).click();
     const draft = modal.getByRole("textbox", { name: "Texto del acta", exact: true });
-    await expect(draft).toHaveValue(/en sala 1/i);
+    await expect(draft).toContainText(/en sala 1/i);
+    await draft.fill("Acuerdo aprobado por la junta.");
+    await draft.press("ControlOrMeta+A");
+    await modal.getByRole("button", { name: "Negrita", exact: true }).click();
+    await modal.getByRole("button", { name: "Guardar como nueva versión", exact: true }).click();
+    await expect(modal.locator("[data-minutes-version]")).toHaveValue("2");
+    await expect(draft.locator("b, strong")).toHaveText("Acuerdo aprobado por la junta.");
     page.once("dialog", (confirm) => confirm.accept());
     await modal.getByRole("button", { name: "Publicar PDF y notificar" }).click();
     await expect(

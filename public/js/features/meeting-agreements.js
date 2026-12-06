@@ -285,7 +285,7 @@ export async function mountMeetingAgreements(host, { request, postId, isCurrent 
               <label>Tipo <select name="type">${options(types)}</select></label>
               <label>Fecha del acuerdo <input type="date" name="date" value="${h(registration.date)}" required></label>
             </div>
-            <label>Acta de origen <select name="minuteId" required><option value="">Elige una versión publicada</option>${minuteOptions(publishedMinutes)}</select></label>
+            <label>Acta de origen <select name="minuteId" required><option value="">Elige una versión con el recuento actual</option>${minuteOptions(publishedMinutes.filter((file) => registration.minuteIds.includes(file.id)))}</select></label>
             <fieldset><legend>Cómo se cuenta cada opción</legend>
               ${registration.options
                 .map(

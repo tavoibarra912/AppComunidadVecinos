@@ -13,6 +13,12 @@
 // - Ley Orgánica 1/2002 (Asociaciones) art. 21: censo de socios y derechos
 //   estatutarios de voto.
 
+import {
+  MAX_NOTICE_DAYS,
+  NOTICE_TYPES,
+  noticeMinimumDays,
+} from "../public/js/features/meeting-notice-rules.js";
+
 export const LEGAL_REGIMES = Object.freeze({
   lph: "Comunidad de propietarios (LPH)",
   asociacion: "Asociación",
@@ -97,6 +103,10 @@ export const DEFAULT_LEGAL_CONFIG = Object.freeze({
 const pick = (value, allowed, fallback) =>
   Object.hasOwn(allowed, value) ? value : fallback;
 
+const isConfigBlock = (value) => value && typeof value === "object" && !Array.isArray(value);
+const isNoticeDays = (days, minimum = 0) =>
+  Number.isInteger(days) && days >= minimum && days <= MAX_NOTICE_DAYS;
+
 function text(value, max = 200) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
@@ -138,8 +148,18 @@ export function legalConfigFromValue(value) {
     source.estatutos && typeof source.estatutos === "object" && !Array.isArray(source.estatutos)
       ? source.estatutos
       : {};
+  const noticeDays = isConfigBlock(source.convocatorias) ? source.convocatorias : {};
+  const regime = pick(source.regimen, LEGAL_REGIMES, DEFAULT_LEGAL_CONFIG.regimen);
+  // Sin régimen guardado, ignora las preferencias incompatibles con el
+  // régimen por defecto. Los parches fusionados conservan el régimen para validarse.
+  const configuredNoticeTypes = Object.keys(NOTICE_TYPES).filter((type) =>
+    isNoticeDays(
+      noticeDays[type],
+      source.regimen === undefined ? noticeMinimumDays(type, regime) : 0,
+    ),
+  );
   return {
-    regimen: pick(source.regimen, LEGAL_REGIMES, DEFAULT_LEGAL_CONFIG.regimen),
+    regimen: regime,
     deudaCopropietarios: {
       expresion: pick(
         deuda.expresion,
@@ -188,6 +208,11 @@ export function legalConfigFromValue(value) {
         DEFAULT_LEGAL_CONFIG.votaciones.mayoriaOrdinaria,
       ),
     },
+    ...(configuredNoticeTypes.length && {
+      convocatorias: Object.fromEntries(
+        configuredNoticeTypes.map((type) => [type, noticeDays[type]]),
+      ),
+    }),
     estatutos: {
       referencia: text(estatutos.referencia, 200),
       fechaAprobacion: isIsoDate(estatutos.fechaAprobacion) ? estatutos.fechaAprobacion : "",
@@ -211,6 +236,7 @@ export function mergeLegalConfig(base, patch) {
     creditoTitular: { ...current.creditoTitular, ...block(incoming.creditoTitular) },
     traslados: { ...current.traslados, ...block(incoming.traslados) },
     votaciones: { ...current.votaciones, ...block(incoming.votaciones) },
+    convocatorias: { ...current.convocatorias, ...block(incoming.convocatorias) },
     estatutos: { ...current.estatutos, ...block(incoming.estatutos) },
   });
 }
@@ -225,6 +251,7 @@ export function validateLegalConfig(value) {
     "creditoTitular",
     "traslados",
     "votaciones",
+    "convocatorias",
     "estatutos",
   ])
     if (
@@ -270,6 +297,14 @@ export function validateLegalConfig(value) {
   ];
   for (const [raw, allowed, message] of checks)
     if (raw !== undefined && !Object.hasOwn(allowed, raw)) return message;
+  for (const [type, days] of Object.entries(value.convocatorias || {})) {
+    if (!Object.hasOwn(NOTICE_TYPES, type)) return "El tipo de convocatoria no es válido.";
+    if (days === null || days === "") continue;
+    // Los parches sin régimen pasan de nuevo por aquí tras fusionarlos.
+    const minimum = value.regimen === undefined ? 0 : noticeMinimumDays(type, value.regimen);
+    if (!isNoticeDays(days, minimum))
+      return `Convocatoria ${NOTICE_TYPES[type].toLowerCase()}: indica un plazo de entre ${minimum} y ${MAX_NOTICE_DAYS} días naturales o deja el campo vacío.`;
+  }
   for (const key of ["mostrarRepartoInterno", "exigirDocumento"])
     if (
       (key === "mostrarRepartoInterno"
