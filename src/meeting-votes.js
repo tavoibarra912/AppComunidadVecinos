@@ -215,6 +215,8 @@ export function updateProxyPolicy(post, actor, input) {
 }
 
 export function grantMeetingProxy(post, actor, input) {
+  if (input?.principalId !== undefined && input.principalId !== actor.id)
+    throw problem("Solo puedes delegar tu propio derecho a voto en esta junta.", 403);
   const proxyId = input?.proxyId;
   const reference = input?.reference ?? "";
   if (

@@ -185,6 +185,10 @@ test("delegación propia y revocación, aviso de acumulación y peso del delegan
     ).status,
     200,
   );
+  assert.equal(
+    (await ana(`${url}/proxies`, "POST", { principalId: names[1], proxyId: names[2] })).status,
+    403,
+  );
   const first = await ana(`${url}/proxies`, "POST", { proxyId: names[2], reference: "V-001" });
   assert.equal(first.status, 201, JSON.stringify(first.data));
   assert.equal(first.data.warning, "");

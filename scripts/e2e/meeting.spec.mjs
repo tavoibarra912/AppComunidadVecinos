@@ -114,7 +114,7 @@ for (const width of [360, 1440]) {
     await modal.getByRole("tab", { name: "Reunión y acta" }).click();
     await modal.getByRole("button", { name: "Gestionar acta de texto" }).click();
     await modal.getByRole("button", { name: "Generar borrador del acta" }).click();
-    const draft = modal.getByLabel("Texto del acta", { exact: true });
+    const draft = modal.getByRole("textbox", { name: "Texto del acta", exact: true });
     await expect(draft).toHaveValue(/en sala 1/i);
     page.once("dialog", (confirm) => confirm.accept());
     await modal.getByRole("button", { name: "Publicar PDF y notificar" }).click();
