@@ -219,8 +219,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  approveDeletionRequest: (id) =>
-    request(`/admin/users/deletion-requests/${id}/approve`, { method: "POST" }),
+  approveDeletionRequest: (id, resolutionNote) =>
+    request(`/admin/users/deletion-requests/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ resolutionNote }),
+    }),
   rejectDeletionRequest: (id, note) =>
     request(`/admin/users/deletion-requests/${id}/reject`, {
       method: "POST",

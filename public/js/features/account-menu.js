@@ -462,7 +462,13 @@ async function renderPrivacy() {
           cancelRightsRequest(request.id, typeLabels[request.type] || request.type),
         ),
       );
-    if (!rights.some((item) => item.type === "deletion" && item.state === "pending"))
+    if (
+      !rights.some(
+        (item) =>
+          item.type === "deletion" &&
+          ["pending", "processing"].includes(item.state),
+      )
+    )
       actions.append(
         privacyButton("Solicitar baja de mi cuenta", openDeletionDialog, "danger-button"),
       );

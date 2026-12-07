@@ -1285,6 +1285,7 @@ function deletionRequestItem(item) {
 const deletionApproveDialog = document.querySelector("#deletion-approve-dialog");
 const deletionApproveForm = document.querySelector("#deletion-approve-form");
 const deletionApproveMessage = document.querySelector("#deletion-approve-message");
+const deletionApproveNote = document.querySelector("#deletion-approve-note");
 const deletionApproveError = document.querySelector("#deletion-approve-error");
 const deletionApproveSubmit = document.querySelector("#deletion-approve-submit");
 const deletionRejectDialog = document.querySelector("#deletion-reject-dialog");
@@ -1307,6 +1308,8 @@ function approveDeletion(item) {
   if (!requirePermission("admin:users")) return;
   deletionTarget = item;
   deletionApproveError.textContent = "";
+  deletionApproveNote.value =
+    "La solicitud de baja ha sido aprobada y los datos personales se suprimirán conforme a la normativa aplicable.";
   deletionApproveMessage.textContent = `¿Eliminar la cuenta de «${deletionRequestLabel(item)}»? Se cerrarán sus sesiones y se borrarán sus datos de acceso y preferencias. Los recibos, cobros y registros contables se conservan.`;
   deletionApproveDialog.showModal();
   deletionApproveForm.querySelector("[data-close-deletion-dialog]")?.focus();
@@ -1329,6 +1332,7 @@ for (const button of document.querySelectorAll("[data-close-deletion-dialog]"))
 for (const dialog of [deletionApproveDialog, deletionRejectDialog])
   dialog.addEventListener("close", () => {
     deletionTarget = null;
+    deletionApproveNote.value = "";
     deletionApproveError.textContent = "";
     deletionRejectError.textContent = "";
     setDeletionBusy(deletionApproveForm, deletionApproveSubmit, false);
@@ -1361,7 +1365,11 @@ deletionFormHandler({
   submit: deletionApproveSubmit,
   errorBox: deletionApproveError,
   dialog: deletionApproveDialog,
-  action: (item) => api.approveDeletionRequest(item.id),
+  action: (item) => {
+    const resolutionNote = deletionApproveNote.value.trim();
+    if (!resolutionNote) throw new Error("Indica una constancia de aprobación.");
+    return api.approveDeletionRequest(item.id, resolutionNote);
+  },
   done: async (item) => {
     if (item.userId === state.currentUserId) {
       window.dispatchEvent(new Event("auth:expired"));
@@ -1378,7 +1386,11 @@ deletionFormHandler({
   submit: deletionRejectSubmit,
   errorBox: deletionRejectError,
   dialog: deletionRejectDialog,
-  action: (item) => api.rejectDeletionRequest(item.id, deletionRejectNote.value.trim()),
+  action: (item) => {
+    const note = deletionRejectNote.value.trim();
+    if (!note) throw new Error("Indica el motivo del rechazo.");
+    return api.rejectDeletionRequest(item.id, note);
+  },
   done: async () => {
     toast("Solicitud de baja rechazada.");
     await renderDeletionRequests();

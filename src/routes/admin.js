@@ -143,8 +143,19 @@ router.get("/users/deletion-requests", (_req, res) =>
   res.json({ requests: listDeletionRequests() }),
 );
 router.post("/users/deletion-requests/:id/approve", async (req, res, next) => {
+  const resolutionNote = req.body?.resolutionNote;
+  if (
+    typeof resolutionNote !== "string" ||
+    !resolutionNote.trim() ||
+    resolutionNote.length > 500
+  )
+    return res.status(400).json({ error: "Indica una constancia de aprobación de hasta 500 caracteres." });
   try {
-    res.json(await approveDeletionRequest(req.params.id, req.user));
+    res.json(
+      await approveDeletionRequest(req.params.id, req.user, {
+        resolutionNote: resolutionNote.trim(),
+      }),
+    );
   } catch (error) {
     if (error.status) res.status(error.status).json({ error: error.message });
     else next(error);

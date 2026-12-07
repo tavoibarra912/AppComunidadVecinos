@@ -145,6 +145,13 @@ test("la administración rechaza con una nota que el titular puede leer", async 
   const admin = await signin("super_admin");
   const cookie = await signin("urusp1");
   const pending = await request("/auth/deletion-request", undefined, undefined, cookie);
+  const missingNote = await request(
+    `/admin/users/deletion-requests/${pending.data.request.id}/reject`,
+    "POST",
+    { note: " " },
+    admin,
+  );
+  assert.equal(missingNote.status, 400);
   const rejected = await request(
     `/admin/users/deletion-requests/${pending.data.request.id}/reject`,
     "POST",
@@ -170,7 +177,7 @@ test("no se puede aprobar la baja de una cuenta con perfil de propietario", asyn
   const blocked = await request(
     `/admin/users/deletion-requests/${created.data.request.id}/approve`,
     "POST",
-    undefined,
+    { resolutionNote: "La baja no puede aprobarse mientras haya un perfil asociado." },
     admin,
   );
   assert.equal(blocked.status, 409);
@@ -191,7 +198,7 @@ test("no se puede aprobar la baja del último superadministrador", async () => {
   const blocked = await request(
     `/admin/users/deletion-requests/${created.data.request.id}/approve`,
     "POST",
-    undefined,
+    { resolutionNote: "La baja no puede aprobarse si es el último superadministrador." },
     cookie,
   );
   assert.equal(blocked.status, 409);
@@ -239,14 +246,28 @@ test("aprobar la baja elimina la cuenta, sus sesiones y sus datos de recuperaci�
   assert.equal(created.status, 201);
 
   const admin = await signin("super_admin");
-  const approved = await request(
+  const missingNote = await request(
     `/admin/users/deletion-requests/${created.data.request.id}/approve`,
     "POST",
     undefined,
     admin,
   );
+  assert.equal(missingNote.status, 400);
+  const approved = await request(
+    `/admin/users/deletion-requests/${created.data.request.id}/approve`,
+    "POST",
+    {
+      resolutionNote:
+        "La solicitud de baja ha sido aprobada y los datos personales se suprimirán conforme a la normativa aplicable.",
+    },
+    admin,
+  );
   assert.equal(approved.status, 200);
   assert.deepEqual(approved.data, { ok: true });
+  assert.equal(
+    requestRow(created.data.request.id).resolutionNote,
+    "La solicitud de baja ha sido aprobada y los datos personales se suprimirán conforme a la normativa aplicable.",
+  );
 
   assert.equal(userRow("user-urusp1"), undefined);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sessions WHERE userId='user-urusp1'").get().n, 0);

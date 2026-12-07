@@ -363,13 +363,15 @@ export async function approveDeletionRequest(
 
 /** Rechaza la solicitud sin tocar la cuenta. La nota se muestra al titular. */
 export function rejectDeletionRequest(id, actor, note = "") {
+  const resolutionNote = shortText(note);
+  if (!resolutionNote) throw fail("Indica el motivo del rechazo.", 400);
   const request = db.prepare("SELECT * FROM account_deletion_requests WHERE id=?").get(id);
   if (!request) throw fail("Solicitud de baja no encontrada.", 404);
   if (!["pending", "processing"].includes(request.state))
     throw fail("La solicitud ya no está pendiente.", 409);
   db.prepare(
     "UPDATE account_deletion_requests SET state='rejected',resolvedAt=?,resolvedBy=?,resolutionNote=? WHERE id=?",
-  ).run(nowIso(), actor?.id || "", shortText(note), request.id);
+  ).run(nowIso(), actor?.id || "", resolutionNote, request.id);
   recordAudit({
     actor,
     action: "users.deletion-rejected",
