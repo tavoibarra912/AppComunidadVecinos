@@ -657,7 +657,7 @@ async function renderPrivacyRights() {
     if (!requests.length) {
       const row = document.createElement("tr");
       const cell = document.createElement("td");
-      cell.colSpan = 6;
+      cell.colSpan = 7;
       cell.textContent = "No hay solicitudes registradas.";
       row.append(cell);
       table.append(row);
@@ -676,6 +676,15 @@ async function renderPrivacyRights() {
       const values = [
         account,
         request.type,
+        [
+          request.details || "",
+          request.resolutionNote ? `Respuesta: ${request.resolutionNote}` : "",
+          request.resolvedAt
+            ? `Cerrada: ${new Date(request.resolvedAt).toLocaleDateString("es-ES")}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n") || "-",
         request.state,
         new Date(request.requestedAt).toLocaleDateString("es-ES"),
         deadline,
@@ -687,27 +696,40 @@ async function renderPrivacyRights() {
       }
       const action = document.createElement("td");
       if (["pending", "processing"].includes(request.state)) {
-        const processButton = document.createElement("button");
-        processButton.type = "button";
-        processButton.className = "secondary-button";
-        processButton.textContent = "Tramitar";
-        processButton.addEventListener("click", async () => {
-          await api.resolvePrivacyRightsRequest(request.id, { state: "processing" });
-          await renderPrivacyRights();
-        });
-        const resolveButton = document.createElement("button");
-        resolveButton.type = "button";
-        resolveButton.className = "secondary-button";
-        resolveButton.textContent = "Resolver";
-        resolveButton.addEventListener("click", async () => {
-          const note = window.prompt("Constancia de la respuesta", "") || "";
-          await api.resolvePrivacyRightsRequest(request.id, {
-            state: "resolved",
-            resolutionNote: note,
+        const makeAction = (label, state) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary-button";
+          button.textContent = label;
+          button.addEventListener("click", async () => {
+            const resolutionNote =
+              state === "rejected" || state === "resolved"
+                ? window.prompt("Constancia o motivo", "")
+                : "";
+            if (resolutionNote === null) return;
+            try {
+              await api.resolvePrivacyRightsRequest(request.id, { state, resolutionNote });
+              toast("Estado de la solicitud actualizado.");
+              await renderPrivacyRights();
+            } catch (error) {
+              toast(error.message, "warning");
+            }
           });
-          await renderPrivacyRights();
-        });
-        action.append(processButton, resolveButton);
+          return button;
+        };
+        if (request.type === "deletion") {
+          action.append(
+            makeAction("Tramitar", "processing"),
+            makeAction("Aprobar baja", "resolved"),
+            makeAction("Rechazar", "rejected"),
+          );
+        } else {
+          action.append(
+            makeAction("Tramitar", "processing"),
+            makeAction("Resolver", "resolved"),
+            makeAction("Rechazar", "rejected"),
+          );
+        }
       }
       row.append(action);
       table.append(row);
@@ -715,7 +737,7 @@ async function renderPrivacyRights() {
   } catch (error) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 6;
+    cell.colSpan = 7;
     cell.textContent = `No se pudieron cargar las solicitudes: ${error.message}`;
     row.append(cell);
     table.append(row);

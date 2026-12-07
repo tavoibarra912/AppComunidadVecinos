@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { state, ROLE_LABELS, hasPermission } from "../state.js";
+import { state, ROLE_LABELS, hasPermission, getCurrentUser } from "../state.js";
 import { toast } from "../utils.js";
 import { accountView } from "../account-view.js";
 import { navigateToSection } from "./navigation.js";
@@ -341,15 +341,15 @@ window.addEventListener("auth:expired", () => {
   privacyNotifiedVersion = null;
 });
 
-async function cancelDeletion() {
-  if (!confirm("¿Cancelar tu solicitud de baja? Tu cuenta seguirá activa.")) return;
+async function cancelRightsRequest(id, type) {
+  if (!confirm(`¿Cancelar tu solicitud de ${type}?`)) return;
   try {
-    await api.cancelDeletion();
+    await api.cancelRightsRequest(id);
   } catch (error) {
     toast(error.message, "warning");
     return;
   }
-  toast("Solicitud de baja cancelada.");
+  toast("Solicitud cancelada.");
   await renderPrivacy();
 }
 
@@ -373,18 +373,25 @@ async function downloadMyData() {
 }
 
 async function rectifyOwnContact() {
-  const email = window.prompt("Email de contacto", state.currentUser?.email || "");
-  if (email === null) return;
-  const phone = window.prompt("Teléfono", "");
-  if (phone === null) return;
-  const address = window.prompt("Dirección", "");
-  if (address === null) return;
+  const user = getCurrentUser();
+  const fields = [
+    ["email", "Email", user?.email || ""],
+    ["phone", "Teléfono", user?.phone || ""],
+    ["otherPhone", "Teléfono alternativo", user?.otherPhone || ""],
+    ["address", "Dirección", user?.address || ""],
+    ["province", "Provincia", user?.province || ""],
+    ["city", "Ciudad", user?.city || ""],
+    ["postalCode", "Código postal", user?.postalCode || ""],
+  ];
+  const contact = {};
+  for (const [key, label, value] of fields) {
+    const updated = window.prompt(label, value);
+    if (updated === null) return;
+    contact[key] = updated.trim();
+  }
   try {
-    await api.updateAccountContact({
-      email: email.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-    });
+    await api.updateAccountContact(contact);
+    if (user) Object.assign(user, contact);
     toast("Datos de contacto rectificados y registrados.");
   } catch (error) {
     toast(error.message, "warning");
@@ -412,7 +419,7 @@ async function renderPrivacy() {
   const actions = document.querySelector("#account-privacy-actions");
   if (!status || !actions) return;
   void renderPrivacyNoticeStatus();
-  status.textContent = "Cargando tu situación de baja…";
+  status.textContent = "Cargando tus solicitudes de derechos…";
   actions.replaceChildren(privacyButton("Descargar mis datos", downloadMyData));
   actions.append(
     privacyButton("Rectificar datos de contacto", rectifyOwnContact),
@@ -420,42 +427,51 @@ async function renderPrivacy() {
   );
   try {
     const rights = (await api.getRightsRequests()).requests || [];
-    const active = rights.find((request) => ["pending", "processing"].includes(request.state));
-    if (active) {
-      status.textContent =
-        `Derecho "${active.type}" solicitado el ${accountDate(active.requestedAt)}. ` +
-        `Estado: ${active.state === "processing" ? "en tramitación" : "pendiente"}; ` +
-        `plazo: ${accountDate(active.deadline)}${active.overdue ? " (vencido)" : ""}.`;
+    const typeLabels = {
+      access: "acceso",
+      portability: "portabilidad",
+      rectification: "rectificación",
+      deletion: "supresión",
+      opposition: "oposición",
+      restriction: "limitación",
+    };
+    const stateLabels = {
+      pending: "pendiente",
+      processing: "en tramitación",
+      resolved: "resuelta",
+      rejected: "rechazada",
+      cancelled: "cancelada",
+    };
+    if (rights.length) {
+      status.textContent = rights
+        .map((request) => {
+          const result = request.resolutionNote ? ` Respuesta: ${request.resolutionNote}` : "";
+          const resolved = request.resolvedAt
+            ? ` Fecha de respuesta: ${accountDate(request.resolvedAt)}.`
+            : "";
+          const deadline = request.deadline
+            ? ` Plazo: ${accountDate(request.deadline)}${request.overdue ? " (vencido)" : ""}.`
+            : "";
+          return `${typeLabels[request.type] || request.type}: ${stateLabels[request.state] || request.state}, solicitado el ${accountDate(request.requestedAt)}.${deadline}${resolved}${result}`;
+        })
+        .join(" ");
     }
+    for (const request of rights.filter((item) => ["pending", "processing"].includes(item.state)))
+      actions.append(
+        privacyButton(`Cancelar solicitud de ${typeLabels[request.type] || request.type}`, () =>
+          cancelRightsRequest(request.id, typeLabels[request.type] || request.type),
+        ),
+      );
+    if (!rights.some((item) => item.type === "deletion" && item.state === "pending"))
+      actions.append(
+        privacyButton("Solicitar baja de mi cuenta", openDeletionDialog, "danger-button"),
+      );
+    if (!rights.length)
+      status.textContent =
+        "Puedes ejercer tus derechos RGPD o pedir la eliminación de tu cuenta. Los recibos, cobros y registros contables se conservan mientras la ley lo exija.";
   } catch (error) {
-    console.warn("[privacy] no se pudieron consultar las solicitudes:", error.message);
-  }
-  let request = null;
-  try {
-    request = (await api.getDeletionRequest()).request || null;
-  } catch (error) {
-    status.textContent = `No se pudo consultar tu situación de baja: ${error.message}`;
+    status.textContent = `No se pudieron consultar tus solicitudes: ${error.message}`;
     return;
-  }
-  if (!request || request.state === "cancelled") {
-    status.textContent = request
-      ? `Cancelaste tu solicitud de baja del ${accountDate(request.requestedAt)}. Puedes enviar una nueva cuando quieras.`
-      : "Puedes pedir la eliminación de tu cuenta y de tus datos personales. La administración revisa la solicitud; los recibos, cobros y registros contables se conservan mientras la ley lo exija.";
-    actions.append(
-      privacyButton("Solicitar baja de mi cuenta", openDeletionDialog, "danger-button"),
-    );
-    return;
-  }
-  if (request.state === "pending") {
-    status.textContent = `Solicitud de baja enviada el ${accountDate(request.requestedAt)}. Plazo de respuesta: ${accountDate(request.deadline)}${request.overdue ? " (vencido; reclama a la administración)" : ""}. Puedes cancelarla mientras siga pendiente.`;
-    actions.append(privacyButton("Cancelar solicitud de baja", cancelDeletion));
-    return;
-  }
-  if (request.state === "rejected") {
-    status.textContent = `Tu solicitud del ${accountDate(request.requestedAt)} fue rechazada${request.resolutionNote ? `: ${request.resolutionNote}` : "."} Puedes enviar una nueva solicitud o consultar a la administración.`;
-    actions.append(
-      privacyButton("Volver a solicitar la baja", openDeletionDialog, "danger-button"),
-    );
   }
 }
 

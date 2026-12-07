@@ -59,6 +59,7 @@ router.post("/rights-requests", requireSession, (req, res, next) => {
         user: req.user,
         type: req.body?.type,
         details: req.body?.details,
+        password: req.body?.password,
         req,
       }),
     });

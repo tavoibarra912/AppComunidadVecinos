@@ -71,6 +71,12 @@ export function exportPersonalData(user) {
       nombre: user.nombre,
       apellido: user.apellido,
       email: user.email,
+      telefono: user.phone || "",
+      telefonoAlternativo: user.otherPhone || "",
+      direccion: user.address || "",
+      provincia: user.province || "",
+      ciudad: user.city || "",
+      codigoPostal: user.postalCode || "",
       rol: user.rol,
     },
     consentimientos: {

@@ -69,7 +69,10 @@ function requestFromRow(row) {
     state: row.state,
     requestedAt: row.requestedAt,
     deadline,
-    overdue: row.state === "pending" && !!deadline && Date.parse(deadline) < Date.now(),
+    overdue:
+      ["pending", "processing"].includes(row.state) &&
+      !!deadline &&
+      Date.parse(deadline) < Date.now(),
     resolvedAt: row.resolvedAt,
     resolutionNote: row.resolutionNote,
     // La cuenta puede haberse eliminado ya: el LEFT JOIN deja estos campos vacíos.
@@ -94,7 +97,8 @@ export function latestDeletionRequest(userId) {
 export function listDeletionRequests() {
   return db
     .prepare(
-      `SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.state='pending' ORDER BY r.requestedAt, r.id`,
+      `SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM}
+       WHERE r.state IN ('pending','processing') ORDER BY r.requestedAt, r.id`,
     )
     .all()
     .map(requestFromRow);
@@ -102,29 +106,42 @@ export function listDeletionRequests() {
 
 export function requestAccountDeletion({ user, reason = "" }) {
   if (!user) throw fail("Inicia sesión para solicitar la baja.", 401);
-  if (
-    db
-      .prepare("SELECT 1 FROM account_deletion_requests WHERE userId=? AND state='pending'")
-      .get(user.id)
-  )
-    throw fail("Ya tienes una solicitud de baja pendiente de revisión.", 409);
   const id = crypto.randomUUID();
-  db.prepare(
-    "INSERT INTO account_deletion_requests (id,userId,reason,state,requestedAt) VALUES (?,?,?,'pending',?)",
-  ).run(id, user.id, shortText(reason), nowIso());
-  recordAudit({
-    actor: user,
-    action: "users.deletion-requested",
-    resourceType: "user",
-    resourceId: user.id,
-  });
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM account_deletion_requests WHERE userId=? AND state IN ('pending','processing')",
+        )
+        .get(user.id)
+    )
+      throw fail("Ya tienes una solicitud de baja pendiente de revisión.", 409);
+    db.prepare(
+      "INSERT INTO account_deletion_requests (id,userId,reason,state,requestedAt) VALUES (?,?,?,'pending',?)",
+    ).run(id, user.id, shortText(reason), nowIso());
+    recordAudit({
+      actor: user,
+      action: "users.deletion-requested",
+      resourceType: "user",
+      resourceId: user.id,
+    });
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
   return latestDeletionRequest(user.id);
 }
 
-export function cancelAccountDeletion({ user }) {
+export function cancelAccountDeletion({ user, requestId = "" }) {
   const pending = db
-    .prepare("SELECT id FROM account_deletion_requests WHERE userId=? AND state='pending'")
-    .get(user.id);
+    .prepare(
+      `SELECT id FROM account_deletion_requests
+       WHERE userId=? AND state IN ('pending','processing')${requestId ? " AND id=?" : ""}
+       ORDER BY requestedAt DESC,id DESC LIMIT 1`,
+    )
+    .get(...(requestId ? [user.id, requestId] : [user.id]));
   if (!pending) throw fail("No tienes ninguna solicitud de baja pendiente.", 409);
   db.prepare(
     "UPDATE account_deletion_requests SET state='cancelled',resolvedAt=?,resolvedBy=? WHERE id=?",
@@ -295,7 +312,7 @@ function transaction(work) {
 async function runDeletion(
   user,
   actor,
-  { origin, request = null, purgeReports = purgeIssueReports } = {},
+  { origin, request = null, resolutionNote = "", purgeReports = purgeIssueReports } = {},
 ) {
   assertDeletable(user);
   await purgeReportHistory(user, purgeReports);
@@ -304,8 +321,9 @@ async function runDeletion(
     if (!request) return;
     // El motivo puede contener datos personales: se descarta al suprimir la cuenta.
     db.prepare(
-      "UPDATE account_deletion_requests SET state='approved',resolvedAt=?,resolvedBy=?,reason='' WHERE id=?",
-    ).run(nowIso(), actor?.id || "", request.id);
+      `UPDATE account_deletion_requests
+       SET state='approved',resolvedAt=?,resolvedBy=?,reason='',resolutionNote=? WHERE id=?`,
+    ).run(nowIso(), actor?.id || "", shortText(resolutionNote), request.id);
   });
   recordAudit({
     actor,
@@ -324,12 +342,22 @@ export async function deleteAccount(userId, { actor = null, purgeReports } = {})
 }
 
 /** Aprueba una solicitud: borra la cuenta y cierra la solicitud en la misma transacción. */
-export async function approveDeletionRequest(id, actor, { purgeReports } = {}) {
+export async function approveDeletionRequest(
+  id,
+  actor,
+  { purgeReports, resolutionNote = "" } = {},
+) {
   const request = db.prepare("SELECT * FROM account_deletion_requests WHERE id=?").get(id);
   if (!request) throw fail("Solicitud de baja no encontrada.", 404);
-  if (request.state !== "pending") throw fail("La solicitud ya no está pendiente.", 409);
+  if (!["pending", "processing"].includes(request.state))
+    throw fail("La solicitud ya no está pendiente.", 409);
   const user = db.prepare("SELECT * FROM users WHERE id=?").get(request.userId);
-  await runDeletion(user, actor, { origin: "baja-rgpd", request, purgeReports });
+  await runDeletion(user, actor, {
+    origin: "baja-rgpd",
+    request,
+    resolutionNote,
+    purgeReports,
+  });
   return { ok: true };
 }
 
@@ -337,7 +365,8 @@ export async function approveDeletionRequest(id, actor, { purgeReports } = {}) {
 export function rejectDeletionRequest(id, actor, note = "") {
   const request = db.prepare("SELECT * FROM account_deletion_requests WHERE id=?").get(id);
   if (!request) throw fail("Solicitud de baja no encontrada.", 404);
-  if (request.state !== "pending") throw fail("La solicitud ya no está pendiente.", 409);
+  if (!["pending", "processing"].includes(request.state))
+    throw fail("La solicitud ya no está pendiente.", 409);
   db.prepare(
     "UPDATE account_deletion_requests SET state='rejected',resolvedAt=?,resolvedBy=?,resolutionNote=? WHERE id=?",
   ).run(nowIso(), actor?.id || "", shortText(note), request.id);

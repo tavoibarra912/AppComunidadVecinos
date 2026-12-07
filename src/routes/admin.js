@@ -164,10 +164,10 @@ router.post("/users/deletion-requests/:id/reject", (req, res, next) => {
 router.get("/users/privacy-rights-requests", (_req, res) =>
   res.json({ requests: listAllPrivacyRightsRequests() }),
 );
-router.post("/users/privacy-rights-requests/:id/resolve", (req, res, next) => {
+router.post("/users/privacy-rights-requests/:id/resolve", async (req, res, next) => {
   try {
     res.json({
-      request: resolvePrivacyRightsRequest({
+      request: await resolvePrivacyRightsRequest({
         requestId: req.params.id,
         state: req.body?.state,
         resolutionNote: req.body?.resolutionNote,

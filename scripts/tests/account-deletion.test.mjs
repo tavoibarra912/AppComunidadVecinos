@@ -637,6 +637,14 @@ test("derechos RGPD: crea solicitudes, aplica plazo y permite rectificar solo co
     "28001",
     id,
   );
+  db.prepare("INSERT INTO tenants (id,name,surname,email,phone,userId) VALUES (?,?,?,?,?,?)").run(
+    "rights-tenant",
+    "Persona",
+    "Inquilina",
+    "derechos-rgpd@example.test",
+    "600111222",
+    id,
+  );
 
   const created = await request(
     "/auth/rights-requests",
@@ -675,11 +683,29 @@ test("derechos RGPD: crea solicitudes, aplica plazo y permite rectificar solo co
   assert.equal(owner.address, "Calle Nueva 4");
   assert.equal(owner.postalCode, "28002");
   assert.equal(owner.dni, "11111111H", "El DNI no debe ser rectificable por autoservicio");
+  const tenant = db.prepare("SELECT * FROM tenants WHERE id='rights-tenant'").get();
+  assert.equal(tenant.email, "nuevo-contacto@example.test");
+  assert.equal(tenant.phone, "600222333");
+  assert.equal(tenant.address, "Calle Nueva 4");
+  assert.equal(tenant.postalCode, "28002");
+  const user = userRow(id);
+  assert.equal(user.email, "nuevo-contacto@example.test");
+  assert.equal(user.phone, "600222333");
+  assert.equal(user.address, "Calle Nueva 4");
 
   const invalid = await request("/auth/account-contact", "PUT", { postalCode: "mal" }, cookie);
   assert.equal(invalid.status, 400);
+  const tampered = await request("/auth/account-contact", "PUT", { dni: "22222222J" }, cookie);
+  assert.equal(tampered.status, 400);
 
   const adminCookie = await signin("super_admin");
+  const missingRejectionReason = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "rejected" },
+    adminCookie,
+  );
+  assert.equal(missingRejectionReason.status, 400);
   const resolved = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
     "POST",
@@ -688,4 +714,106 @@ test("derechos RGPD: crea solicitudes, aplica plazo y permite rectificar solo co
   );
   assert.equal(resolved.status, 200);
   assert.equal(resolved.data.request.state, "resolved");
+});
+
+test("la bandeja unificada incluye bajas y tramita su rechazo con motivo", async () => {
+  const adminCookie = await signin("super_admin");
+  const id = await createUser(adminCookie, "baja-unificada");
+  const userSession = await request("/auth/signin", "POST", {
+    usuario: "baja-unificada",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(userSession.status, 200);
+  const unauthenticatedRequest = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "deletion", password: "incorrecta" },
+    userSession.cookie,
+  );
+  assert.equal(unauthenticatedRequest.status, 401);
+  const created = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "deletion", password: "clave-de-prueba-123", details: "Solicitud unificada" },
+    userSession.cookie,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.request.type, "deletion");
+  assert.equal(
+    (
+      await request(
+        "/admin/users/privacy-rights-requests",
+        undefined,
+        undefined,
+        userSession.cookie,
+      )
+    ).status,
+    403,
+  );
+  assert.ok(
+    (
+      await request("/auth/rights-requests", undefined, undefined, userSession.cookie)
+    ).data.requests.some((item) => item.id === created.data.request.id && item.type === "deletion"),
+  );
+  const foreignCancel = await request(
+    "/auth/rights-requests/not-owned-request",
+    "DELETE",
+    undefined,
+    userSession.cookie,
+  );
+  assert.equal(foreignCancel.status, 404);
+  assert.ok(
+    db
+      .prepare(
+        "SELECT 1 FROM access_audit WHERE action='privacy.rights-cancel-denied' AND resourceId=?",
+      )
+      .get("not-owned-request"),
+  );
+  const visible = await request(
+    "/admin/users/privacy-rights-requests",
+    undefined,
+    undefined,
+    adminCookie,
+  );
+  assert.equal(visible.status, 200);
+  assert.ok(visible.data.requests.some((item) => item.id === created.data.request.id));
+
+  const processing = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "processing" },
+    adminCookie,
+  );
+  assert.equal(processing.status, 200);
+  assert.equal(processing.data.request.state, "processing");
+  const rejected = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "rejected", resolutionNote: "Falta desvincular el perfil asociado." },
+    adminCookie,
+  );
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.data));
+  assert.equal(rejected.data.request.state, "rejected");
+  assert.equal(userRow(id) !== undefined, true);
+});
+
+test("rectificación de contacto persiste en la cuenta sin fichas vinculadas", async () => {
+  const admin = await signin("super_admin");
+  const id = await createUser(admin, "contacto-sin-ficha");
+  const session = await request("/auth/signin", "POST", {
+    usuario: "contacto-sin-ficha",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(session.status, 200);
+  const updated = await request(
+    "/auth/account-contact",
+    "PUT",
+    { email: "solo-cuenta@example.test", phone: "600555666", address: "Calle Sin Ficha 2" },
+    session.cookie,
+  );
+  assert.equal(updated.status, 200, JSON.stringify(updated.data));
+  const user = userRow(id);
+  assert.equal(user.email, "solo-cuenta@example.test");
+  assert.equal(user.phone, "600555666");
+  assert.equal(user.address, "Calle Sin Ficha 2");
 });

@@ -138,7 +138,12 @@ db.exec(`
     deposit TEXT NOT NULL DEFAULT '',
     emergencyPhone TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '',
+    otherPhone TEXT NOT NULL DEFAULT '',
     email TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    province TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    postalCode TEXT NOT NULL DEFAULT '',
     contractStart TEXT NOT NULL DEFAULT '',
     contractEnd TEXT NOT NULL DEFAULT '',
     authorizations TEXT NOT NULL DEFAULT '[]',
@@ -214,6 +219,12 @@ db.exec(`
     apellido TEXT NOT NULL DEFAULT '',
     usuario TEXT NOT NULL,
     email TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    otherPhone TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    province TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    postalCode TEXT NOT NULL DEFAULT '',
     rol TEXT NOT NULL DEFAULT 'consulta',
     activo INTEGER NOT NULL DEFAULT 1,
     creadoEn TEXT NOT NULL DEFAULT (datetime('now'))
@@ -273,6 +284,12 @@ ensureColumns("users", {
   ssoId: "TEXT NOT NULL DEFAULT ''",
   resetToken: "TEXT NOT NULL DEFAULT ''",
   resetTokenExpira: "TEXT NOT NULL DEFAULT ''",
+  phone: "TEXT NOT NULL DEFAULT ''",
+  otherPhone: "TEXT NOT NULL DEFAULT ''",
+  address: "TEXT NOT NULL DEFAULT ''",
+  province: "TEXT NOT NULL DEFAULT ''",
+  city: "TEXT NOT NULL DEFAULT ''",
+  postalCode: "TEXT NOT NULL DEFAULT ''",
 });
 
 ensureColumns("owners", {
@@ -1173,6 +1190,11 @@ if (
 }
 
 ensureColumns("tenants", {
+  otherPhone: "TEXT NOT NULL DEFAULT ''",
+  address: "TEXT NOT NULL DEFAULT ''",
+  province: "TEXT NOT NULL DEFAULT ''",
+  city: "TEXT NOT NULL DEFAULT ''",
+  postalCode: "TEXT NOT NULL DEFAULT ''",
   phoneVerified: "INTEGER NOT NULL DEFAULT 0",
   phoneVerifiedAt: "TEXT NOT NULL DEFAULT ''",
   emailVerified: "INTEGER NOT NULL DEFAULT 0",
@@ -1471,7 +1493,12 @@ export function tenantFromRow(row) {
     deposit: row.deposit,
     emergencyPhone: row.emergencyPhone,
     phone: row.phone,
+    otherPhone: row.otherPhone || "",
     email: row.email,
+    address: row.address || "",
+    province: row.province || "",
+    city: row.city || "",
+    postalCode: row.postalCode || "",
     contractStart: row.contractStart,
     contractEnd: row.contractEnd,
     authorizations: parseJson(row.authorizations, []),
