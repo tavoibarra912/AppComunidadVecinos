@@ -1493,9 +1493,8 @@ async function downloadCompletePackage(button) {
   }
 }
 
-function printActiveReport() {
-  const report = REPORTS[activeReportIndex];
-  if (!report) return;
+function printActiveReport(report) {
+  if (!report || !canExportReport(report)) return;
   const sheet = document.createElement("div");
   sheet.className = "reports-print-sheet";
 
@@ -1580,6 +1579,10 @@ function printActiveReport() {
   window.addEventListener("afterprint", cleanup, { once: true });
   window.print();
   setTimeout(cleanup, 60000);
+}
+
+function canExportReport(report) {
+  return hasPermission("export:read") && hasPermission(report.exportPermission || "reports:export");
 }
 
 export function renderInformesPage() {
@@ -1710,9 +1713,10 @@ export function renderInformesPage() {
   toolbar.appendChild(searchInput);
 
   // Botón de exportación
+  const exportPermission = report.exportPermission || "reports:export";
   const exportBtn = createExportDropdown({
     tableId: report.id,
-    permission: report.exportPermission || "reports:export",
+    permission: exportPermission,
     getView: () => dataTableInstance?.getExportState(),
     getFilters: () =>
       Object.fromEntries(
@@ -1733,8 +1737,8 @@ export function renderInformesPage() {
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />' +
     '<rect x="6" y="14" width="12" height="8" /></svg>';
-  printBtn.addEventListener("click", printActiveReport);
-  toolbar.appendChild(printBtn);
+  printBtn.addEventListener("click", () => printActiveReport(report));
+  if (canExportReport(report)) toolbar.appendChild(printBtn);
 
   if (hasPermission("export:read")) {
     const packageBtn = document.createElement("button");
