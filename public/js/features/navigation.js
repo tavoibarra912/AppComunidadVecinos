@@ -33,6 +33,9 @@ async function loadNavModule(name) {
     case "communication":
       mod = await import("./communication.js");
       break;
+    case "incidents":
+      mod = await import("./incidents.js");
+      break;
     case "fees":
       mod = await import("./fees.js");
       break;
@@ -71,6 +74,10 @@ async function getRenderProperties() {
 async function getRenderCommunication() {
   const mod = await loadNavModule("communication");
   return mod.renderCommunication;
+}
+async function getRenderIncidents() {
+  const mod = await loadNavModule("incidents");
+  return mod.renderIncidentsPage;
 }
 async function getRenderFeesPage() {
   const mod = await loadNavModule("fees");
@@ -111,6 +118,7 @@ const ROUTES = {
   cuotas: "/cuotas",
   informes: "/informes",
   comunicacion: "/comunicacion",
+  incidencias: "/incidencias",
   ayuda: "/ayuda",
 };
 
@@ -176,7 +184,12 @@ const navCuotas = document.querySelector("#nav-cuotas");
 const mobileNavCuotas = document.querySelector("#mobile-nav-cuotas");
 const navInformes = document.querySelector("#nav-informes");
 const mobileNavInformes = document.querySelector("#mobile-nav-informes");
-const helpLinks = [document.querySelector("#nav-ayuda"), document.querySelector("#mobile-nav-ayuda")];
+const navIncidencias = document.querySelector("#nav-incidencias");
+const mobileNavIncidencias = document.querySelector("#mobile-nav-incidencias");
+const helpLinks = [
+  document.querySelector("#nav-ayuda"),
+  document.querySelector("#mobile-nav-ayuda"),
+];
 const helpLoginScreen = document.querySelector("#login-screen");
 const mobileNavInquilinos = document.querySelector("#mobile-nav-inquilinos");
 const sidebarLabel = document.querySelector("#sidebar-label");
@@ -204,6 +217,7 @@ const SECTION_IDS = {
   administracion: "#administracion",
   cuotas: "#cuotas",
   informes: "#informes",
+  incidencias: "#incidencias",
   ayuda: "#ayuda",
 };
 
@@ -217,6 +231,14 @@ function updateHelpLinks(visible) {
   for (const link of helpLinks) {
     if (link) link.hidden = !visible;
   }
+}
+
+function canAccessIncidents() {
+  return (
+    hasPermission("community:read") ||
+    hasPermission("community:manage") ||
+    hasPermission("property:read")
+  );
 }
 
 function hasHelpSession() {
@@ -277,6 +299,9 @@ export function applyRoleUI() {
     if (link) link.hidden = !hasPermission("tenant:read");
   const canReadReports = hasPermission("reports:read");
   for (const link of [navInformes, mobileNavInformes]) if (link) link.hidden = !canReadReports;
+  const canReadIncidents = canAccessIncidents();
+  for (const link of [navIncidencias, mobileNavIncidencias])
+    if (link) link.hidden = !canReadIncidents;
   if (comHeadingEyebrow)
     comHeadingEyebrow.textContent = isOwner
       ? account.communities.length
@@ -332,6 +357,7 @@ function hideAllSections() {
     getSec("administracion"),
     getSec("cuotas"),
     getSec("informes"),
+    getSec("incidencias"),
     getSec("ayuda"),
   ];
   const commSection = communicationSection();
@@ -365,6 +391,8 @@ function clearActiveNav() {
     mobileNavCuotas,
     navInformes,
     mobileNavInformes,
+    navIncidencias,
+    mobileNavIncidencias,
     ...helpLinks,
   ];
   for (const el of navLinks) {
@@ -513,6 +541,17 @@ export async function handleRouting({ refreshHelp = false, focusHelp = false } =
       document.title = brandTitle();
       const renderComm = await getRenderCommunication();
       renderComm();
+      break;
+    }
+    case "incidencias": {
+      if (!canAccessIncidents()) {
+        navigateToRoute("home", true);
+        return;
+      }
+      showSection(getSec("incidencias"), [navIncidencias, mobileNavIncidencias]);
+      document.title = `Incidencias · ${brandTitle()}`;
+      const renderIncidents = await getRenderIncidents();
+      renderIncidents();
       break;
     }
     case "administracion": {
@@ -666,6 +705,9 @@ for (const link of [navInquilinos, mobileNavInquilinos]) {
 
 for (const link of [navCuotas, mobileNavCuotas])
   link?.addEventListener("click", handleNavClick("cuotas"));
+
+for (const link of [navIncidencias, mobileNavIncidencias])
+  link?.addEventListener("click", handleNavClick("incidencias"));
 
 for (const link of [navAdministracion, mobileNavAdministracion])
   link?.addEventListener("click", handleNavClick("administracion"));

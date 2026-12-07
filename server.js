@@ -154,6 +154,7 @@ const SPA_ROUTES = [
   "/administracion",
   "/cuotas",
   "/informes",
+  "/incidencias",
   "/comunicacion",
   "/ayuda",
 ];

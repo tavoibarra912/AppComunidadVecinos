@@ -51,6 +51,11 @@ test("exportación: inventario define permisos, ámbito, columnas, formatos y l�
         item.limits[format].rows > 0 && item.limits[format].bytes > 0 && item.limits[format].ms > 0,
       );
     }
+    if (item.id.startsWith("report_")) {
+      assert.ok(item.formulas && item.units, `${item.id} formula and unit`);
+      assert.ok(item.authorizedRoles?.length, `${item.id} authorized roles`);
+      assert.ok(Array.isArray(item.filters), `${item.id} bounded filters`);
+    }
   }
 });
 test("exportación: CSV, XLSX y PDF reales con las mismas filas y columnas elegidas en su orden", async () => {
@@ -368,6 +373,8 @@ test("finanzas: usa céntimos, cobros aplicados y repartos reales sin inventar e
     months: 1,
     agreement: "Junta",
   };
+  const currentDate = new Date().toISOString().slice(0, 10);
+  const currentPeriod = currentDate.slice(0, 7);
   db.prepare(
     "INSERT INTO fee_receipts(id,communityId,propertyId,planId,period,periodEnd,dueDate,amount,snapshot,createdAt,actorId) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
   ).run(
@@ -375,7 +382,7 @@ test("finanzas: usa céntimos, cobros aplicados y repartos reales sin inventar e
     "export-c",
     "export-p",
     "plan",
-    "2020-01",
+    currentPeriod,
     "2020-01-31",
     "2020-01-05",
     12345,
@@ -389,12 +396,12 @@ test("finanzas: usa céntimos, cobros aplicados y repartos reales sin inventar e
     "export-pay",
     "export-c",
     "own-seed-1",
-    2345,
-    "2020-01-02",
+    3000,
+    currentDate,
     "transfer",
     "REF",
     "export-pay",
-    "2020-01-02",
+    currentDate,
     admin.id,
   );
   db.prepare("INSERT INTO fee_allocations(paymentId,receiptId,amount) VALUES(?,?,?)").run(
@@ -417,6 +424,39 @@ test("finanzas: usa céntimos, cobros aplicados y repartos reales sin inventar e
   );
   assert.equal(arrears.debtTotal, 100);
   assert.equal(arrears.status, "Vencido");
+  const agingRows = previewDataset(
+    input("report_aging", { filters: { communityId: "export-c" } }),
+  ).rows;
+  const aging = agingRows.find((row) => row.communityName === "Comunidad financiera");
+  assert.ok(aging, JSON.stringify(agingRows));
+  assert.equal(aging.debtTotal, 100);
+  assert.equal(aging.agingOver90, 100);
+  assert.equal(aging.partialReceipts, 1);
+  const monthly = previewDataset(
+    input("report_monthly_collections", { filters: { communityId: "export-c" } }),
+  ).rows.find((row) => row.period === currentPeriod);
+  assert.equal(monthly.issuedTotal, 123.45);
+  assert.equal(monthly.paidTotal, 23.45);
+  const credit = previewDataset(
+    input("report_credits", { filters: { communityId: "export-c" } }),
+  ).rows.find((row) => row.id === "export-pay");
+  assert.equal(credit.credit, 6.55);
+  assert.equal(credit.allocated, 23.45);
+  for (const tableId of ["report_aging", "report_monthly_collections", "report_credits"]) {
+    const report = previewDataset(input(tableId, { filters: { communityId: "export-c" } }));
+    const row = report.rows[0];
+    assert.ok(row, tableId);
+    for (const format of ["csv", "xlsx", "pdf"]) {
+      const file = await exportDataset(
+        input(tableId, {
+          format,
+          filters: { communityId: "export-c" },
+          itemIds: [row.id],
+        }),
+      );
+      assert.ok(file.buffer.length > 20, `${tableId} ${format}`);
+    }
+  }
   fees.savePlan(
     "export-c",
     {
@@ -492,6 +532,213 @@ test("finanzas: usa céntimos, cobros aplicados y repartos reales sin inventar e
     for (const format of ["csv", "xlsx", "pdf"]) {
       const file = await exportDataset(input(tableId, { format, itemIds: [data.rows[0].id] }));
       assert.ok(file.buffer.length > 20, tableId + " " + format);
+    }
+  }
+});
+
+test("informes operativos: agregan comunicaciones, censo y auditoría sin exponer datos personales", async () => {
+  const now = new Date();
+  const month = now.toISOString().slice(0, 7);
+  const timestamp = now.toISOString();
+  const contractEnd = new Date(
+    Date.UTC(now.getUTCFullYear() + 5, now.getUTCMonth(), now.getUTCDate()),
+  )
+    .toISOString()
+    .slice(0, 10);
+  db.prepare("INSERT INTO communities(id,name,nif,currency) VALUES(?,?,?,?)").run(
+    "report-ops-c",
+    "Comunidad operativa",
+    "H-OPS",
+    "EUR",
+  );
+  db.prepare(
+    "INSERT INTO properties(id,communityId,plot,ownerIds,participationCoef,occupancy) VALUES(?,?,?,?,?,?)",
+  ).run(
+    "report-ops-p",
+    "report-ops-c",
+    "Unidad operativa",
+    JSON.stringify(["report-ops-o"]),
+    "100",
+    "owner",
+  );
+  db.prepare(
+    `INSERT INTO owners(id,name,surname,dni,communityId,propertyId,propertyIds,createdAt)
+     VALUES(?,?,?,?,?,?,?,?)`,
+  ).run(
+    "report-ops-o",
+    "Nombre privado",
+    "Apellido privado",
+    "DOC-OPS",
+    "report-ops-c",
+    "report-ops-p",
+    JSON.stringify(["report-ops-p"]),
+    timestamp,
+  );
+  db.prepare(
+    `INSERT INTO tenants(id,ownerId,propertyId,name,surname,contractStart,contractEnd,createdAt)
+     VALUES(?,?,?,?,?,?,?,?)`,
+  ).run(
+    "report-ops-t",
+    "report-ops-o",
+    "report-ops-p",
+    "Inquilino privado",
+    "Apellido privado",
+    "2020-01-01",
+    contractEnd,
+    timestamp,
+  );
+  const postData = {
+    type: "notice",
+    title: "Aviso de prueba",
+    status: "published",
+    publishAt: timestamp,
+    audience: { mode: "all" },
+  };
+  db.prepare(
+    `INSERT INTO communication_posts(id,communityId,data,createdBy,createdAt,updatedAt)
+     VALUES(?,?,?,?,?,?)`,
+  ).run(
+    "report-ops-post",
+    "report-ops-c",
+    JSON.stringify(postData),
+    admin.id,
+    timestamp,
+    timestamp,
+  );
+  const incidentCreatedAt = new Date(now.getTime() - 4 * 60 * 60 * 1000).toISOString();
+  const resolvedAt = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+  db.prepare(
+    `INSERT INTO community_incidents
+     (id,communityId,propertyId,reporterId,category,title,description,proposedPriority,priority,state,createdAt,updatedAt,firstResponseAt,assignedAt,resolvedAt)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    "report-ops-incident",
+    "report-ops-c",
+    "report-ops-p",
+    admin.id,
+    "plumbing",
+    "Avería de prueba",
+    "Descripción no exportada",
+    "medium",
+    "medium",
+    "resolved",
+    incidentCreatedAt,
+    timestamp,
+    new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString(),
+    new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString(),
+    resolvedAt,
+  );
+  db.prepare(
+    `INSERT INTO community_incident_events(id,incidentId,actorId,action,details,createdAt)
+     VALUES(?,?,?,?,?,?)`,
+  ).run(
+    "report-ops-event",
+    "report-ops-incident",
+    admin.id,
+    "state-changed",
+    JSON.stringify({ from: "in_progress", to: "resolved" }),
+    resolvedAt,
+  );
+  db.prepare(
+    "INSERT INTO communication_recipients(postId,userId,readAt,receiptAt) VALUES(?,?,?,?)",
+  ).run("report-ops-post", admin.id, timestamp, timestamp);
+  db.prepare(
+    "INSERT INTO communication_comments(id,postId,userId,body,createdAt) VALUES(?,?,?,?,?)",
+  ).run("report-ops-comment", "report-ops-post", admin.id, "Comentario", timestamp);
+  db.prepare(
+    "INSERT INTO communication_ballots(postId,userId,choices,createdAt) VALUES(?,?,?,?)",
+  ).run("report-ops-post", admin.id, "[]", timestamp);
+  db.prepare(
+    `INSERT INTO communication_outbox(id,postId,userId,channel,kind,version,state,createdAt,updatedAt)
+     VALUES(?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    "report-ops-outbox",
+    "report-ops-post",
+    admin.id,
+    "email",
+    "published",
+    1,
+    "accepted",
+    timestamp,
+    timestamp,
+  );
+  db.prepare(
+    `INSERT INTO access_audit(createdAt,actorId,actorName,action,resourceType,resourceId,outcome,method,route,ip,details)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    timestamp,
+    "private-actor",
+    "Nombre privado",
+    "test.action",
+    "user",
+    "private-resource",
+    "success",
+    "POST",
+    "/admin/users",
+    "192.0.2.1",
+    JSON.stringify({ secret: "no exportar" }),
+  );
+
+  const communication = previewDataset(
+    input("report_communications", { filters: { communityId: "report-ops-c" } }),
+  ).rows.find((row) => row.id === "report-ops-post");
+  assert.ok(communication);
+  assert.equal(communication.recipientCount, 1);
+  assert.equal(communication.readRate, 100);
+  assert.equal(communication.receiptRate, 100);
+  assert.equal(communication.commentCount, 1);
+  assert.equal(communication.voteCount, 1);
+  assert.equal(communication.externalAccepted, 1);
+
+  const population = previewDataset(
+    input("report_population", { filters: { communityId: "report-ops-c" } }),
+  ).rows[0];
+  assert.equal(population.owners, 1);
+  assert.equal(population.ownersWithoutAccount, 1);
+  assert.equal(population.activeTenants, 1);
+  assert.equal(population.tenantAdds, 1);
+  assert.equal(population.occupiedProperties, 1);
+  assert.equal(population.occupancyRate, 100);
+  assert.equal(JSON.stringify(population).includes("Nombre privado"), false);
+  assert.equal(JSON.stringify(population).includes("DOC-OPS"), false);
+
+  const incidents = previewDataset(
+    input("report_incidents", { filters: { communityId: "report-ops-c" } }),
+  ).rows[0];
+  assert.equal(incidents.incidents, 1);
+  assert.equal(incidents.resolved, 1);
+  assert.equal(incidents.resolutionHours, 3);
+
+  const benchmark = previewDataset(input("report_comparison")).rows.find(
+    (row) => row.communityName === "Comunidad operativa",
+  );
+  assert.equal(benchmark.occupiedProperties, 1);
+  assert.equal(benchmark.occupancyRate, 100);
+
+  const audit = previewDataset(
+    input("report_audit_activity", { filters: { period: month, action: "test.action" } }),
+  ).rows[0];
+  assert.equal(audit.events, 1);
+  assert.equal(audit.actors, 1);
+  assert.equal(JSON.stringify(audit).includes("private-actor"), false);
+  assert.equal(JSON.stringify(audit).includes("192.0.2.1"), false);
+  assert.equal(JSON.stringify(audit).includes("no exportar"), false);
+
+  for (const [tableId, row] of [
+    ["report_communications", communication],
+    ["report_population", population],
+    ["report_incidents", incidents],
+    ["report_audit_activity", audit],
+  ]) {
+    const filters =
+      tableId === "report_audit_activity"
+        ? { period: month, action: "test.action" }
+        : tableId === "report_comparison"
+          ? {}
+          : { communityId: "report-ops-c" };
+    for (const format of ["csv", "xlsx", "pdf"]) {
+      const file = await exportDataset(input(tableId, { format, filters, itemIds: [row.id] }));
+      assert.ok(file.buffer.length > 20, `${tableId} ${format}`);
     }
   }
 });

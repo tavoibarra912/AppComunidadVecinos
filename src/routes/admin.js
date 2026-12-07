@@ -16,6 +16,11 @@ import {
 export const PERMISOS_VALIDOS = PERMISSIONS;
 import { avisarCambioPerfil } from "../avisos-cambios.js";
 import { acceptanceSummary, publishNotice } from "../privacy-notice.js";
+import {
+  extendPrivacyRightsRequest,
+  listAllPrivacyRightsRequests,
+  resolvePrivacyRightsRequest,
+} from "../privacy-rights.js";
 
 const router = Router();
 const roleFor = (value) =>
@@ -120,7 +125,8 @@ router.put("/users/:id", (req, res) => {
       despues: updatedRow,
       actor: req.user,
       contexto: {
-        ownerName: `${updatedRow.nombre || ""} ${updatedRow.apellido || ""}`.trim() || updatedRow.usuario,
+        ownerName:
+          `${updatedRow.nombre || ""} ${updatedRow.apellido || ""}`.trim() || updatedRow.usuario,
         ownerDni: updatedRow.email || updatedRow.usuario || "",
       },
     }).catch((error) => console.error("[avisos] cambio de cuenta:", error.message));
@@ -141,8 +147,19 @@ router.get("/users/deletion-requests", (_req, res) =>
   res.json({ requests: listDeletionRequests() }),
 );
 router.post("/users/deletion-requests/:id/approve", async (req, res, next) => {
+  const resolutionNote = req.body?.resolutionNote;
+  if (
+    typeof resolutionNote !== "string" ||
+    !resolutionNote.trim() ||
+    resolutionNote.length > 500
+  )
+    return res.status(400).json({ error: "Indica una constancia de aprobación de hasta 500 caracteres." });
   try {
-    res.json(await approveDeletionRequest(req.params.id, req.user));
+    res.json(
+      await approveDeletionRequest(req.params.id, req.user, {
+        resolutionNote: resolutionNote.trim(),
+      }),
+    );
   } catch (error) {
     if (error.status) res.status(error.status).json({ error: error.message });
     else next(error);
@@ -154,6 +171,42 @@ router.post("/users/deletion-requests/:id/reject", (req, res, next) => {
     return res.status(400).json({ error: "La nota no puede superar los 500 caracteres." });
   try {
     res.json({ request: rejectDeletionRequest(req.params.id, req.user, note) });
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+router.get("/users/privacy-rights-requests", (_req, res) =>
+  res.json({ requests: listAllPrivacyRightsRequests() }),
+);
+router.post("/users/privacy-rights-requests/:id/extend", (req, res, next) => {
+  try {
+    res.json({
+      request: extendPrivacyRightsRequest({
+        requestId: req.params.id,
+        months: req.body?.months,
+        basis: req.body?.basis,
+        reason: req.body?.reason,
+        actor: req.user,
+        req,
+      }),
+    });
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+router.post("/users/privacy-rights-requests/:id/resolve", async (req, res, next) => {
+  try {
+    res.json({
+      request: await resolvePrivacyRightsRequest({
+        requestId: req.params.id,
+        state: req.body?.state,
+        resolutionNote: req.body?.resolutionNote,
+        actor: req.user,
+        req,
+      }),
+    });
   } catch (error) {
     if (error.status) res.status(error.status).json({ error: error.message });
     else next(error);

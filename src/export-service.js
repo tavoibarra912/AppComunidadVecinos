@@ -172,13 +172,15 @@ export function select({
 }
 export function previewDataset(input) {
   const { dataset, rows, columns } = select({ ...input, forExport: false });
+  const limit = input.limit ?? dataset.maxRows;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 5000) invalid();
   if (rows.length > dataset.maxRows)
     throw new ExportError("Demasiados registros. Acota los filtros.", 413);
   return {
     tableId: dataset.id,
     title: dataset.title,
     total: rows.length,
-    rows: rows.map((r) => ({
+    rows: rows.slice(0, limit).map((r) => ({
       id: String(r.id),
       ...Object.fromEntries(columns.map((c) => [c.key, r[c.key] ?? ""])),
     })),

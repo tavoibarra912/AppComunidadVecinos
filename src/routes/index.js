@@ -12,7 +12,9 @@ import authRouter from "./auth.js";
 import communicationsRouter from "./communications.js";
 import feesRouter from "./fees.js";
 import issuesRouter from "./issues.js";
+import incidentsRouter from "./incidents.js";
 import exportRouter from "./export.js";
+import customReportsRouter from "./custom-reports.js";
 import privacyRouter from "./privacy.js";
 import helpRouter from "./help.js";
 import { auditRequests, listAudit } from "../audit.js";
@@ -69,6 +71,7 @@ router.use(requireSession);
 // Cualquier cuenta con sesión puede reportar un fallo, incluso si la
 // plataforma está en mantenimiento: el formulario sirve para avisar de ello.
 router.use("/issues", issuesRouter);
+router.use("/incidents", incidentsRouter);
 router.use((req, res, next) => {
   const settings = getSettings();
   if (!settings.mantenimiento) return next();
@@ -182,6 +185,7 @@ router.use("/communications", communicationsRouter);
 router.use("/fees", feesRouter);
 router.use("/help", helpRouter);
 router.use("/export", exportRouter);
+router.use("/custom-reports", customReportsRouter);
 router.use("/owners/contact", verificationRouter);
 router.use(
   "/admin",

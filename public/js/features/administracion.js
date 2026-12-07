@@ -648,6 +648,145 @@ function renderPrivacyPager(total, totalPages, start, count, show) {
   });
 }
 
+async function renderPrivacyRights() {
+  const table = document.querySelector("#privacy-rights-requests");
+  if (!table) return;
+  table.replaceChildren();
+  try {
+    const { requests } = await api.privacyRightsRequests();
+    if (!requests.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 7;
+      cell.textContent = "No hay solicitudes registradas.";
+      row.append(cell);
+      table.append(row);
+      return;
+    }
+    for (const request of requests) {
+      const row = document.createElement("tr");
+      const account =
+        [request.nombre, request.apellido].filter(Boolean).join(" ").trim() ||
+        request.usuario ||
+        request.email ||
+        request.userId;
+      const deadline = request.deadline
+        ? new Date(request.deadline).toLocaleDateString("es-ES")
+        : "-";
+      const values = [
+        account,
+        request.type,
+        [
+          request.details || "",
+          request.extensionMonths
+            ? `Prórroga (+${request.extensionMonths} meses, ${
+                request.extensionBasis === "complexity"
+                  ? "complejidad"
+                  : "número de solicitudes"
+              }): ${request.extensionReason}`
+            : "",
+          request.resolutionNote ? `Respuesta: ${request.resolutionNote}` : "",
+          request.resolvedAt
+            ? `Cerrada: ${new Date(request.resolvedAt).toLocaleDateString("es-ES")}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n") || "-",
+        request.state,
+        new Date(request.requestedAt).toLocaleDateString("es-ES"),
+        deadline,
+      ];
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      const action = document.createElement("td");
+      if (["pending", "processing"].includes(request.state)) {
+        if (!request.extensionMonths && !request.overdue) {
+          const extend = document.createElement("button");
+          extend.type = "button";
+          extend.className = "secondary-button";
+          extend.textContent = "Ampliar plazo";
+          extend.addEventListener("click", async () => {
+            const monthsInput = window.prompt("Meses adicionales (1 o 2)", "1");
+            if (monthsInput === null) return;
+            const months = Number(monthsInput);
+            if (![1, 2].includes(months)) {
+              toast("La prórroga debe ser de uno o dos meses.", "warning");
+              return;
+            }
+            const reason = window.prompt("Motivo de complejidad o número de solicitudes", "");
+            if (reason === null) return;
+            const basisChoice = window.prompt(
+              "Causa legal: escribe 1 para complejidad o 2 para número de solicitudes",
+              "1",
+            );
+            if (basisChoice === null) return;
+            const basis =
+              basisChoice.trim() === "1"
+                ? "complexity"
+                : basisChoice.trim() === "2"
+                  ? "number_of_requests"
+                  : "";
+            try {
+              await api.extendPrivacyRightsRequest(request.id, { months, basis, reason });
+              toast("Prórroga registrada; el titular podrá verla en Mi perfil.");
+              await renderPrivacyRights();
+            } catch (error) {
+              toast(error.message, "warning");
+            }
+          });
+          action.append(extend);
+        }
+        const makeAction = (label, state) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary-button";
+          button.textContent = label;
+          button.addEventListener("click", async () => {
+            const resolutionNote =
+              state === "rejected" || state === "resolved"
+                ? window.prompt("Constancia o motivo", "")
+                : "";
+            if (resolutionNote === null) return;
+            try {
+              await api.resolvePrivacyRightsRequest(request.id, { state, resolutionNote });
+              toast("Estado de la solicitud actualizado.");
+              await renderPrivacyRights();
+            } catch (error) {
+              toast(error.message, "warning");
+            }
+          });
+          return button;
+        };
+        if (request.type === "deletion") {
+          action.append(
+            makeAction("Tramitar", "processing"),
+            makeAction("Aprobar baja", "resolved"),
+            makeAction("Rechazar", "rejected"),
+          );
+        } else {
+          action.append(
+            makeAction("Tramitar", "processing"),
+            makeAction("Resolver", "resolved"),
+            makeAction("Rechazar", "rejected"),
+          );
+        }
+      }
+      row.append(action);
+      table.append(row);
+    }
+  } catch (error) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 7;
+    cell.textContent = `No se pudieron cargar las solicitudes: ${error.message}`;
+    row.append(cell);
+    table.append(row);
+  }
+}
+
 async function renderPrivacyPanel() {
   const panel = document.querySelector("#privacy-notice-panel");
   const summary = document.querySelector("#privacy-notice-admin-summary");
@@ -683,6 +822,7 @@ async function renderPrivacyPanel() {
   summary.classList.remove("is-error");
   if (retry) retry.hidden = true;
   panel.hidden = false;
+  await renderPrivacyRights();
   privacyPanelData = data;
   table.hidden = !data.current;
   if (wrap) wrap.hidden = !data.current;
@@ -1188,6 +1328,7 @@ function deletionRequestItem(item) {
 const deletionApproveDialog = document.querySelector("#deletion-approve-dialog");
 const deletionApproveForm = document.querySelector("#deletion-approve-form");
 const deletionApproveMessage = document.querySelector("#deletion-approve-message");
+const deletionApproveNote = document.querySelector("#deletion-approve-note");
 const deletionApproveError = document.querySelector("#deletion-approve-error");
 const deletionApproveSubmit = document.querySelector("#deletion-approve-submit");
 const deletionRejectDialog = document.querySelector("#deletion-reject-dialog");
@@ -1210,6 +1351,8 @@ function approveDeletion(item) {
   if (!requirePermission("admin:users")) return;
   deletionTarget = item;
   deletionApproveError.textContent = "";
+  deletionApproveNote.value =
+    "La solicitud de baja ha sido aprobada y los datos personales se suprimirán conforme a la normativa aplicable.";
   deletionApproveMessage.textContent = `¿Eliminar la cuenta de «${deletionRequestLabel(item)}»? Se cerrarán sus sesiones y se borrarán sus datos de acceso y preferencias. Los recibos, cobros y registros contables se conservan.`;
   deletionApproveDialog.showModal();
   deletionApproveForm.querySelector("[data-close-deletion-dialog]")?.focus();
@@ -1232,6 +1375,7 @@ for (const button of document.querySelectorAll("[data-close-deletion-dialog]"))
 for (const dialog of [deletionApproveDialog, deletionRejectDialog])
   dialog.addEventListener("close", () => {
     deletionTarget = null;
+    deletionApproveNote.value = "";
     deletionApproveError.textContent = "";
     deletionRejectError.textContent = "";
     setDeletionBusy(deletionApproveForm, deletionApproveSubmit, false);
@@ -1264,7 +1408,11 @@ deletionFormHandler({
   submit: deletionApproveSubmit,
   errorBox: deletionApproveError,
   dialog: deletionApproveDialog,
-  action: (item) => api.approveDeletionRequest(item.id),
+  action: (item) => {
+    const resolutionNote = deletionApproveNote.value.trim();
+    if (!resolutionNote) throw new Error("Indica una constancia de aprobación.");
+    return api.approveDeletionRequest(item.id, resolutionNote);
+  },
   done: async (item) => {
     if (item.userId === state.currentUserId) {
       window.dispatchEvent(new Event("auth:expired"));
@@ -1281,7 +1429,11 @@ deletionFormHandler({
   submit: deletionRejectSubmit,
   errorBox: deletionRejectError,
   dialog: deletionRejectDialog,
-  action: (item) => api.rejectDeletionRequest(item.id, deletionRejectNote.value.trim()),
+  action: (item) => {
+    const note = deletionRejectNote.value.trim();
+    if (!note) throw new Error("Indica el motivo del rechazo.");
+    return api.rejectDeletionRequest(item.id, note);
+  },
   done: async () => {
     toast("Solicitud de baja rechazada.");
     await renderDeletionRequests();
@@ -2305,14 +2457,11 @@ function renderSettings() {
   settingsForm.elements.otpReenvioSegundos.value = s.otpReenvioSegundos ?? 60;
   settingsForm.elements.notificacionesEmail.checked = s.notificacionesEmail !== false;
   settingsForm.elements.avisosCambiosEmail.value = s.avisosCambiosEmail || "";
-  settingsForm.elements.avisosCambiosPropietarios.checked =
-    s.avisosCambiosPropietarios !== false;
+  settingsForm.elements.avisosCambiosPropietarios.checked = s.avisosCambiosPropietarios !== false;
   settingsForm.elements.avisosCambiosInquilinos.checked = s.avisosCambiosInquilinos !== false;
   settingsForm.elements.avisosCambiosCuentas.checked = s.avisosCambiosCuentas !== false;
-  settingsForm.elements.avisosCambiosComunidades.checked =
-    s.avisosCambiosComunidades !== false;
-  settingsForm.elements.avisosCambiosConfiguracion.checked =
-    s.avisosCambiosConfiguracion !== false;
+  settingsForm.elements.avisosCambiosComunidades.checked = s.avisosCambiosComunidades !== false;
+  settingsForm.elements.avisosCambiosConfiguracion.checked = s.avisosCambiosConfiguracion !== false;
   settingsForm.elements.feeBeforeDays.value = s.feeBeforeDays ?? 3;
   settingsForm.elements.feeAfterDays.value = s.feeAfterDays ?? 7;
   settingsForm.elements.feeRepeatDays.value = s.feeRepeatDays ?? 0;

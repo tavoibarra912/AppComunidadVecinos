@@ -215,6 +215,9 @@
         <a class="mobile-nav-item" href="#comunicacion" id="mobile-nav-comunicacion"
           >Comunicación</a
         >
+        <a class="mobile-nav-item" href="#incidencias" id="mobile-nav-incidencias" hidden
+          >Incidencias</a
+        >
         <a class="mobile-nav-item" href="#administracion" id="mobile-nav-administracion" hidden
           >Administración</a
         >
@@ -581,6 +584,25 @@
             <span class="nav-item-label">Comunicación</span>
             <span id="communication-unread" class="comm-count" hidden>0</span>
           </a>
+          <a class="nav-item" href="#incidencias" id="nav-incidencias" hidden>
+            <svg
+              class="nav-icon"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3 2.8 19a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L12 3Z" />
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span class="nav-item-label">Incidencias</span>
+          </a>
           <a class="nav-item" href="#informes" id="nav-informes" hidden>
             <svg
               class="nav-icon"
@@ -644,6 +666,10 @@
       <!-- SECCIÓN: INFORMES (#124) -->
       <section class="content" id="informes" aria-label="Informes y analítica" hidden>
         <div id="informes-page"></div>
+      </section>
+
+      <section class="content" id="incidencias" aria-label="Incidencias de la comunidad" hidden>
+        <div id="incidents-page"></div>
       </section>
 
       <section class="content" id="ayuda" aria-labelledby="help-title" hidden>
@@ -1126,6 +1152,26 @@
             <button class="secondary-button" type="button" id="privacy-acceptance-retry" hidden>
               Reintentar
             </button>
+            <div class="privacy-rights-admin">
+              <h4>Solicitudes de derechos RGPD</h4>
+              <div class="privacy-acceptance-wrap">
+                <table class="privacy-acceptance-table">
+                  <caption class="sr-only">Bandeja de solicitudes de derechos</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Cuenta</th>
+                      <th scope="col">Derecho</th>
+                      <th scope="col">Detalle</th>
+                      <th scope="col">Estado</th>
+                      <th scope="col">Solicitud</th>
+                      <th scope="col">Plazo</th>
+                      <th scope="col">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody id="privacy-rights-requests"></tbody>
+                </table>
+              </div>
+            </div>
             <details id="privacy-notice-publish">
               <summary>Publicar una versión nueva</summary>
               <form id="privacy-publish-form" class="form-grid" novalidate>
@@ -7628,6 +7674,10 @@
           </button>
         </div>
         <p class="form-intro" id="deletion-approve-message"></p>
+        <label class="form-field">
+          <span>Constancia para el titular</span>
+          <textarea id="deletion-approve-note" maxlength="500" required></textarea>
+        </label>
         <p class="form-error" id="deletion-approve-error" role="alert"></p>
         <div class="dialog-actions">
           <button

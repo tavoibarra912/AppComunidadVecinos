@@ -145,6 +145,13 @@ test("la administración rechaza con una nota que el titular puede leer", async 
   const admin = await signin("super_admin");
   const cookie = await signin("urusp1");
   const pending = await request("/auth/deletion-request", undefined, undefined, cookie);
+  const missingNote = await request(
+    `/admin/users/deletion-requests/${pending.data.request.id}/reject`,
+    "POST",
+    { note: " " },
+    admin,
+  );
+  assert.equal(missingNote.status, 400);
   const rejected = await request(
     `/admin/users/deletion-requests/${pending.data.request.id}/reject`,
     "POST",
@@ -170,7 +177,7 @@ test("no se puede aprobar la baja de una cuenta con perfil de propietario", asyn
   const blocked = await request(
     `/admin/users/deletion-requests/${created.data.request.id}/approve`,
     "POST",
-    undefined,
+    { resolutionNote: "La baja no puede aprobarse mientras haya un perfil asociado." },
     admin,
   );
   assert.equal(blocked.status, 409);
@@ -191,7 +198,7 @@ test("no se puede aprobar la baja del último superadministrador", async () => {
   const blocked = await request(
     `/admin/users/deletion-requests/${created.data.request.id}/approve`,
     "POST",
-    undefined,
+    { resolutionNote: "La baja no puede aprobarse si es el último superadministrador." },
     cookie,
   );
   assert.equal(blocked.status, 409);
@@ -239,14 +246,28 @@ test("aprobar la baja elimina la cuenta, sus sesiones y sus datos de recuperaci�
   assert.equal(created.status, 201);
 
   const admin = await signin("super_admin");
-  const approved = await request(
+  const missingNote = await request(
     `/admin/users/deletion-requests/${created.data.request.id}/approve`,
     "POST",
     undefined,
     admin,
   );
+  assert.equal(missingNote.status, 400);
+  const approved = await request(
+    `/admin/users/deletion-requests/${created.data.request.id}/approve`,
+    "POST",
+    {
+      resolutionNote:
+        "La solicitud de baja ha sido aprobada y los datos personales se suprimirán conforme a la normativa aplicable.",
+    },
+    admin,
+  );
   assert.equal(approved.status, 200);
   assert.deepEqual(approved.data, { ok: true });
+  assert.equal(
+    requestRow(created.data.request.id).resolutionNote,
+    "La solicitud de baja ha sido aprobada y los datos personales se suprimirán conforme a la normativa aplicable.",
+  );
 
   assert.equal(userRow("user-urusp1"), undefined);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sessions WHERE userId='user-urusp1'").get().n, 0);
@@ -458,7 +479,15 @@ test("acceso y portabilidad: la descarga propia no incluye datos de terceros", a
   const cookie = session.cookie;
   db.prepare(
     "INSERT INTO owners (id,name,surname,dni,email,phone,userId) VALUES (?,?,?,?,?,?,?)",
-  ).run("midata-owner", "Propia", "Persona", "11111111H", "urusp1@example.test", "+34600111222", id);
+  ).run(
+    "midata-owner",
+    "Propia",
+    "Persona",
+    "11111111H",
+    "urusp1@example.test",
+    "+34600111222",
+    id,
+  );
   db.prepare("INSERT INTO owners (id,name,surname,dni,email) VALUES (?,?,?,?,?)").run(
     "midata-other",
     "Ajena",
@@ -473,7 +502,9 @@ test("acceso y portabilidad: la descarga propia no incluye datos de terceros", a
   assert.equal(JSON.stringify(download.data).includes("ajena@example.test"), false);
   assert.ok(
     db
-      .prepare("SELECT COUNT(*) n FROM access_audit WHERE action='users.data-exported' AND resourceId=?")
+      .prepare(
+        "SELECT COUNT(*) n FROM access_audit WHERE action='users.data-exported' AND resourceId=?",
+      )
       .get(id).n >= 1,
   );
   assert.equal((await request("/auth/my-data")).status, 401);
@@ -485,7 +516,17 @@ test("la baja anonimiza la ficha conservada en el acta de borrado avanzado", asy
   const email = "archivo-rgpd@example.test";
   db.prepare(
     "INSERT INTO owners (id,name,surname,dni,email,phone,address,iban,userId) VALUES (?,?,?,?,?,?,?,?,?)",
-  ).run("archive-owner", "Copia", "Archivada", "33333333P", email, "600111222", "Calle 1", "ES001", id);
+  ).run(
+    "archive-owner",
+    "Copia",
+    "Archivada",
+    "33333333P",
+    email,
+    "600111222",
+    "Calle 1",
+    "ES001",
+    id,
+  );
   const archive = {
     entity: { id: "archive-owner", name: "Copia Archivada" },
     entities: [
@@ -582,12 +623,339 @@ test("la solicitud de baja expone el plazo de un mes y marca las vencidas", asyn
   const days = (Date.parse(pending.deadline) - Date.parse(pending.requestedAt)) / 86400000;
   assert.ok(days >= 28 && days <= 31, `plazo de ${days} días`);
   assert.equal(pending.overdue, false);
-  db.prepare("UPDATE account_deletion_requests SET requestedAt='2026-01-05T00:00:00.000Z' WHERE id=?").run(
-    pending.id,
-  );
+  db.prepare(
+    "UPDATE account_deletion_requests SET requestedAt='2026-01-05T00:00:00.000Z' WHERE id=?",
+  ).run(pending.id);
   const again = await request("/auth/deletion-request", undefined, undefined, cookie);
   assert.equal(again.data.request.overdue, true);
   assert.equal(again.data.request.state, "pending");
   db.prepare("UPDATE account_deletion_requests SET state='cancelled' WHERE id=?").run(pending.id);
   assert.equal(userRow(id) !== undefined, true);
+});
+
+test("derechos RGPD: crea solicitudes, aplica plazo y permite rectificar solo contacto", async () => {
+  const admin = await signin("super_admin");
+  const id = await createUser(admin, "derechos-rgpd");
+  const signinBody = await request("/auth/signin", "POST", {
+    usuario: "derechos-rgpd",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(signinBody.status, 200);
+  const cookie = signinBody.cookie;
+
+  db.prepare(
+    "INSERT INTO owners (id,name,surname,dni,email,phone,address,province,city,postalCode,userId) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(
+    "rights-owner",
+    "Persona",
+    "Titular",
+    "11111111H",
+    "derechos-rgpd@example.test",
+    "600111222",
+    "Calle Antigua",
+    "Madrid",
+    "Madrid",
+    "28001",
+    id,
+  );
+  db.prepare("INSERT INTO tenants (id,name,surname,email,phone,userId) VALUES (?,?,?,?,?,?)").run(
+    "rights-tenant",
+    "Persona",
+    "Inquilina",
+    "derechos-rgpd@example.test",
+    "600111222",
+    id,
+  );
+
+  const created = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "access", details: "Quiero consultar los datos asociados a mi cuenta." },
+    cookie,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.request.type, "access");
+  assert.ok(created.data.request.deadline);
+  assert.equal(created.data.request.overdue, false);
+
+  const duplicate = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "access", details: "Duplicado" },
+    cookie,
+  );
+  assert.equal(duplicate.status, 409);
+
+  const rectified = await request(
+    "/auth/account-contact",
+    "PUT",
+    {
+      email: "nuevo-contacto@example.test",
+      phone: "600222333",
+      address: "Calle Nueva 4",
+      postalCode: "28002",
+    },
+    cookie,
+  );
+  assert.equal(rectified.status, 200, JSON.stringify(rectified.data));
+  const owner = db.prepare("SELECT * FROM owners WHERE id='rights-owner'").get();
+  assert.equal(owner.email, "nuevo-contacto@example.test");
+  assert.equal(owner.phone, "600222333");
+  assert.equal(owner.address, "Calle Nueva 4");
+  assert.equal(owner.postalCode, "28002");
+  assert.equal(owner.dni, "11111111H", "El DNI no debe ser rectificable por autoservicio");
+  const tenant = db.prepare("SELECT * FROM tenants WHERE id='rights-tenant'").get();
+  assert.equal(tenant.email, "nuevo-contacto@example.test");
+  assert.equal(tenant.phone, "600222333");
+  assert.equal(tenant.address, "Calle Nueva 4");
+  assert.equal(tenant.postalCode, "28002");
+  const user = userRow(id);
+  assert.equal(user.email, "nuevo-contacto@example.test");
+  assert.equal(user.phone, "600222333");
+  assert.equal(user.address, "Calle Nueva 4");
+
+  const invalid = await request("/auth/account-contact", "PUT", { postalCode: "mal" }, cookie);
+  assert.equal(invalid.status, 400);
+  const tampered = await request("/auth/account-contact", "PUT", { dni: "22222222J" }, cookie);
+  assert.equal(tampered.status, 400);
+
+  const adminCookie = await signin("super_admin");
+  const missingRejectionReason = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "rejected" },
+    adminCookie,
+  );
+  assert.equal(missingRejectionReason.status, 400);
+  const resolved = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "resolved", resolutionNote: "Datos entregados por el canal seguro." },
+    adminCookie,
+  );
+  assert.equal(resolved.status, 200);
+  assert.equal(resolved.data.request.state, "resolved");
+});
+
+test("la prórroga RGPD exige motivo, se comunica antes del vencimiento y queda auditada", async () => {
+  const adminCookie = await signin("super_admin");
+  await createUser(adminCookie, "prorroga-rgpd");
+  const userSession = await request("/auth/signin", "POST", {
+    usuario: "prorroga-rgpd",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(userSession.status, 200);
+  const created = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "access", details: "Copia de mis datos" },
+    userSession.cookie,
+  );
+  assert.equal(created.status, 201);
+
+  const forbidden = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 1, basis: "complexity", reason: "Solicitud compleja" },
+    userSession.cookie,
+  );
+  assert.equal(forbidden.status, 403);
+
+  const missingReason = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 1, basis: "complexity", reason: " " },
+    adminCookie,
+  );
+  assert.equal(missingReason.status, 400);
+  const invalidDuration = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 3, basis: "complexity", reason: "Solicitud compleja" },
+    adminCookie,
+  );
+  assert.equal(invalidDuration.status, 400);
+
+  const extended = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    {
+      months: 2,
+      basis: "complexity",
+      reason: "Se requieren comprobaciones adicionales por la complejidad.",
+    },
+    adminCookie,
+  );
+  assert.equal(extended.status, 200, JSON.stringify(extended.data));
+  assert.equal(extended.data.request.extensionMonths, 2);
+  assert.equal(extended.data.request.extensionBasis, "complexity");
+  assert.equal(
+    extended.data.request.extensionReason,
+    "Se requieren comprobaciones adicionales por la complejidad.",
+  );
+  assert.ok(Date.parse(extended.data.request.deadline) > Date.parse(created.data.request.deadline));
+  assert.equal(
+    (
+      await request("/auth/rights-requests", undefined, undefined, userSession.cookie)
+    ).data.requests[0].extensionReason,
+    extended.data.request.extensionReason,
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT COUNT(*) n FROM access_audit WHERE action='privacy.rights-extended' AND resourceId=?",
+      )
+      .get(created.data.request.id).n,
+    1,
+  );
+
+  const repeated = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 1, basis: "complexity", reason: "Segunda prórroga" },
+    adminCookie,
+  );
+  assert.equal(repeated.status, 409);
+
+  const overdue = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "portability", details: "Exportación" },
+    userSession.cookie,
+  );
+  assert.equal(overdue.status, 201);
+  db.prepare("UPDATE privacy_rights_requests SET requestedAt=? WHERE id=?").run(
+    new Date(Date.now() - 70 * 24 * 60 * 60 * 1000).toISOString(),
+    overdue.data.request.id,
+  );
+  const lateExtension = await request(
+    `/admin/users/privacy-rights-requests/${overdue.data.request.id}/extend`,
+    "POST",
+    { months: 1, basis: "complexity", reason: "Solicitud compleja" },
+    adminCookie,
+  );
+  assert.equal(lateExtension.status, 409);
+});
+
+test("la bandeja unificada incluye bajas y tramita su rechazo con motivo", async () => {
+  const adminCookie = await signin("super_admin");
+  const id = await createUser(adminCookie, "baja-unificada");
+  const userSession = await request("/auth/signin", "POST", {
+    usuario: "baja-unificada",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(userSession.status, 200);
+  const unauthenticatedRequest = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "deletion", password: "incorrecta" },
+    userSession.cookie,
+  );
+  assert.equal(unauthenticatedRequest.status, 401);
+  const created = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "deletion", password: "clave-de-prueba-123", details: "Solicitud unificada" },
+    userSession.cookie,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.request.type, "deletion");
+  assert.equal(
+    (
+      await request(
+        "/admin/users/privacy-rights-requests",
+        undefined,
+        undefined,
+        userSession.cookie,
+      )
+    ).status,
+    403,
+  );
+  assert.ok(
+    (
+      await request("/auth/rights-requests", undefined, undefined, userSession.cookie)
+    ).data.requests.some((item) => item.id === created.data.request.id && item.type === "deletion"),
+  );
+  const foreignCancel = await request(
+    "/auth/rights-requests/not-owned-request",
+    "DELETE",
+    undefined,
+    userSession.cookie,
+  );
+  assert.equal(foreignCancel.status, 404);
+  assert.ok(
+    db
+      .prepare(
+        "SELECT 1 FROM access_audit WHERE action='privacy.rights-cancel-denied' AND resourceId=?",
+      )
+      .get("not-owned-request"),
+  );
+  const visible = await request(
+    "/admin/users/privacy-rights-requests",
+    undefined,
+    undefined,
+    adminCookie,
+  );
+  assert.equal(visible.status, 200);
+  assert.ok(visible.data.requests.some((item) => item.id === created.data.request.id));
+  const extendedDeletion = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    {
+      months: 1,
+      basis: "number_of_requests",
+      reason: "Se necesita comprobar la documentación de la cuenta.",
+    },
+    adminCookie,
+  );
+  assert.equal(extendedDeletion.status, 200, JSON.stringify(extendedDeletion.data));
+  assert.equal(extendedDeletion.data.request.extensionMonths, 1);
+  assert.ok(
+    (
+      await request("/auth/rights-requests", undefined, undefined, userSession.cookie)
+    ).data.requests.some(
+      (item) =>
+        item.id === created.data.request.id &&
+        item.extensionReason === "Se necesita comprobar la documentación de la cuenta.",
+    ),
+  );
+
+  const processing = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "processing" },
+    adminCookie,
+  );
+  assert.equal(processing.status, 200);
+  assert.equal(processing.data.request.state, "processing");
+  const rejected = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "rejected", resolutionNote: "Falta desvincular el perfil asociado." },
+    adminCookie,
+  );
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.data));
+  assert.equal(rejected.data.request.state, "rejected");
+  assert.equal(userRow(id) !== undefined, true);
+});
+
+test("rectificación de contacto persiste en la cuenta sin fichas vinculadas", async () => {
+  const admin = await signin("super_admin");
+  const id = await createUser(admin, "contacto-sin-ficha");
+  const session = await request("/auth/signin", "POST", {
+    usuario: "contacto-sin-ficha",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(session.status, 200);
+  const updated = await request(
+    "/auth/account-contact",
+    "PUT",
+    { email: "solo-cuenta@example.test", phone: "600555666", address: "Calle Sin Ficha 2" },
+    session.cookie,
+  );
+  assert.equal(updated.status, 200, JSON.stringify(updated.data));
+  const user = userRow(id);
+  assert.equal(user.email, "solo-cuenta@example.test");
+  assert.equal(user.phone, "600555666");
+  assert.equal(user.address, "Calle Sin Ficha 2");
 });

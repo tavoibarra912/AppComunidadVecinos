@@ -104,8 +104,14 @@ export const api = {
         ? {}
         : { body: payload instanceof FormData ? payload : JSON.stringify(payload) }),
     }),
-  personConsent: (params) =>
-    request(`/communications/consent?${new URLSearchParams(params)}`),
+  incidents: (path, method = "GET", payload) =>
+    request(`/incidents${path}`, {
+      method,
+      ...(payload === undefined
+        ? {}
+        : { body: payload instanceof FormData ? payload : JSON.stringify(payload) }),
+    }),
+  personConsent: (params) => request(`/communications/consent?${new URLSearchParams(params)}`),
   getCurrentUser: () => request("/auth/me"),
   auth: (path, body) =>
     request(`/auth/${path}`, { method: "POST", body: JSON.stringify(body || {}) }),
@@ -123,6 +129,19 @@ export const api = {
   requestDeletion: (payload) =>
     request("/auth/deletion-request", { method: "POST", body: JSON.stringify(payload || {}) }),
   cancelDeletion: () => request("/auth/deletion-request", { method: "DELETE" }),
+  getRightsRequests: () => request("/auth/rights-requests"),
+  createRightsRequest: (payload) =>
+    request("/auth/rights-requests", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+  cancelRightsRequest: (id) =>
+    request(`/auth/rights-requests/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  updateAccountContact: (payload) =>
+    request("/auth/account-contact", {
+      method: "PUT",
+      body: JSON.stringify(payload || {}),
+    }),
   getBootstrap: () => request("/bootstrap"),
 
   // --- Centro de ayuda: cada consulta se valida con la sesión vigente ---
@@ -195,14 +214,28 @@ export const api = {
     request(`/admin/users/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
   deleteUser: (id) => request(`/admin/users/${id}`, { method: "DELETE" }),
   deletionRequests: () => request("/admin/users/deletion-requests"),
+  privacyRightsRequests: () => request("/admin/users/privacy-rights-requests"),
+  extendPrivacyRightsRequest: (id, payload) =>
+    request(`/admin/users/privacy-rights-requests/${encodeURIComponent(id)}/extend`, {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+  resolvePrivacyRightsRequest: (id, payload) =>
+    request(`/admin/users/privacy-rights-requests/${encodeURIComponent(id)}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
   privacyAcceptances: () => request("/admin/users/privacy-acceptances"),
   publishPrivacyNotice: (payload) =>
     request("/admin/users/privacy-notices", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  approveDeletionRequest: (id) =>
-    request(`/admin/users/deletion-requests/${id}/approve`, { method: "POST" }),
+  approveDeletionRequest: (id, resolutionNote) =>
+    request(`/admin/users/deletion-requests/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ resolutionNote }),
+    }),
   rejectDeletionRequest: (id, note) =>
     request(`/admin/users/deletion-requests/${id}/reject`, {
       method: "POST",

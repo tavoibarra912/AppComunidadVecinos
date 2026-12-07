@@ -9,6 +9,16 @@ export const DDL_APP = `CREATE TABLE IF NOT EXISTS access_audit (
   );
   CREATE INDEX IF NOT EXISTS access_audit_action ON access_audit(action, id);
 
+CREATE TABLE IF NOT EXISTS custom_reports (
+  id TEXT PRIMARY KEY, ownerId TEXT NOT NULL, name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '', config TEXT NOT NULL,
+  createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS custom_reports_owner_name
+  ON custom_reports(ownerId, name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS custom_reports_owner_updated
+  ON custom_reports(ownerId, updatedAt DESC);
+
 CREATE TABLE IF NOT EXISTS cascade_archives (
   id TEXT PRIMARY KEY, createdAt TEXT NOT NULL, actorId TEXT NOT NULL,
   communityIds TEXT NOT NULL, data TEXT NOT NULL
@@ -77,6 +87,37 @@ CREATE TABLE IF NOT EXISTS communication_outbox (
  UNIQUE(postId,userId,channel,kind,version)
 );
 
+CREATE TABLE IF NOT EXISTS community_incidents (
+  id TEXT PRIMARY KEY, communityId TEXT NOT NULL, propertyId TEXT NOT NULL DEFAULT '',
+  reporterId TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
+  proposedPriority TEXT NOT NULL, priority TEXT NOT NULL, state TEXT NOT NULL,
+  assignedTo TEXT NOT NULL DEFAULT '', dueAt TEXT NOT NULL DEFAULT '', rejectionReason TEXT NOT NULL DEFAULT '',
+  createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, firstResponseAt TEXT NOT NULL DEFAULT '',
+  assignedAt TEXT NOT NULL DEFAULT '', resolvedAt TEXT NOT NULL DEFAULT '', closedAt TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS community_incidents_scope ON community_incidents(communityId,state,createdAt);
+CREATE INDEX IF NOT EXISTS community_incidents_reporter ON community_incidents(reporterId,createdAt);
+CREATE TABLE IF NOT EXISTS community_incident_events (
+  id TEXT PRIMARY KEY, incidentId TEXT NOT NULL, actorId TEXT NOT NULL,
+  action TEXT NOT NULL, details TEXT NOT NULL, createdAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS community_incident_events_incident ON community_incident_events(incidentId,createdAt);
+CREATE TABLE IF NOT EXISTS community_incident_comments (
+  id TEXT PRIMARY KEY, incidentId TEXT NOT NULL, authorId TEXT NOT NULL,
+  body TEXT NOT NULL, createdAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS community_incident_comments_incident ON community_incident_comments(incidentId,createdAt);
+CREATE TABLE IF NOT EXISTS community_incident_attachments (
+  id TEXT PRIMARY KEY, incidentId TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL,
+  content BLOB NOT NULL, createdAt TEXT NOT NULL, createdBy TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS community_incident_attachments_incident ON community_incident_attachments(incidentId,createdAt);
+CREATE TABLE IF NOT EXISTS community_incident_notifications (
+  id TEXT PRIMARY KEY, incidentId TEXT NOT NULL, userId TEXT NOT NULL,
+  message TEXT NOT NULL, createdAt TEXT NOT NULL, readAt TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS community_incident_notifications_user ON community_incident_notifications(userId,readAt,createdAt);
+
 CREATE TABLE IF NOT EXISTS fee_plans (
     id TEXT PRIMARY KEY, communityId TEXT NOT NULL, effectiveFrom TEXT NOT NULL,
     data TEXT NOT NULL, createdAt TEXT NOT NULL, actorId TEXT NOT NULL,
@@ -140,10 +181,27 @@ CREATE TABLE IF NOT EXISTS account_deletion_requests (
   id TEXT PRIMARY KEY, userId TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'pending', requestedAt TEXT NOT NULL,
   resolvedAt TEXT NOT NULL DEFAULT '', resolvedBy TEXT NOT NULL DEFAULT '',
-  resolutionNote TEXT NOT NULL DEFAULT ''
+  resolutionNote TEXT NOT NULL DEFAULT '', extensionMonths INTEGER NOT NULL DEFAULT 0,
+  extensionBasis TEXT NOT NULL DEFAULT '', extensionReason TEXT NOT NULL DEFAULT '',
+  extendedAt TEXT NOT NULL DEFAULT '', extendedBy TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS account_deletion_requests_user ON account_deletion_requests(userId, requestedAt);
 CREATE UNIQUE INDEX IF NOT EXISTS account_deletion_requests_pending ON account_deletion_requests(userId) WHERE state = 'pending';
+CREATE UNIQUE INDEX IF NOT EXISTS account_deletion_requests_active ON account_deletion_requests(userId)
+  WHERE state IN ('pending','processing');
+
+CREATE TABLE IF NOT EXISTS privacy_rights_requests (
+  id TEXT PRIMARY KEY, userId TEXT NOT NULL, type TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'pending',
+  requestedAt TEXT NOT NULL, resolvedAt TEXT NOT NULL DEFAULT '',
+  resolvedBy TEXT NOT NULL DEFAULT '', resolutionNote TEXT NOT NULL DEFAULT '',
+  extensionMonths INTEGER NOT NULL DEFAULT 0, extensionBasis TEXT NOT NULL DEFAULT '',
+  extensionReason TEXT NOT NULL DEFAULT '', extendedAt TEXT NOT NULL DEFAULT '',
+  extendedBy TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS privacy_rights_requests_user ON privacy_rights_requests(userId, requestedAt);
+CREATE UNIQUE INDEX IF NOT EXISTS privacy_rights_requests_active ON privacy_rights_requests(userId,type)
+  WHERE state IN ('pending','processing');
 
 CREATE TABLE IF NOT EXISTS privacy_notice_versions (
   id TEXT PRIMARY KEY, version INTEGER NOT NULL UNIQUE, publishedAt TEXT NOT NULL,
