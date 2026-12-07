@@ -756,7 +756,7 @@ test("la prórroga RGPD exige motivo, se comunica antes del vencimiento y queda 
   const forbidden = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
     "POST",
-    { months: 1, reason: "Solicitud compleja" },
+    { months: 1, basis: "complexity", reason: "Solicitud compleja" },
     userSession.cookie,
   );
   assert.equal(forbidden.status, 403);
@@ -764,14 +764,14 @@ test("la prórroga RGPD exige motivo, se comunica antes del vencimiento y queda 
   const missingReason = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
     "POST",
-    { months: 1, reason: " " },
+    { months: 1, basis: "complexity", reason: " " },
     adminCookie,
   );
   assert.equal(missingReason.status, 400);
   const invalidDuration = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
     "POST",
-    { months: 3, reason: "Solicitud compleja" },
+    { months: 3, basis: "complexity", reason: "Solicitud compleja" },
     adminCookie,
   );
   assert.equal(invalidDuration.status, 400);
@@ -779,11 +779,16 @@ test("la prórroga RGPD exige motivo, se comunica antes del vencimiento y queda 
   const extended = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
     "POST",
-    { months: 2, reason: "Se requieren comprobaciones adicionales por la complejidad." },
+    {
+      months: 2,
+      basis: "complexity",
+      reason: "Se requieren comprobaciones adicionales por la complejidad.",
+    },
     adminCookie,
   );
   assert.equal(extended.status, 200, JSON.stringify(extended.data));
   assert.equal(extended.data.request.extensionMonths, 2);
+  assert.equal(extended.data.request.extensionBasis, "complexity");
   assert.equal(
     extended.data.request.extensionReason,
     "Se requieren comprobaciones adicionales por la complejidad.",
@@ -807,7 +812,7 @@ test("la prórroga RGPD exige motivo, se comunica antes del vencimiento y queda 
   const repeated = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
     "POST",
-    { months: 1, reason: "Segunda prórroga" },
+    { months: 1, basis: "complexity", reason: "Segunda prórroga" },
     adminCookie,
   );
   assert.equal(repeated.status, 409);
@@ -826,7 +831,7 @@ test("la prórroga RGPD exige motivo, se comunica antes del vencimiento y queda 
   const lateExtension = await request(
     `/admin/users/privacy-rights-requests/${overdue.data.request.id}/extend`,
     "POST",
-    { months: 1, reason: "Solicitud compleja" },
+    { months: 1, basis: "complexity", reason: "Solicitud compleja" },
     adminCookie,
   );
   assert.equal(lateExtension.status, 409);
@@ -896,7 +901,11 @@ test("la bandeja unificada incluye bajas y tramita su rechazo con motivo", async
   const extendedDeletion = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
     "POST",
-    { months: 1, reason: "Se necesita comprobar la documentación de la cuenta." },
+    {
+      months: 1,
+      basis: "number_of_requests",
+      reason: "Se necesita comprobar la documentación de la cuenta.",
+    },
     adminCookie,
   );
   assert.equal(extendedDeletion.status, 200, JSON.stringify(extendedDeletion.data));

@@ -447,7 +447,11 @@ async function renderPrivacy() {
         .map((request) => {
           const result = request.resolutionNote ? ` Respuesta: ${request.resolutionNote}` : "";
           const extension = request.extensionMonths
-            ? ` Prórroga de ${request.extensionMonths} mes(es): ${request.extensionReason}.`
+            ? ` Prórroga de ${request.extensionMonths} mes(es) por ${
+                request.extensionBasis === "complexity"
+                  ? "complejidad"
+                  : "número de solicitudes"
+              }: ${request.extensionReason}.`
             : "";
           const resolved = request.resolvedAt
             ? ` Fecha de respuesta: ${accountDate(request.resolvedAt)}.`

@@ -185,6 +185,7 @@ router.post("/users/privacy-rights-requests/:id/extend", (req, res, next) => {
       request: extendPrivacyRightsRequest({
         requestId: req.params.id,
         months: req.body?.months,
+        basis: req.body?.basis,
         reason: req.body?.reason,
         actor: req.user,
         req,

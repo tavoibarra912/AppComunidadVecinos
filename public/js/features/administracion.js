@@ -679,7 +679,11 @@ async function renderPrivacyRights() {
         [
           request.details || "",
           request.extensionMonths
-            ? `Prórroga (+${request.extensionMonths} meses): ${request.extensionReason}`
+            ? `Prórroga (+${request.extensionMonths} meses, ${
+                request.extensionBasis === "complexity"
+                  ? "complejidad"
+                  : "número de solicitudes"
+              }): ${request.extensionReason}`
             : "",
           request.resolutionNote ? `Respuesta: ${request.resolutionNote}` : "",
           request.resolvedAt
@@ -714,8 +718,19 @@ async function renderPrivacyRights() {
             }
             const reason = window.prompt("Motivo de complejidad o número de solicitudes", "");
             if (reason === null) return;
+            const basisChoice = window.prompt(
+              "Causa legal: escribe 1 para complejidad o 2 para número de solicitudes",
+              "1",
+            );
+            if (basisChoice === null) return;
+            const basis =
+              basisChoice.trim() === "1"
+                ? "complexity"
+                : basisChoice.trim() === "2"
+                  ? "number_of_requests"
+                  : "";
             try {
-              await api.extendPrivacyRightsRequest(request.id, { months, reason });
+              await api.extendPrivacyRightsRequest(request.id, { months, basis, reason });
               toast("Prórroga registrada; el titular podrá verla en Mi perfil.");
               await renderPrivacyRights();
             } catch (error) {
