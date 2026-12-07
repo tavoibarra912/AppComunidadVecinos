@@ -38,7 +38,8 @@ function fail(message, status = 400) {
 function requestFromRow(row) {
   if (!row) return null;
   const extensionMonths = Number(row.extensionMonths) || 0;
-  const deadline = addMonths(row.requestedAt, 1 + extensionMonths);
+  const initialDeadline = addMonths(row.requestedAt, 1);
+  const deadline = extensionMonths ? addMonths(initialDeadline, extensionMonths) : initialDeadline;
   return {
     ...row,
     extensionMonths,
