@@ -109,6 +109,14 @@ test("arranque real: crea el censo demo una vez y preserva cambios al reiniciar"
   assert.equal(db.prepare("SELECT COUNT(*) n FROM users").get().n, originalUsers);
 });
 
+test("ruta SPA real: incidencias responde al abrir su URL directamente", async () => {
+  const response = await fetch(base + "/incidencias");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") || "", /text\/html/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.match(await response.text(), /id="incidents-page"/);
+});
+
 test("arranque real en producción: no añade censo ni cuentas demo", async () => {
   const productionData = path.join(directory, "production-data");
   const running = await start({
