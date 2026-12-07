@@ -45,17 +45,40 @@ router.post("/package", async (req, res, next) => {
 router.get("/:tableId/preview", (req, res, next) => {
   try {
     const { tableId } = req.params;
-    const { communityId, query, limit, sortKey, sortDir } = req.query;
-    const filters = {};
-    if (communityId) filters.communityId = communityId;
-    if (query) filters.query = query;
+    const { limit, sortKey, sortDir } = req.query;
+    const filters = Object.fromEntries(
+      [
+        "communityId",
+        "query",
+        "view",
+        "entityType",
+        "entityId",
+        "category",
+        "folderId",
+        "period",
+        "status",
+        "action",
+        "ownerId",
+        "propertyId",
+        "assessmentId",
+        "serviceBillId",
+        "kind",
+        "creditOnly",
+      ]
+        .filter((key) => typeof req.query[key] === "string")
+        .map((key) => [key, req.query[key]]),
+    );
     const sort = sortKey ? { key: sortKey, dir: sortDir || "asc" } : null;
+    const parsedLimit = limit === undefined ? 200 : Number(limit);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 500) {
+      return res.status(400).json({ error: "El límite de la vista no es válido." });
+    }
     const result = previewDataset({
       user: req.user,
       tableId,
       filters,
       sort,
-      limit: Math.min(Number(limit) || 200, 500),
+      limit: parsedLimit,
     });
     res.json(result);
   } catch (error) {

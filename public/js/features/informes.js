@@ -1,11 +1,13 @@
 import { state, getCurrentUser, hasPermission } from "../state.js";
 import { createDataTable } from "../table.js";
 import { createExportDropdown } from "../export-client.js";
+import { openCustomReportsBuilder } from "./custom-reports.js";
 import { toast } from "../utils.js";
 
 const REPORTS = [
   {
     id: "report_financial",
+    readPermission: "reports:read",
     title: "Balance Financiero y Liquidación",
     description:
       "Compara lo que la comunidad ha emitido en cuotas con lo que realmente ha cobrado. Sirve para saber cuánto dinero falta por entrar y qué comunidades cobran mejor.",
@@ -61,6 +63,7 @@ const REPORTS = [
   },
   {
     id: "report_arrears",
+    readPermission: "reports:read",
     title: "Morosidad y Deuda Acumulada",
     description:
       "Muestra qué inmuebles deben dinero y desde cuándo. Es la lista de trabajo para reclamar recibos vencidos y evitar que la deuda siga creciendo.",
@@ -109,7 +112,154 @@ const REPORTS = [
     ],
   },
   {
+    id: "report_aging",
+    readPermission: "fee:read",
+    title: "Antigüedad de deuda",
+    description:
+      "Desglosa la deuda vencida por inmueble y titular en tramos de antigüedad, sin mezclar los saldos a favor con la deuda.",
+    tips: [
+      "Solo se incluyen recibos no anulados con saldo pendiente y vencimiento anterior a hoy.",
+      "La parte de cada titular usa el porcentaje guardado en el recibo al emitirse.",
+      "Los pagos parciales reducen el saldo del recibo antes de clasificar su antigüedad.",
+    ],
+    formulas:
+      "Deuda por titular = saldo vencido × porcentaje acreditado al emitir; antigüedad = días desde el vencimiento.",
+    units: "Euros (€), días, recibos",
+    source: "Recibos, asignaciones de pagos y snapshot de titularidad",
+    columns: [
+      {
+        key: "communityName",
+        label: "Comunidad",
+        value: (r) => r.communityName,
+        defaultVisible: true,
+      },
+      { key: "propertyRef", label: "Inmueble", value: (r) => r.propertyRef, defaultVisible: true },
+      { key: "ownerName", label: "Titular", value: (r) => r.ownerName, defaultVisible: true },
+      {
+        key: "aging0To30",
+        label: "0–30 días (€)",
+        value: (r) => r.aging0To30,
+        defaultVisible: true,
+      },
+      {
+        key: "aging31To60",
+        label: "31–60 días (€)",
+        value: (r) => r.aging31To60,
+        defaultVisible: true,
+      },
+      {
+        key: "aging61To90",
+        label: "61–90 días (€)",
+        value: (r) => r.aging61To90,
+        defaultVisible: true,
+      },
+      {
+        key: "agingOver90",
+        label: "Más de 90 días (€)",
+        value: (r) => r.agingOver90,
+        defaultVisible: true,
+      },
+      {
+        key: "debtTotal",
+        label: "Deuda vencida (€)",
+        value: (r) => r.debtTotal,
+        defaultVisible: true,
+      },
+      {
+        key: "partialReceipts",
+        label: "Recibos con pago parcial",
+        value: (r) => r.partialReceipts,
+        defaultVisible: true,
+      },
+      {
+        key: "oldestDueDate",
+        label: "Vencimiento más antiguo",
+        value: (r) => r.oldestDueDate,
+        defaultVisible: true,
+      },
+    ],
+  },
+  {
+    id: "report_monthly_collections",
+    readPermission: "fee:read",
+    title: "Evolución mensual de cuotas",
+    description:
+      "Compara recibos emitidos con cobros realmente asignados, agrupando estos últimos por la fecha de pago de los recibos.",
+    tips: [
+      "Incluye los últimos 12 meses con actividad de emisión o cobro.",
+      "El cobro se asigna al mes en que se recibió, aunque corresponda a un recibo de otro periodo.",
+      "El saldo a favor no se resta de la deuda ni se suma a los cobros asignados.",
+    ],
+    formulas:
+      "Emitido = recibos no anulados por periodo; cobrado = asignaciones efectivas por fecha de pago.",
+    units: "Euros (€), recibos, porcentaje",
+    source: "Recibos, cobros y asignaciones",
+    columns: [
+      {
+        key: "communityName",
+        label: "Comunidad",
+        value: (r) => r.communityName,
+        defaultVisible: true,
+      },
+      { key: "period", label: "Mes", value: (r) => r.period, defaultVisible: true },
+      {
+        key: "issuedTotal",
+        label: "Emitido (€)",
+        value: (r) => r.issuedTotal,
+        defaultVisible: true,
+      },
+      { key: "paidTotal", label: "Cobrado (€)", value: (r) => r.paidTotal, defaultVisible: true },
+      {
+        key: "collectionRate",
+        label: "Cobrado / emitido (%)",
+        value: (r) => r.collectionRate,
+        defaultVisible: true,
+      },
+      {
+        key: "receiptsCount",
+        label: "Recibos emitidos",
+        value: (r) => r.receiptsCount,
+        defaultVisible: true,
+      },
+    ],
+  },
+  {
+    id: "report_credits",
+    readPermission: "fee:read",
+    title: "Saldos a favor",
+    description:
+      "Muestra los importes de pagos que todavía no se han asignado a recibos; aparecen separados de la deuda pendiente.",
+    tips: [
+      "Solo se incluyen pagos no revertidos con saldo sin asignar.",
+      "El importe asignado y el saldo a favor salen de las asignaciones reales de cobros.",
+      "El saldo a favor no se descuenta automáticamente de recibos pendientes.",
+    ],
+    formulas: "Saldo a favor = importe del pago − asignaciones activas a recibos.",
+    units: "Euros (€)",
+    source: "Cobros y asignaciones",
+    columns: [
+      {
+        key: "communityName",
+        label: "Comunidad",
+        value: (r) => r.communityName,
+        defaultVisible: true,
+      },
+      { key: "ownerName", label: "Propietario", value: (r) => r.ownerName, defaultVisible: true },
+      { key: "paidOn", label: "Fecha del cobro", value: (r) => r.paidOn, defaultVisible: true },
+      { key: "amount", label: "Cobro (€)", value: (r) => r.amount, defaultVisible: true },
+      {
+        key: "allocated",
+        label: "Asignado a recibos (€)",
+        value: (r) => r.allocated,
+        defaultVisible: true,
+      },
+      { key: "credit", label: "Saldo a favor (€)", value: (r) => r.credit, defaultVisible: true },
+      { key: "reference", label: "Referencia", value: (r) => r.reference, defaultVisible: true },
+    ],
+  },
+  {
     id: "report_services",
+    readPermission: "reports:read",
     title: "Suministros y Consumos",
     description:
       "Resume las facturas de suministros (luz, agua, gas…) y cómo se reparten entre los inmuebles. Ayuda a detectar consumos altos y comparar proveedores.",
@@ -154,6 +304,7 @@ const REPORTS = [
   },
   {
     id: "report_comparison",
+    readPermission: "reports:read",
     title: "Comparativa y Benchmarking",
     description:
       "Pone a todas las comunidades en la misma tabla: tamaño, importe emitido por inmueble y eficacia del cobro. Sirve para detectar diferencias y compartir buenas prácticas.",
@@ -203,6 +354,326 @@ const REPORTS = [
         value: (r) => r.activeServicesCount,
         defaultVisible: true,
       },
+      {
+        key: "occupiedProperties",
+        label: "Inmuebles ocupados",
+        value: (r) => r.occupiedProperties,
+        defaultVisible: true,
+      },
+      {
+        key: "occupancyRate",
+        label: "Ocupación (%)",
+        value: (r) => r.occupancyRate,
+        defaultVisible: true,
+      },
+      {
+        key: "ownersCount",
+        label: "Propietarios",
+        value: (r) => r.ownersCount,
+        defaultVisible: true,
+      },
+      {
+        key: "activeTenantsCount",
+        label: "Contratos activos",
+        value: (r) => r.activeTenantsCount,
+        defaultVisible: true,
+      },
+      {
+        key: "openIncidents",
+        label: "Incidencias abiertas",
+        value: (r) => r.openIncidents,
+        defaultVisible: true,
+      },
+      {
+        key: "overdueIncidents",
+        label: "Incidencias vencidas",
+        value: (r) => r.overdueIncidents,
+        defaultVisible: true,
+      },
+      {
+        key: "averageResolutionHours",
+        label: "Resolución media (h)",
+        value: (r) => r.averageResolutionHours ?? "—",
+        defaultVisible: true,
+      },
+    ],
+  },
+  {
+    id: "report_communications",
+    readPermission: "comm:moderar",
+    title: "Comunicaciones y participación",
+    description:
+      "Mide el alcance de las comunicaciones publicadas, su lectura, recepción confirmada y participación sin mostrar datos personales de destinatarios.",
+    tips: [
+      "La lectura y la recepción se expresan como proporción de las personas destinatarias.",
+      "Los envíos externos se agrupan por el resultado registrado por el proveedor.",
+    ],
+    formulas:
+      "Tasa de lectura = lecturas / destinatarios; tasa de recepción = confirmaciones / destinatarios.",
+    units: "Publicaciones, destinatarios, porcentaje",
+    source: "Publicaciones y métricas agregadas de Comunicación",
+    exportPermission: "comm:export",
+    columns: [
+      {
+        key: "communityName",
+        label: "Comunidad",
+        value: (r) => r.communityName,
+        defaultVisible: true,
+      },
+      { key: "status", label: "Estado", value: (r) => r.status, defaultVisible: true },
+      { key: "phase", label: "Fase", value: (r) => r.phase, defaultVisible: true },
+      { key: "period", label: "Mes", value: (r) => r.period, defaultVisible: true },
+      { key: "type", label: "Tipo", value: (r) => r.type, defaultVisible: true },
+      { key: "title", label: "Publicación", value: (r) => r.title, defaultVisible: true },
+      { key: "audience", label: "Audiencia", value: (r) => r.audience, defaultVisible: false },
+      {
+        key: "recipientCount",
+        label: "Destinatarios",
+        value: (r) => r.recipientCount,
+        defaultVisible: true,
+      },
+      { key: "readCount", label: "Lecturas", value: (r) => r.readCount, defaultVisible: true },
+      {
+        key: "receiptCount",
+        label: "Recepciones",
+        value: (r) => r.receiptCount,
+        defaultVisible: true,
+      },
+      {
+        key: "rsvpAccepted",
+        label: "Asistencias confirmadas",
+        value: (r) => r.rsvpAccepted,
+        defaultVisible: true,
+      },
+      {
+        key: "rsvpDeclined",
+        label: "Asistencias rechazadas",
+        value: (r) => r.rsvpDeclined,
+        defaultVisible: true,
+      },
+      { key: "readRate", label: "Lectura (%)", value: (r) => r.readRate, defaultVisible: true },
+      {
+        key: "receiptRate",
+        label: "Recepción (%)",
+        value: (r) => r.receiptRate,
+        defaultVisible: true,
+      },
+      {
+        key: "commentCount",
+        label: "Comentarios",
+        value: (r) => r.commentCount,
+        defaultVisible: true,
+      },
+      { key: "voteCount", label: "Votos", value: (r) => r.voteCount, defaultVisible: true },
+      {
+        key: "attendanceCount",
+        label: "Asistencias",
+        value: (r) => r.attendanceCount,
+        defaultVisible: true,
+      },
+      {
+        key: "externalAccepted",
+        label: "Envíos aceptados",
+        value: (r) => r.externalAccepted,
+        defaultVisible: true,
+      },
+      {
+        key: "externalFailed",
+        label: "Envíos fallidos",
+        value: (r) => r.externalFailed,
+        defaultVisible: true,
+      },
+      {
+        key: "externalUncertain",
+        label: "Envíos inciertos",
+        value: (r) => r.externalUncertain,
+        defaultVisible: true,
+      },
+      {
+        key: "externalPending",
+        label: "Envíos pendientes",
+        value: (r) => r.externalPending,
+        defaultVisible: true,
+      },
+      {
+        key: "externalSkipped",
+        label: "Envíos omitidos",
+        value: (r) => r.externalSkipped,
+        defaultVisible: true,
+      },
+    ],
+  },
+  {
+    id: "report_population",
+    readPermission: "owner:read",
+    title: "Censo, contratos y movimientos",
+    description:
+      "Resumen agregado del censo, las cuentas y los contratos por comunidad, sin exportar datos identificativos de personas.",
+    tips: [
+      "El estado contractual se calcula usando las fechas de inicio y finalización registradas.",
+      "Selecciona un mes para acotar las altas y finalizaciones de ese periodo.",
+    ],
+    formulas:
+      "Contrato activo: hoy entre inicio y fin; próximo: inicio futuro; finalizado: fin anterior a hoy.",
+    units: "Personas, inmuebles y contratos",
+    source: "Propietarios, inmuebles e inquilinos",
+    columns: [
+      {
+        key: "communityName",
+        label: "Comunidad",
+        value: (r) => r.communityName,
+        defaultVisible: true,
+      },
+      { key: "period", label: "Periodo", value: (r) => r.period, defaultVisible: true },
+      { key: "properties", label: "Inmuebles", value: (r) => r.properties, defaultVisible: true },
+      {
+        key: "occupiedProperties",
+        label: "Inmuebles ocupados",
+        value: (r) => r.occupiedProperties,
+        defaultVisible: true,
+      },
+      {
+        key: "vacantProperties",
+        label: "Inmuebles vacantes",
+        value: (r) => r.vacantProperties,
+        defaultVisible: true,
+      },
+      {
+        key: "occupancyRate",
+        label: "Ocupación (%)",
+        value: (r) => r.occupancyRate,
+        defaultVisible: true,
+      },
+      { key: "owners", label: "Propietarios", value: (r) => r.owners, defaultVisible: true },
+      {
+        key: "ownersWithoutAccount",
+        label: "Sin cuenta",
+        value: (r) => r.ownersWithoutAccount,
+        defaultVisible: true,
+      },
+      {
+        key: "ownersWithoutContact",
+        label: "Sin canal electrónico",
+        value: (r) => r.ownersWithoutContact,
+        defaultVisible: true,
+      },
+      {
+        key: "ownerAdds",
+        label: "Altas de propietarios",
+        value: (r) => r.ownerAdds,
+        defaultVisible: true,
+      },
+      {
+        key: "activeTenants",
+        label: "Contratos activos",
+        value: (r) => r.activeTenants,
+        defaultVisible: true,
+      },
+      {
+        key: "upcomingTenants",
+        label: "Contratos próximos",
+        value: (r) => r.upcomingTenants,
+        defaultVisible: true,
+      },
+      {
+        key: "endedTenants",
+        label: "Contratos finalizados",
+        value: (r) => r.endedTenants,
+        defaultVisible: true,
+      },
+      {
+        key: "tenantAdds",
+        label: "Altas de inquilinos",
+        value: (r) => r.tenantAdds,
+        defaultVisible: true,
+      },
+      {
+        key: "tenantEnds",
+        label: "Finalizaciones",
+        value: (r) => r.tenantEnds,
+        defaultVisible: true,
+      },
+    ],
+  },
+  {
+    id: "report_incidents",
+    readPermission: "community:manage",
+    title: "Incidencias y tiempos de respuesta",
+    description:
+      "Consolida volumen, estados, vencimientos y tiempos medidos de atención sin exponer los datos personales de quienes notificaron la incidencia.",
+    tips: [
+      "Los tiempos solo promedian incidencias con marca temporal disponible.",
+      "El periodo se aplica a la fecha de creación de la incidencia.",
+    ],
+    formulas:
+      "Abiertas = nueva + en revisión + asignada + en curso; vencidas = abiertas con fecha límite pasada.",
+    units: "Incidencias, horas",
+    source: "Incidencias vecinales y eventos de seguimiento",
+    columns: [
+      {
+        key: "communityName",
+        label: "Comunidad",
+        value: (r) => r.communityName,
+        defaultVisible: true,
+      },
+      { key: "period", label: "Periodo", value: (r) => r.period, defaultVisible: true },
+      { key: "incidents", label: "Incidencias", value: (r) => r.incidents, defaultVisible: true },
+      { key: "open", label: "Abiertas", value: (r) => r.open, defaultVisible: true },
+      { key: "overdue", label: "Vencidas", value: (r) => r.overdue, defaultVisible: true },
+      { key: "resolved", label: "Resueltas", value: (r) => r.resolved, defaultVisible: true },
+      { key: "closed", label: "Cerradas", value: (r) => r.closed, defaultVisible: true },
+      {
+        key: "firstResponseHours",
+        label: "Primera respuesta media (h)",
+        value: (r) => r.firstResponseHours ?? "—",
+        defaultVisible: true,
+      },
+      {
+        key: "assignmentHours",
+        label: "Asignación media (h)",
+        value: (r) => r.assignmentHours ?? "—",
+        defaultVisible: true,
+      },
+      {
+        key: "resolutionHours",
+        label: "Resolución media (h)",
+        value: (r) => r.resolutionHours ?? "—",
+        defaultVisible: true,
+      },
+      {
+        key: "resolutionSamples",
+        label: "Muestra de resolución",
+        value: (r) => r.resolutionSamples,
+        defaultVisible: true,
+      },
+      {
+        key: "recurrentLocations",
+        label: "Ubicaciones reincidentes",
+        value: (r) => r.recurrentLocations,
+        defaultVisible: true,
+      },
+    ],
+  },
+  {
+    id: "report_audit_activity",
+    readPermission: "audit:read",
+    title: "Actividad de auditoría",
+    description:
+      "Consulta tendencias agregadas de actividad de auditoría. El informe no incluye nombres, identificadores, direcciones IP ni detalles de los eventos.",
+    tips: [
+      "Cada fila agrupa eventos por mes, acción y resultado.",
+      "El número de actores distintos es agregado y no identifica a las personas.",
+    ],
+    formulas: "Actividad = eventos auditados agrupados por mes, acción y resultado.",
+    units: "Eventos, actores distintos",
+    source: "Registro de auditoría",
+    exportPermission: "audit:export",
+    columns: [
+      { key: "period", label: "Mes", value: (r) => r.period, defaultVisible: true },
+      { key: "action", label: "Acción", value: (r) => r.action, defaultVisible: true },
+      { key: "outcome", label: "Resultado", value: (r) => r.outcome, defaultVisible: true },
+      { key: "events", label: "Eventos", value: (r) => r.events, defaultVisible: true },
+      { key: "actors", label: "Actores distintos", value: (r) => r.actors, defaultVisible: true },
     ],
   },
   {
@@ -215,7 +686,8 @@ const REPORTS = [
       "Cada fila es una persona: un mismo propietario con varios inmuebles aparece una sola vez.",
       "Usa el filtro de comunidad para preparar el censo de una junta concreta.",
     ],
-    formulas: "Censo = propietarios visibles con condición de socio, contacto e inmuebles vinculados",
+    formulas:
+      "Censo = propietarios visibles con condición de socio, contacto e inmuebles vinculados",
     units: "Personas, Inmuebles",
     source: "Fichas de propietarios, inmuebles y comunidades",
     columns: [
@@ -251,8 +723,24 @@ const REPORTS = [
   },
 ];
 
+const REPORT_FILTERS = {
+  report_financial: ["communityId", "period"],
+  report_arrears: ["communityId"],
+  report_services: ["communityId", "period"],
+  report_comparison: [],
+  report_aging: ["communityId", "period"],
+  report_monthly_collections: ["communityId", "period"],
+  report_credits: ["communityId"],
+  report_communications: ["communityId", "period"],
+  report_population: ["communityId", "period"],
+  report_incidents: ["communityId", "period"],
+  report_audit_activity: ["period", "action"],
+  report_members: ["communityId"],
+};
+
 let activeReportIndex = 0;
 let selectedCommunityId = "";
+let selectedPeriod = "";
 let dataTableInstance = null;
 
 /** Filas cargadas desde el servidor para el informe activo */
@@ -386,6 +874,101 @@ function buildInsights(report, rows) {
     };
   }
 
+  if (report.id === "report_aging") {
+    const debt = total(rows, "debtTotal");
+    const buckets = [
+      ["0–30 días", "aging0To30"],
+      ["31–60 días", "aging31To60"],
+      ["61–90 días", "aging61To90"],
+      ["Más de 90 días", "agingOver90"],
+    ].map(([name, key]) => ({ name, amount: total(rows, key) }));
+    return {
+      kpis: [
+        { label: "Deuda vencida", value: money(debt), hint: "Saldo tras pagos parciales" },
+        { label: "Titulares / inmuebles", value: number(rows.length), hint: "Con saldo vencido" },
+        { label: "0–30 días", value: money(buckets[0].amount), hint: "Deuda más reciente" },
+        { label: "Más de 90 días", value: money(buckets[3].amount), hint: "Deuda más antigua" },
+      ],
+      chart: {
+        title: "Deuda vencida por antigüedad",
+        description: "Los tramos se calculan desde el vencimiento del recibo.",
+        legend: [{ tone: "debt", label: "Saldo vencido" }],
+        bars: buckets.map((bucket) => ({
+          name: bucket.name,
+          total: bucket.amount,
+          parts: [{ tone: "debt", value: bucket.amount }],
+          valueLabel: money(bucket.amount),
+        })),
+      },
+    };
+  }
+
+  if (report.id === "report_monthly_collections") {
+    const issued = total(rows, "issuedTotal");
+    const paid = total(rows, "paidTotal");
+    const rate = issued ? (paid / issued) * 100 : 0;
+    return {
+      kpis: [
+        { label: "Emitido", value: money(issued), hint: "Últimos 12 meses" },
+        { label: "Cobrado", value: money(paid), hint: "Según fecha real de pago" },
+        {
+          label: "Tasa sobre emisión",
+          value: `${rate.toFixed(1)}%`,
+          hint: "El cobro puede corresponder a recibos de otro periodo",
+        },
+        { label: "Meses", value: number(rows.length), hint: "Con emisión o cobro" },
+      ],
+      chart: {
+        title: "Importes emitidos por mes",
+        description:
+          "La tabla muestra emisión y cobro por separado; los cobros se agrupan por fecha real de pago.",
+        legend: [{ tone: "info", label: "Emitido (€)" }],
+        bars: rows.map((row) => ({
+          name: row.period,
+          total: Number(row.issuedTotal) || 0,
+          parts: [{ tone: "info", value: Number(row.issuedTotal) || 0 }],
+          valueLabel: money(row.issuedTotal),
+          metaLabel: `${money(row.paidTotal)} cobrados`,
+        })),
+      },
+    };
+  }
+
+  if (report.id === "report_credits") {
+    const credit = total(rows, "credit");
+    const groups = byCommunity(rows).map((group) => ({
+      name: group.name,
+      amount: total(group.rows, "credit"),
+    }));
+    return {
+      kpis: [
+        { label: "Saldo a favor", value: money(credit), hint: "Pagos aún no asignados" },
+        {
+          label: "Pagos con saldo",
+          value: number(rows.length),
+          hint: "Cobros pendientes de asignación",
+        },
+        { label: "Comunidades", value: number(groups.length), hint: "Con saldo visible" },
+        {
+          label: "Propietarios",
+          value: number(new Set(rows.map((row) => row.ownerId)).size),
+          hint: "Con crédito disponible",
+        },
+      ],
+      chart: {
+        title: "Saldo a favor por comunidad",
+        description: "Los créditos se muestran aparte y no reducen la deuda pendiente.",
+        legend: [{ tone: "info", label: "Saldo a favor" }],
+        bars: groups.map((group) => ({
+          name: group.name,
+          total: group.amount,
+          parts: [{ tone: "info", value: group.amount }],
+          valueLabel: money(group.amount),
+        })),
+      },
+    };
+  }
+
   if (report.id === "report_services") {
     const groups = byCommunity(rows).map((group) => ({
       name: group.name,
@@ -475,6 +1058,176 @@ function buildInsights(report, rows) {
             parts: [{ tone: "info", value: group.socios }],
             valueLabel: number(group.socios),
             metaLabel: number(group.total) + " propietarios",
+          })),
+      },
+    };
+  }
+
+  if (report.id === "report_communications") {
+    const recipients = total(rows, "recipientCount");
+    const reads = total(rows, "readCount");
+    const receipts = total(rows, "receiptCount");
+    const groups = byCommunity(rows).map((group) => ({
+      name: group.name,
+      reads: total(group.rows, "readCount"),
+      recipients: total(group.rows, "recipientCount"),
+    }));
+    return {
+      kpis: [
+        { label: "Publicaciones", value: number(rows.length), hint: "Distribuidas" },
+        { label: "Destinatarios", value: number(recipients), hint: "Sumados por publicación" },
+        {
+          label: "Lectura",
+          value: `${recipients ? ((reads / recipients) * 100).toFixed(1) : "0.0"}%`,
+          hint: `${number(reads)} lecturas`,
+        },
+        {
+          label: "Recepción confirmada",
+          value: `${recipients ? ((receipts / recipients) * 100).toFixed(1) : "0.0"}%`,
+          hint: `${number(receipts)} confirmaciones`,
+        },
+      ],
+      chart: {
+        title: "Lecturas por comunidad",
+        description: "Compara lecturas registradas con el total de destinatarios.",
+        legend: [{ tone: "info", label: "Lecturas" }],
+        bars: groups
+          .sort((a, b) => b.reads - a.reads)
+          .slice(0, 8)
+          .map((group) => ({
+            name: group.name,
+            total: group.reads,
+            parts: [{ tone: "info", value: group.reads }],
+            valueLabel: number(group.reads),
+            metaLabel: `${number(group.recipients)} destinatarios`,
+          })),
+      },
+    };
+  }
+
+  if (report.id === "report_population") {
+    const owners = total(rows, "owners");
+    const ownerAccounts = total(rows, "ownersWithoutAccount");
+    const activeTenants = total(rows, "activeTenants");
+    const properties = total(rows, "properties");
+    const occupied = total(rows, "occupiedProperties");
+    const groups = byCommunity(rows).map((group) => ({
+      name: group.name,
+      active: total(group.rows, "activeTenants"),
+    }));
+    return {
+      kpis: [
+        { label: "Comunidades", value: number(rows.length), hint: "Visibles en el informe" },
+        {
+          label: "Ocupación",
+          value: `${properties ? ((occupied / properties) * 100).toFixed(1) : "0.0"}%`,
+          hint: `${number(occupied)} de ${number(properties)} inmuebles`,
+        },
+        {
+          label: "Propietarios",
+          value: number(owners),
+          hint: `${number(ownerAccounts)} sin cuenta`,
+        },
+        { label: "Contratos activos", value: number(activeTenants), hint: "A fecha de hoy" },
+      ],
+      chart: {
+        title: "Contratos activos por comunidad",
+        description: "Contratos cuya fecha de inicio y finalización incluyen la fecha actual.",
+        legend: [{ tone: "info", label: "Contratos activos" }],
+        bars: groups
+          .sort((a, b) => b.active - a.active)
+          .slice(0, 8)
+          .map((group) => ({
+            name: group.name,
+            total: group.active,
+            parts: [{ tone: "info", value: group.active }],
+            valueLabel: number(group.active),
+          })),
+      },
+    };
+  }
+
+  if (report.id === "report_incidents") {
+    const incidents = total(rows, "incidents");
+    const open = total(rows, "open");
+    const overdue = total(rows, "overdue");
+    const samples = total(rows, "resolutionSamples");
+    const resolutionHours = samples
+      ? rows.reduce(
+          (sum, row) =>
+            sum + (Number(row.resolutionHours) || 0) * (Number(row.resolutionSamples) || 0),
+          0,
+        ) / samples
+      : null;
+    const groups = byCommunity(rows).map((group) => ({
+      name: group.name,
+      open: total(group.rows, "open"),
+      incidents: total(group.rows, "incidents"),
+    }));
+    return {
+      kpis: [
+        { label: "Incidencias", value: number(incidents), hint: "En el periodo visible" },
+        { label: "Abiertas", value: number(open), hint: "En gestión" },
+        { label: "Vencidas", value: number(overdue), hint: "Abiertas fuera de plazo" },
+        {
+          label: "Resolución media",
+          value: resolutionHours === null ? "—" : `${number(resolutionHours)} h`,
+          hint: `${number(samples)} incidencias resueltas medidas`,
+        },
+      ],
+      chart: {
+        title: "Incidencias abiertas por comunidad",
+        description: "Solo incluye las comunidades donde tienes permiso de gestión.",
+        legend: [{ tone: "info", label: "Abiertas" }],
+        bars: groups
+          .sort((a, b) => b.open - a.open)
+          .slice(0, 8)
+          .map((group) => ({
+            name: group.name,
+            total: group.open,
+            parts: [{ tone: "info", value: group.open }],
+            valueLabel: number(group.open),
+            metaLabel: `${number(group.incidents)} incidencias`,
+          })),
+      },
+    };
+  }
+
+  if (report.id === "report_audit_activity") {
+    const groups = [...new Set(rows.map((row) => row.action))].map((action) => ({
+      name: action,
+      events: total(
+        rows.filter((row) => row.action === action),
+        "events",
+      ),
+    }));
+    return {
+      kpis: [
+        { label: "Eventos", value: number(total(rows, "events")), hint: "En los grupos visibles" },
+        {
+          label: "Actores distintos",
+          value: number(total(rows, "actors")),
+          hint: "Suma por grupo",
+        },
+        { label: "Acciones", value: number(groups.length), hint: "Tipos de actividad" },
+        {
+          label: "Periodos",
+          value: number(new Set(rows.map((row) => row.period)).size),
+          hint: "Meses incluidos",
+        },
+      ],
+      chart: {
+        title: "Eventos por acción",
+        description: "Tendencia agregada; no muestra identificadores ni datos de los eventos.",
+        legend: [{ tone: "info", label: "Eventos" }],
+        bars: groups
+          .sort((a, b) => b.events - a.events)
+          .slice(0, 8)
+          .map((group) => ({
+            name: group.name,
+            total: group.events,
+            parts: [{ tone: "info", value: group.events }],
+            valueLabel: number(group.events),
           })),
       },
     };
@@ -633,7 +1386,9 @@ function paintInsights(container, report) {
     retry.type = "button";
     retry.className = "secondary-button";
     retry.textContent = "Reintentar";
-    retry.addEventListener("click", () => fetchReportRows(report.id, selectedCommunityId));
+    retry.addEventListener("click", () =>
+      fetchReportRows(report.id, selectedCommunityId, selectedPeriod),
+    );
     error.append(message, retry);
     container.append(error);
     return;
@@ -650,7 +1405,7 @@ function paintInsights(container, report) {
  * Carga las filas del informe activo desde el endpoint de preview del servidor.
  * Actualiza la tabla y los indicadores al completar.
  */
-async function fetchReportRows(reportId, communityId) {
+async function fetchReportRows(reportId, communityId, period) {
   const requestId = ++reportRequest,
     userId = state.currentUserId;
   loadingRows = true;
@@ -664,6 +1419,7 @@ async function fetchReportRows(reportId, communityId) {
   try {
     const params = new URLSearchParams({ limit: "500" });
     if (communityId) params.set("communityId", communityId);
+    if (period) params.set("period", period);
     const res = await fetch(`/api/export/${encodeURIComponent(reportId)}/preview?${params}`);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -830,10 +1586,18 @@ export function renderInformesPage() {
   const root = document.querySelector("#informes-page");
   if (!root) return;
 
-  if (!hasPermission("reports:read")) {
+  const availableReports = REPORTS.filter((report) => {
+    const permission = report.readPermission || "reports:read";
+    return (
+      hasPermission(permission) ||
+      (state.communities || []).some((community) => hasPermission(permission, community.id))
+    );
+  });
+  if (!availableReports.length) {
     root.innerHTML = `<div class="empty-state"><h2>Acceso restringido</h2><p>No tienes permiso para consultar informes.</p></div>`;
     return;
   }
+  if (activeReportIndex >= availableReports.length) activeReportIndex = 0;
 
   root.replaceChildren();
   cachedRows = [];
@@ -868,7 +1632,7 @@ export function renderInformesPage() {
   tabWrap.setAttribute("role", "tablist");
   tabWrap.setAttribute("aria-label", "Informes disponibles");
 
-  REPORTS.forEach((rep, idx) => {
+  availableReports.forEach((rep, idx) => {
     const tabBtn = document.createElement("button");
     tabBtn.type = "button";
     tabBtn.className = `reports-tab-btn ${idx === activeReportIndex ? "active" : ""}`;
@@ -878,20 +1642,21 @@ export function renderInformesPage() {
     tabBtn.addEventListener("click", () => {
       activeReportIndex = idx;
       selectedCommunityId = "";
+      selectedPeriod = "";
       renderInformesPage();
     });
     tabWrap.appendChild(tabBtn);
   });
   root.appendChild(tabWrap);
 
-  const report = REPORTS[activeReportIndex];
+  const report = availableReports[activeReportIndex];
 
   // 3. Barra de filtros y herramientas
   const toolbar = document.createElement("div");
   toolbar.className = "reports-toolbar";
 
   // Filtro de comunidad (no aplica al informe de comparativa, que siempre es global)
-  if (report.id !== "report_comparison") {
+  if (!["report_comparison", "report_audit_activity"].includes(report.id)) {
     const commWrap = document.createElement("label");
     commWrap.className = "reports-filter-label";
     commWrap.innerHTML = `<span>Comunidad:</span>`;
@@ -899,16 +1664,42 @@ export function renderInformesPage() {
     const commSelect = document.createElement("select");
     commSelect.className = "filter-select";
     commSelect.add(new Option("Todas las comunidades", ""));
-    (state.communities || []).forEach((c) => {
-      commSelect.add(new Option(c.name, c.id));
-    });
+    const permission = report.readPermission || "reports:read";
+    (state.communities || [])
+      .filter((community) => hasPermission(permission, community.id))
+      .forEach((community) => {
+        commSelect.add(new Option(community.name, community.id));
+      });
     commSelect.value = selectedCommunityId;
     commSelect.addEventListener("change", () => {
       selectedCommunityId = commSelect.value;
-      fetchReportRows(report.id, selectedCommunityId);
+      fetchReportRows(report.id, selectedCommunityId, selectedPeriod);
     });
     commWrap.appendChild(commSelect);
     toolbar.appendChild(commWrap);
+  }
+
+  if (
+    [
+      "report_communications",
+      "report_population",
+      "report_incidents",
+      "report_audit_activity",
+    ].includes(report.id)
+  ) {
+    const periodWrap = document.createElement("label");
+    periodWrap.className = "reports-filter-label";
+    periodWrap.innerHTML = `<span>Periodo:</span>`;
+    const periodInput = document.createElement("input");
+    periodInput.type = "month";
+    periodInput.className = "filter-select";
+    periodInput.value = selectedPeriod;
+    periodInput.addEventListener("change", () => {
+      selectedPeriod = periodInput.value;
+      fetchReportRows(report.id, selectedCommunityId, selectedPeriod);
+    });
+    periodWrap.appendChild(periodInput);
+    toolbar.appendChild(periodWrap);
   }
 
   // Buscador de texto
@@ -921,9 +1712,16 @@ export function renderInformesPage() {
   // Botón de exportación
   const exportBtn = createExportDropdown({
     tableId: report.id,
-    permission: "reports:export",
+    permission: report.exportPermission || "reports:export",
     getView: () => dataTableInstance?.getExportState(),
-    getFilters: () => ({ communityId: selectedCommunityId }),
+    getFilters: () =>
+      Object.fromEntries(
+        [
+          ["communityId", selectedCommunityId],
+          ["period", selectedPeriod],
+          ["action", ""],
+        ].filter(([key, value]) => REPORT_FILTERS[report.id]?.includes(key) && value),
+      ),
   });
 
   const printBtn = document.createElement("button");
@@ -947,6 +1745,19 @@ export function renderInformesPage() {
       "Descarga un ZIP con todos los datos autorizados de la comunidad o de la plataforma.";
     packageBtn.addEventListener("click", () => downloadCompletePackage(packageBtn));
     toolbar.appendChild(packageBtn);
+  }
+
+  if (hasPermission("reports:read") && hasPermission("export:read")) {
+    const builderBtn = document.createElement("button");
+    builderBtn.type = "button";
+    builderBtn.className = "secondary-button";
+    builderBtn.textContent = "Constructor de informes";
+    builderBtn.addEventListener("click", () => {
+      void openCustomReportsBuilder(root).catch((error) =>
+        toast(`No se pudo abrir el constructor: ${error.message}`),
+      );
+    });
+    toolbar.appendChild(builderBtn);
   }
 
   root.appendChild(toolbar);
@@ -1027,5 +1838,5 @@ export function renderInformesPage() {
 
   // Carga inicial de datos desde el servidor
   insightsPainter();
-  fetchReportRows(report.id, selectedCommunityId);
+  fetchReportRows(report.id, selectedCommunityId, selectedPeriod);
 }

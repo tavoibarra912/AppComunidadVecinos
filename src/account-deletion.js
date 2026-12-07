@@ -207,7 +207,10 @@ function collectArchivedIds(value, user, email, ids = new Set()) {
   if (
     ["owner", "tenant"].includes(value.type) &&
     (value.userId === user.id ||
-      (!!email && String(value.email || "").trim().toLowerCase() === email))
+      (!!email &&
+        String(value.email || "")
+          .trim()
+          .toLowerCase() === email))
   )
     ids.add(value.id);
   for (const item of Object.values(value)) collectArchivedIds(item, user, email, ids);
@@ -250,6 +253,7 @@ function anonymizeArchives(user) {
 // actas y la auditoría se conservan: son registro contable y de seguridad.
 function deleteAccountRows(user) {
   db.prepare("DELETE FROM sessions WHERE userId=?").run(user.id);
+  db.prepare("DELETE FROM custom_reports WHERE ownerId=?").run(user.id);
   db.prepare("DELETE FROM password_recovery_mail WHERE userId=?").run(user.id);
   db.prepare("DELETE FROM communication_preferences WHERE userId=?").run(user.id);
   db.prepare("DELETE FROM communication_consent_log WHERE userId=?").run(user.id);
