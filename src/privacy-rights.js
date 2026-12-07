@@ -20,12 +20,12 @@ const TYPES = new Set([
   "restriction",
 ]);
 
-function addMonth(value) {
+function addMonths(value, count) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   const day = date.getUTCDate();
   date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + 1);
+  date.setUTCMonth(date.getUTCMonth() + count);
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(day, lastDay));
   return date.toISOString();
@@ -37,9 +37,11 @@ function fail(message, status = 400) {
 
 function requestFromRow(row) {
   if (!row) return null;
-  const deadline = addMonth(row.requestedAt);
+  const extensionMonths = Number(row.extensionMonths) || 0;
+  const deadline = addMonths(row.requestedAt, 1 + extensionMonths);
   return {
     ...row,
+    extensionMonths,
     deadline,
     overdue:
       ["pending", "processing"].includes(row.state) &&
@@ -51,7 +53,8 @@ function requestFromRow(row) {
 export function listPrivacyRightsRequests(userId) {
   const requests = db
     .prepare(
-      `SELECT id,userId,type,details,state,requestedAt,resolvedAt,resolvedBy,resolutionNote
+      `SELECT id,userId,type,details,state,requestedAt,resolvedAt,resolvedBy,resolutionNote,
+              extensionMonths,extensionReason,extendedAt,extendedBy
        FROM privacy_rights_requests WHERE userId=? ORDER BY requestedAt DESC,id DESC`,
     )
     .all(userId)
@@ -59,7 +62,8 @@ export function listPrivacyRightsRequests(userId) {
   const deletions = db
     .prepare(
       `SELECT r.id,r.userId,r.reason AS details,r.state,r.requestedAt,r.resolvedAt,
-              r.resolvedBy,r.resolutionNote,u.usuario,u.nombre,u.apellido,u.email
+              r.resolvedBy,r.resolutionNote,r.extensionMonths,r.extensionReason,r.extendedAt,
+              r.extendedBy,u.usuario,u.nombre,u.apellido,u.email
        FROM account_deletion_requests r LEFT JOIN users u ON u.id=r.userId
        WHERE r.userId=?`,
     )
@@ -74,7 +78,8 @@ export function listAllPrivacyRightsRequests() {
   const requests = db
     .prepare(
       `SELECT r.id,r.userId,r.type,r.details,r.state,r.requestedAt,r.resolvedAt,
-              r.resolvedBy,r.resolutionNote,u.usuario,u.nombre,u.apellido,u.email
+              r.resolvedBy,r.resolutionNote,r.extensionMonths,r.extensionReason,r.extendedAt,
+              r.extendedBy,u.usuario,u.nombre,u.apellido,u.email
        FROM privacy_rights_requests r
        LEFT JOIN users u ON u.id=r.userId
        ORDER BY r.requestedAt DESC,r.id DESC`,
@@ -84,7 +89,8 @@ export function listAllPrivacyRightsRequests() {
   const deletions = db
     .prepare(
       `SELECT r.id,r.userId,r.reason AS details,r.state,r.requestedAt,r.resolvedAt,
-              r.resolvedBy,r.resolutionNote,u.usuario,u.nombre,u.apellido,u.email
+              r.resolvedBy,r.resolutionNote,r.extensionMonths,r.extensionReason,r.extendedAt,
+              r.extendedBy,u.usuario,u.nombre,u.apellido,u.email
        FROM account_deletion_requests r LEFT JOIN users u ON u.id=r.userId`,
     )
     .all()
@@ -139,7 +145,8 @@ export async function resolvePrivacyRightsRequest({
         db
           .prepare(
             `SELECT r.id,r.userId,r.reason AS details,r.state,r.requestedAt,r.resolvedAt,
-                    r.resolvedBy,r.resolutionNote,u.usuario,u.nombre,u.apellido,u.email
+                    r.resolvedBy,r.resolutionNote,r.extensionMonths,r.extensionReason,
+                    r.extendedAt,r.extendedBy,u.usuario,u.nombre,u.apellido,u.email
              FROM account_deletion_requests r LEFT JOIN users u ON u.id=r.userId WHERE r.id=?`,
           )
           .get(requestId),
@@ -151,7 +158,8 @@ export async function resolvePrivacyRightsRequest({
         db
           .prepare(
             `SELECT r.id,r.userId,r.reason AS details,r.state,r.requestedAt,r.resolvedAt,
-                    r.resolvedBy,r.resolutionNote,u.usuario,u.nombre,u.apellido,u.email
+                    r.resolvedBy,r.resolutionNote,r.extensionMonths,r.extensionReason,
+                    r.extendedAt,r.extendedBy,u.usuario,u.nombre,u.apellido,u.email
              FROM account_deletion_requests r LEFT JOIN users u ON u.id=r.userId WHERE r.id=?`,
           )
           .get(requestId),
@@ -186,10 +194,67 @@ export async function resolvePrivacyRightsRequest({
   });
   return db
     .prepare(
-      `SELECT id,userId,type,details,state,requestedAt,resolvedAt,resolvedBy,resolutionNote
+      `SELECT id,userId,type,details,state,requestedAt,resolvedAt,resolvedBy,resolutionNote,
+              extensionMonths,extensionReason,extendedAt,extendedBy
        FROM privacy_rights_requests WHERE id=?`,
     )
     .get(requestId);
+}
+
+export function extendPrivacyRightsRequest({ requestId, months, reason, actor, req }) {
+  if (!Number.isInteger(months) || months < 1 || months > 2)
+    throw fail("La prórroga debe ser de uno o dos meses.", 400);
+  if (typeof reason !== "string" || !reason.trim() || reason.length > 500)
+    throw fail("Indica el motivo de la prórroga en un máximo de 500 caracteres.", 400);
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    let table = "privacy_rights_requests";
+    let request = db
+      .prepare(
+        "SELECT id,userId,type,state,requestedAt,extensionMonths FROM privacy_rights_requests WHERE id=?",
+      )
+      .get(requestId);
+    if (!request) {
+      table = "account_deletion_requests";
+      request = db
+        .prepare(
+          "SELECT id,userId,state,requestedAt,extensionMonths FROM account_deletion_requests WHERE id=?",
+        )
+        .get(requestId);
+    }
+    if (!request) throw fail("Solicitud no encontrada.", 404);
+    if (!["pending", "processing"].includes(request.state))
+      throw fail("Solo se puede ampliar el plazo de una solicitud activa.", 409);
+    if (Number(request.extensionMonths) > 0)
+      throw fail("Esta solicitud ya tiene una prórroga.", 409);
+    const initialDeadline = Date.parse(addMonths(request.requestedAt, 1));
+    if (!Number.isFinite(initialDeadline) || Date.now() >= initialDeadline)
+      throw fail("La prórroga debe comunicarse antes de vencer el plazo inicial.", 409);
+
+    const extendedAt = new Date().toISOString();
+    const result = db
+      .prepare(
+        `UPDATE ${table}
+         SET extensionMonths=?,extensionReason=?,extendedAt=?,extendedBy=?
+         WHERE id=? AND extensionMonths=0 AND state IN ('pending','processing')`,
+      )
+      .run(months, reason.trim(), extendedAt, actor.id, requestId);
+    if (!result.changes) throw fail("La solicitud ya fue modificada.", 409);
+    recordAudit({
+      actor,
+      action: "privacy.rights-extended",
+      resourceType: "privacy_rights_request",
+      resourceId: requestId,
+      req,
+      details: { type: request.type || "deletion", months },
+    });
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return listAllPrivacyRightsRequests().find((item) => item.id === requestId);
 }
 
 export function createPrivacyRightsRequest({ user, type, details = "", password, req }) {

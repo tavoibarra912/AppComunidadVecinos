@@ -446,13 +446,16 @@ async function renderPrivacy() {
       status.textContent = rights
         .map((request) => {
           const result = request.resolutionNote ? ` Respuesta: ${request.resolutionNote}` : "";
+          const extension = request.extensionMonths
+            ? ` Prórroga de ${request.extensionMonths} mes(es): ${request.extensionReason}.`
+            : "";
           const resolved = request.resolvedAt
             ? ` Fecha de respuesta: ${accountDate(request.resolvedAt)}.`
             : "";
           const deadline = request.deadline
             ? ` Plazo: ${accountDate(request.deadline)}${request.overdue ? " (vencido)" : ""}.`
             : "";
-          return `${typeLabels[request.type] || request.type}: ${stateLabels[request.state] || request.state}, solicitado el ${accountDate(request.requestedAt)}.${deadline}${resolved}${result}`;
+          return `${typeLabels[request.type] || request.type}: ${stateLabels[request.state] || request.state}, solicitado el ${accountDate(request.requestedAt)}.${deadline}${extension}${resolved}${result}`;
         })
         .join(" ");
     }

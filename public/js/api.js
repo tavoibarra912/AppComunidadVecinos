@@ -208,6 +208,11 @@ export const api = {
   deleteUser: (id) => request(`/admin/users/${id}`, { method: "DELETE" }),
   deletionRequests: () => request("/admin/users/deletion-requests"),
   privacyRightsRequests: () => request("/admin/users/privacy-rights-requests"),
+  extendPrivacyRightsRequest: (id, payload) =>
+    request(`/admin/users/privacy-rights-requests/${encodeURIComponent(id)}/extend`, {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
   resolvePrivacyRightsRequest: (id, payload) =>
     request(`/admin/users/privacy-rights-requests/${encodeURIComponent(id)}/resolve`, {
       method: "POST",

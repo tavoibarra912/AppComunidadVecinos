@@ -737,6 +737,101 @@ test("derechos RGPD: crea solicitudes, aplica plazo y permite rectificar solo co
   assert.equal(resolved.data.request.state, "resolved");
 });
 
+test("la prórroga RGPD exige motivo, se comunica antes del vencimiento y queda auditada", async () => {
+  const adminCookie = await signin("super_admin");
+  await createUser(adminCookie, "prorroga-rgpd");
+  const userSession = await request("/auth/signin", "POST", {
+    usuario: "prorroga-rgpd",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(userSession.status, 200);
+  const created = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "access", details: "Copia de mis datos" },
+    userSession.cookie,
+  );
+  assert.equal(created.status, 201);
+
+  const forbidden = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 1, reason: "Solicitud compleja" },
+    userSession.cookie,
+  );
+  assert.equal(forbidden.status, 403);
+
+  const missingReason = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 1, reason: " " },
+    adminCookie,
+  );
+  assert.equal(missingReason.status, 400);
+  const invalidDuration = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 3, reason: "Solicitud compleja" },
+    adminCookie,
+  );
+  assert.equal(invalidDuration.status, 400);
+
+  const extended = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 2, reason: "Se requieren comprobaciones adicionales por la complejidad." },
+    adminCookie,
+  );
+  assert.equal(extended.status, 200, JSON.stringify(extended.data));
+  assert.equal(extended.data.request.extensionMonths, 2);
+  assert.equal(
+    extended.data.request.extensionReason,
+    "Se requieren comprobaciones adicionales por la complejidad.",
+  );
+  assert.ok(Date.parse(extended.data.request.deadline) > Date.parse(created.data.request.deadline));
+  assert.equal(
+    (
+      await request("/auth/rights-requests", undefined, undefined, userSession.cookie)
+    ).data.requests[0].extensionReason,
+    extended.data.request.extensionReason,
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT COUNT(*) n FROM access_audit WHERE action='privacy.rights-extended' AND resourceId=?",
+      )
+      .get(created.data.request.id).n,
+    1,
+  );
+
+  const repeated = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 1, reason: "Segunda prórroga" },
+    adminCookie,
+  );
+  assert.equal(repeated.status, 409);
+
+  const overdue = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "portability", details: "Exportación" },
+    userSession.cookie,
+  );
+  assert.equal(overdue.status, 201);
+  db.prepare("UPDATE privacy_rights_requests SET requestedAt=? WHERE id=?").run(
+    new Date(Date.now() - 70 * 24 * 60 * 60 * 1000).toISOString(),
+    overdue.data.request.id,
+  );
+  const lateExtension = await request(
+    `/admin/users/privacy-rights-requests/${overdue.data.request.id}/extend`,
+    "POST",
+    { months: 1, reason: "Solicitud compleja" },
+    adminCookie,
+  );
+  assert.equal(lateExtension.status, 409);
+});
+
 test("la bandeja unificada incluye bajas y tramita su rechazo con motivo", async () => {
   const adminCookie = await signin("super_admin");
   const id = await createUser(adminCookie, "baja-unificada");
@@ -798,6 +893,23 @@ test("la bandeja unificada incluye bajas y tramita su rechazo con motivo", async
   );
   assert.equal(visible.status, 200);
   assert.ok(visible.data.requests.some((item) => item.id === created.data.request.id));
+  const extendedDeletion = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/extend`,
+    "POST",
+    { months: 1, reason: "Se necesita comprobar la documentación de la cuenta." },
+    adminCookie,
+  );
+  assert.equal(extendedDeletion.status, 200, JSON.stringify(extendedDeletion.data));
+  assert.equal(extendedDeletion.data.request.extensionMonths, 1);
+  assert.ok(
+    (
+      await request("/auth/rights-requests", undefined, undefined, userSession.cookie)
+    ).data.requests.some(
+      (item) =>
+        item.id === created.data.request.id &&
+        item.extensionReason === "Se necesita comprobar la documentación de la cuenta.",
+    ),
+  );
 
   const processing = await request(
     `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,

@@ -16,7 +16,11 @@ import {
 export const PERMISOS_VALIDOS = PERMISSIONS;
 import { avisarCambioPerfil } from "../avisos-cambios.js";
 import { acceptanceSummary, publishNotice } from "../privacy-notice.js";
-import { listAllPrivacyRightsRequests, resolvePrivacyRightsRequest } from "../privacy-rights.js";
+import {
+  extendPrivacyRightsRequest,
+  listAllPrivacyRightsRequests,
+  resolvePrivacyRightsRequest,
+} from "../privacy-rights.js";
 
 const router = Router();
 const roleFor = (value) =>
@@ -175,6 +179,22 @@ router.post("/users/deletion-requests/:id/reject", (req, res, next) => {
 router.get("/users/privacy-rights-requests", (_req, res) =>
   res.json({ requests: listAllPrivacyRightsRequests() }),
 );
+router.post("/users/privacy-rights-requests/:id/extend", (req, res, next) => {
+  try {
+    res.json({
+      request: extendPrivacyRightsRequest({
+        requestId: req.params.id,
+        months: req.body?.months,
+        reason: req.body?.reason,
+        actor: req.user,
+        req,
+      }),
+    });
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
 router.post("/users/privacy-rights-requests/:id/resolve", async (req, res, next) => {
   try {
     res.json({

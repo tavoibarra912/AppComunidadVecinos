@@ -678,6 +678,9 @@ async function renderPrivacyRights() {
         request.type,
         [
           request.details || "",
+          request.extensionMonths
+            ? `Prórroga (+${request.extensionMonths} meses): ${request.extensionReason}`
+            : "",
           request.resolutionNote ? `Respuesta: ${request.resolutionNote}` : "",
           request.resolvedAt
             ? `Cerrada: ${new Date(request.resolvedAt).toLocaleDateString("es-ES")}`
@@ -696,6 +699,31 @@ async function renderPrivacyRights() {
       }
       const action = document.createElement("td");
       if (["pending", "processing"].includes(request.state)) {
+        if (!request.extensionMonths && !request.overdue) {
+          const extend = document.createElement("button");
+          extend.type = "button";
+          extend.className = "secondary-button";
+          extend.textContent = "Ampliar plazo";
+          extend.addEventListener("click", async () => {
+            const monthsInput = window.prompt("Meses adicionales (1 o 2)", "1");
+            if (monthsInput === null) return;
+            const months = Number(monthsInput);
+            if (![1, 2].includes(months)) {
+              toast("La prórroga debe ser de uno o dos meses.", "warning");
+              return;
+            }
+            const reason = window.prompt("Motivo de complejidad o número de solicitudes", "");
+            if (reason === null) return;
+            try {
+              await api.extendPrivacyRightsRequest(request.id, { months, reason });
+              toast("Prórroga registrada; el titular podrá verla en Mi perfil.");
+              await renderPrivacyRights();
+            } catch (error) {
+              toast(error.message, "warning");
+            }
+          });
+          action.append(extend);
+        }
         const makeAction = (label, state) => {
           const button = document.createElement("button");
           button.type = "button";

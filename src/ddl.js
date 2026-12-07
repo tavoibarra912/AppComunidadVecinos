@@ -140,7 +140,9 @@ CREATE TABLE IF NOT EXISTS account_deletion_requests (
   id TEXT PRIMARY KEY, userId TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'pending', requestedAt TEXT NOT NULL,
   resolvedAt TEXT NOT NULL DEFAULT '', resolvedBy TEXT NOT NULL DEFAULT '',
-  resolutionNote TEXT NOT NULL DEFAULT ''
+  resolutionNote TEXT NOT NULL DEFAULT '', extensionMonths INTEGER NOT NULL DEFAULT 0,
+  extensionReason TEXT NOT NULL DEFAULT '', extendedAt TEXT NOT NULL DEFAULT '',
+  extendedBy TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS account_deletion_requests_user ON account_deletion_requests(userId, requestedAt);
 CREATE UNIQUE INDEX IF NOT EXISTS account_deletion_requests_pending ON account_deletion_requests(userId) WHERE state = 'pending';
@@ -151,7 +153,9 @@ CREATE TABLE IF NOT EXISTS privacy_rights_requests (
   id TEXT PRIMARY KEY, userId TEXT NOT NULL, type TEXT NOT NULL,
   details TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'pending',
   requestedAt TEXT NOT NULL, resolvedAt TEXT NOT NULL DEFAULT '',
-  resolvedBy TEXT NOT NULL DEFAULT '', resolutionNote TEXT NOT NULL DEFAULT ''
+  resolvedBy TEXT NOT NULL DEFAULT '', resolutionNote TEXT NOT NULL DEFAULT '',
+  extensionMonths INTEGER NOT NULL DEFAULT 0, extensionReason TEXT NOT NULL DEFAULT '',
+  extendedAt TEXT NOT NULL DEFAULT '', extendedBy TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS privacy_rights_requests_user ON privacy_rights_requests(userId, requestedAt);
 CREATE UNIQUE INDEX IF NOT EXISTS privacy_rights_requests_active ON privacy_rights_requests(userId,type)

@@ -305,6 +305,15 @@ ensureColumns("tenants", {
   userId: "TEXT NOT NULL DEFAULT ''",
 });
 
+for (const table of ["privacy_rights_requests", "account_deletion_requests"]) {
+  ensureColumns(table, {
+    extensionMonths: "INTEGER NOT NULL DEFAULT 0",
+    extensionReason: "TEXT NOT NULL DEFAULT ''",
+    extendedAt: "TEXT NOT NULL DEFAULT ''",
+    extendedBy: "TEXT NOT NULL DEFAULT ''",
+  });
+}
+
 // El peso del voto se congela al emitirlo; los votos antiguos quedan en 0 y
 // se calculan con la regla vigente al consultar.
 ensureColumns("communication_ballots", {
