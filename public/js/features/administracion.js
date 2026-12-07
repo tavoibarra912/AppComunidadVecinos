@@ -648,6 +648,80 @@ function renderPrivacyPager(total, totalPages, start, count, show) {
   });
 }
 
+async function renderPrivacyRights() {
+  const table = document.querySelector("#privacy-rights-requests");
+  if (!table) return;
+  table.replaceChildren();
+  try {
+    const { requests } = await api.privacyRightsRequests();
+    if (!requests.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 6;
+      cell.textContent = "No hay solicitudes registradas.";
+      row.append(cell);
+      table.append(row);
+      return;
+    }
+    for (const request of requests) {
+      const row = document.createElement("tr");
+      const account =
+        [request.nombre, request.apellido].filter(Boolean).join(" ").trim() ||
+        request.usuario ||
+        request.email ||
+        request.userId;
+      const deadline = request.deadline
+        ? new Date(request.deadline).toLocaleDateString("es-ES")
+        : "-";
+      const values = [
+        account,
+        request.type,
+        request.state,
+        new Date(request.requestedAt).toLocaleDateString("es-ES"),
+        deadline,
+      ];
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      const action = document.createElement("td");
+      if (["pending", "processing"].includes(request.state)) {
+        const processButton = document.createElement("button");
+        processButton.type = "button";
+        processButton.className = "secondary-button";
+        processButton.textContent = "Tramitar";
+        processButton.addEventListener("click", async () => {
+          await api.resolvePrivacyRightsRequest(request.id, { state: "processing" });
+          await renderPrivacyRights();
+        });
+        const resolveButton = document.createElement("button");
+        resolveButton.type = "button";
+        resolveButton.className = "secondary-button";
+        resolveButton.textContent = "Resolver";
+        resolveButton.addEventListener("click", async () => {
+          const note = window.prompt("Constancia de la respuesta", "") || "";
+          await api.resolvePrivacyRightsRequest(request.id, {
+            state: "resolved",
+            resolutionNote: note,
+          });
+          await renderPrivacyRights();
+        });
+        action.append(processButton, resolveButton);
+      }
+      row.append(action);
+      table.append(row);
+    }
+  } catch (error) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.textContent = `No se pudieron cargar las solicitudes: ${error.message}`;
+    row.append(cell);
+    table.append(row);
+  }
+}
+
 async function renderPrivacyPanel() {
   const panel = document.querySelector("#privacy-notice-panel");
   const summary = document.querySelector("#privacy-notice-admin-summary");
@@ -683,6 +757,7 @@ async function renderPrivacyPanel() {
   summary.classList.remove("is-error");
   if (retry) retry.hidden = true;
   panel.hidden = false;
+  await renderPrivacyRights();
   privacyPanelData = data;
   table.hidden = !data.current;
   if (wrap) wrap.hidden = !data.current;
@@ -2305,14 +2380,11 @@ function renderSettings() {
   settingsForm.elements.otpReenvioSegundos.value = s.otpReenvioSegundos ?? 60;
   settingsForm.elements.notificacionesEmail.checked = s.notificacionesEmail !== false;
   settingsForm.elements.avisosCambiosEmail.value = s.avisosCambiosEmail || "";
-  settingsForm.elements.avisosCambiosPropietarios.checked =
-    s.avisosCambiosPropietarios !== false;
+  settingsForm.elements.avisosCambiosPropietarios.checked = s.avisosCambiosPropietarios !== false;
   settingsForm.elements.avisosCambiosInquilinos.checked = s.avisosCambiosInquilinos !== false;
   settingsForm.elements.avisosCambiosCuentas.checked = s.avisosCambiosCuentas !== false;
-  settingsForm.elements.avisosCambiosComunidades.checked =
-    s.avisosCambiosComunidades !== false;
-  settingsForm.elements.avisosCambiosConfiguracion.checked =
-    s.avisosCambiosConfiguracion !== false;
+  settingsForm.elements.avisosCambiosComunidades.checked = s.avisosCambiosComunidades !== false;
+  settingsForm.elements.avisosCambiosConfiguracion.checked = s.avisosCambiosConfiguracion !== false;
   settingsForm.elements.feeBeforeDays.value = s.feeBeforeDays ?? 3;
   settingsForm.elements.feeAfterDays.value = s.feeAfterDays ?? 7;
   settingsForm.elements.feeRepeatDays.value = s.feeRepeatDays ?? 0;

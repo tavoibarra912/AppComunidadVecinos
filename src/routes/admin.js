@@ -16,6 +16,7 @@ import {
 export const PERMISOS_VALIDOS = PERMISSIONS;
 import { avisarCambioPerfil } from "../avisos-cambios.js";
 import { acceptanceSummary, publishNotice } from "../privacy-notice.js";
+import { listAllPrivacyRightsRequests, resolvePrivacyRightsRequest } from "../privacy-rights.js";
 
 const router = Router();
 const roleFor = (value) =>
@@ -120,7 +121,8 @@ router.put("/users/:id", (req, res) => {
       despues: updatedRow,
       actor: req.user,
       contexto: {
-        ownerName: `${updatedRow.nombre || ""} ${updatedRow.apellido || ""}`.trim() || updatedRow.usuario,
+        ownerName:
+          `${updatedRow.nombre || ""} ${updatedRow.apellido || ""}`.trim() || updatedRow.usuario,
         ownerDni: updatedRow.email || updatedRow.usuario || "",
       },
     }).catch((error) => console.error("[avisos] cambio de cuenta:", error.message));
@@ -154,6 +156,25 @@ router.post("/users/deletion-requests/:id/reject", (req, res, next) => {
     return res.status(400).json({ error: "La nota no puede superar los 500 caracteres." });
   try {
     res.json({ request: rejectDeletionRequest(req.params.id, req.user, note) });
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+router.get("/users/privacy-rights-requests", (_req, res) =>
+  res.json({ requests: listAllPrivacyRightsRequests() }),
+);
+router.post("/users/privacy-rights-requests/:id/resolve", (req, res, next) => {
+  try {
+    res.json({
+      request: resolvePrivacyRightsRequest({
+        requestId: req.params.id,
+        state: req.body?.state,
+        resolutionNote: req.body?.resolutionNote,
+        actor: req.user,
+        req,
+      }),
+    });
   } catch (error) {
     if (error.status) res.status(error.status).json({ error: error.message });
     else next(error);

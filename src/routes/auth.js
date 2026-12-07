@@ -20,6 +20,12 @@ import {
 import { exportPersonalData } from "../my-data.js";
 import { recordAudit } from "../audit.js";
 import { acceptNotice } from "../privacy-notice.js";
+import {
+  createPrivacyRightsRequest,
+  listPrivacyRightsRequests,
+  cancelPrivacyRightsRequest,
+  updateOwnContact,
+} from "../privacy-rights.js";
 
 const router = Router();
 router.use("/change-password", requireSession);
@@ -42,6 +48,46 @@ router.get("/my-data", requireSession, (req, res) => {
   });
   res.set("Content-Disposition", 'attachment; filename="mis-datos.json"');
   res.json(data);
+});
+router.get("/rights-requests", requireSession, (req, res) => {
+  res.json({ requests: listPrivacyRightsRequests(req.user.id) });
+});
+router.post("/rights-requests", requireSession, (req, res, next) => {
+  try {
+    res.status(201).json({
+      request: createPrivacyRightsRequest({
+        user: req.user,
+        type: req.body?.type,
+        details: req.body?.details,
+        req,
+      }),
+    });
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+router.delete("/rights-requests/:id", requireSession, (req, res, next) => {
+  try {
+    res.json({
+      request: cancelPrivacyRightsRequest({
+        user: req.user,
+        requestId: req.params.id,
+        req,
+      }),
+    });
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+router.put("/account-contact", requireSession, (req, res, next) => {
+  try {
+    res.json(updateOwnContact({ user: req.user, data: req.body || {}, req }));
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
 });
 // Baja de cuenta (RGPD): el titular pide la supresión y la administración la
 // revisa. La última solicitud queda consultable para mostrar el estado en la app.
@@ -98,7 +144,9 @@ router.post("/signup", (req, res) => {
   if (error) return res.status(400).json({ error });
   // El alta recoge la aceptación inicial del aviso vigente (RGPD, art. 7).
   if (aceptaPrivacidad !== true)
-    return res.status(400).json({ error: "Debes aceptar el aviso de privacidad para crear la cuenta." });
+    return res
+      .status(400)
+      .json({ error: "Debes aceptar el aviso de privacidad para crear la cuenta." });
   if (
     findUserByEmail(email) ||
     db.prepare("SELECT id FROM users WHERE LOWER(usuario) = LOWER(?)").get(usuario.trim())

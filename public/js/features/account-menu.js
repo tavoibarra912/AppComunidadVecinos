@@ -372,6 +372,41 @@ async function downloadMyData() {
   }
 }
 
+async function rectifyOwnContact() {
+  const email = window.prompt("Email de contacto", state.currentUser?.email || "");
+  if (email === null) return;
+  const phone = window.prompt("Teléfono", "");
+  if (phone === null) return;
+  const address = window.prompt("Dirección", "");
+  if (address === null) return;
+  try {
+    await api.updateAccountContact({
+      email: email.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+    });
+    toast("Datos de contacto rectificados y registrados.");
+  } catch (error) {
+    toast(error.message, "warning");
+  }
+}
+
+async function requestPrivacyRight() {
+  const type = window.prompt(
+    "Derecho (access, portability, rectification, opposition, restriction)",
+    "access",
+  );
+  if (type === null) return;
+  const details = window.prompt("Motivo o detalles", "") || "";
+  try {
+    await api.createRightsRequest({ type: type.trim(), details });
+    toast("Solicitud registrada. Tiene un plazo máximo de un mes.");
+    await renderPrivacy();
+  } catch (error) {
+    toast(error.message, "warning");
+  }
+}
+
 async function renderPrivacy() {
   const status = document.querySelector("#account-privacy-status");
   const actions = document.querySelector("#account-privacy-actions");
@@ -379,6 +414,22 @@ async function renderPrivacy() {
   void renderPrivacyNoticeStatus();
   status.textContent = "Cargando tu situación de baja…";
   actions.replaceChildren(privacyButton("Descargar mis datos", downloadMyData));
+  actions.append(
+    privacyButton("Rectificar datos de contacto", rectifyOwnContact),
+    privacyButton("Solicitar otro derecho RGPD", requestPrivacyRight),
+  );
+  try {
+    const rights = (await api.getRightsRequests()).requests || [];
+    const active = rights.find((request) => ["pending", "processing"].includes(request.state));
+    if (active) {
+      status.textContent =
+        `Derecho "${active.type}" solicitado el ${accountDate(active.requestedAt)}. ` +
+        `Estado: ${active.state === "processing" ? "en tramitación" : "pendiente"}; ` +
+        `plazo: ${accountDate(active.deadline)}${active.overdue ? " (vencido)" : ""}.`;
+    }
+  } catch (error) {
+    console.warn("[privacy] no se pudieron consultar las solicitudes:", error.message);
+  }
   let request = null;
   try {
     request = (await api.getDeletionRequest()).request || null;

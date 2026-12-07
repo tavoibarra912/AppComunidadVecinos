@@ -458,7 +458,15 @@ test("acceso y portabilidad: la descarga propia no incluye datos de terceros", a
   const cookie = session.cookie;
   db.prepare(
     "INSERT INTO owners (id,name,surname,dni,email,phone,userId) VALUES (?,?,?,?,?,?,?)",
-  ).run("midata-owner", "Propia", "Persona", "11111111H", "urusp1@example.test", "+34600111222", id);
+  ).run(
+    "midata-owner",
+    "Propia",
+    "Persona",
+    "11111111H",
+    "urusp1@example.test",
+    "+34600111222",
+    id,
+  );
   db.prepare("INSERT INTO owners (id,name,surname,dni,email) VALUES (?,?,?,?,?)").run(
     "midata-other",
     "Ajena",
@@ -473,7 +481,9 @@ test("acceso y portabilidad: la descarga propia no incluye datos de terceros", a
   assert.equal(JSON.stringify(download.data).includes("ajena@example.test"), false);
   assert.ok(
     db
-      .prepare("SELECT COUNT(*) n FROM access_audit WHERE action='users.data-exported' AND resourceId=?")
+      .prepare(
+        "SELECT COUNT(*) n FROM access_audit WHERE action='users.data-exported' AND resourceId=?",
+      )
       .get(id).n >= 1,
   );
   assert.equal((await request("/auth/my-data")).status, 401);
@@ -485,7 +495,17 @@ test("la baja anonimiza la ficha conservada en el acta de borrado avanzado", asy
   const email = "archivo-rgpd@example.test";
   db.prepare(
     "INSERT INTO owners (id,name,surname,dni,email,phone,address,iban,userId) VALUES (?,?,?,?,?,?,?,?,?)",
-  ).run("archive-owner", "Copia", "Archivada", "33333333P", email, "600111222", "Calle 1", "ES001", id);
+  ).run(
+    "archive-owner",
+    "Copia",
+    "Archivada",
+    "33333333P",
+    email,
+    "600111222",
+    "Calle 1",
+    "ES001",
+    id,
+  );
   const archive = {
     entity: { id: "archive-owner", name: "Copia Archivada" },
     entities: [
@@ -582,12 +602,90 @@ test("la solicitud de baja expone el plazo de un mes y marca las vencidas", asyn
   const days = (Date.parse(pending.deadline) - Date.parse(pending.requestedAt)) / 86400000;
   assert.ok(days >= 28 && days <= 31, `plazo de ${days} días`);
   assert.equal(pending.overdue, false);
-  db.prepare("UPDATE account_deletion_requests SET requestedAt='2026-01-05T00:00:00.000Z' WHERE id=?").run(
-    pending.id,
-  );
+  db.prepare(
+    "UPDATE account_deletion_requests SET requestedAt='2026-01-05T00:00:00.000Z' WHERE id=?",
+  ).run(pending.id);
   const again = await request("/auth/deletion-request", undefined, undefined, cookie);
   assert.equal(again.data.request.overdue, true);
   assert.equal(again.data.request.state, "pending");
   db.prepare("UPDATE account_deletion_requests SET state='cancelled' WHERE id=?").run(pending.id);
   assert.equal(userRow(id) !== undefined, true);
+});
+
+test("derechos RGPD: crea solicitudes, aplica plazo y permite rectificar solo contacto", async () => {
+  const admin = await signin("super_admin");
+  const id = await createUser(admin, "derechos-rgpd");
+  const signinBody = await request("/auth/signin", "POST", {
+    usuario: "derechos-rgpd",
+    password: "clave-de-prueba-123",
+  });
+  assert.equal(signinBody.status, 200);
+  const cookie = signinBody.cookie;
+
+  db.prepare(
+    "INSERT INTO owners (id,name,surname,dni,email,phone,address,province,city,postalCode,userId) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(
+    "rights-owner",
+    "Persona",
+    "Titular",
+    "11111111H",
+    "derechos-rgpd@example.test",
+    "600111222",
+    "Calle Antigua",
+    "Madrid",
+    "Madrid",
+    "28001",
+    id,
+  );
+
+  const created = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "access", details: "Quiero consultar los datos asociados a mi cuenta." },
+    cookie,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.request.type, "access");
+  assert.ok(created.data.request.deadline);
+  assert.equal(created.data.request.overdue, false);
+
+  const duplicate = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "access", details: "Duplicado" },
+    cookie,
+  );
+  assert.equal(duplicate.status, 409);
+
+  const rectified = await request(
+    "/auth/account-contact",
+    "PUT",
+    {
+      email: "nuevo-contacto@example.test",
+      phone: "600222333",
+      address: "Calle Nueva 4",
+      postalCode: "28002",
+    },
+    cookie,
+  );
+  assert.equal(rectified.status, 200, JSON.stringify(rectified.data));
+  const owner = db.prepare("SELECT * FROM owners WHERE id='rights-owner'").get();
+  assert.equal(owner.email, "nuevo-contacto@example.test");
+  assert.equal(owner.phone, "600222333");
+  assert.equal(owner.address, "Calle Nueva 4");
+  assert.equal(owner.postalCode, "28002");
+  assert.equal(owner.dni, "11111111H", "El DNI no debe ser rectificable por autoservicio");
+
+  const invalid = await request("/auth/account-contact", "PUT", { postalCode: "mal" }, cookie);
+  assert.equal(invalid.status, 400);
+
+  const adminCookie = await signin("super_admin");
+  const resolved = await request(
+    `/admin/users/privacy-rights-requests/${created.data.request.id}/resolve`,
+    "POST",
+    { state: "resolved", resolutionNote: "Datos entregados por el canal seguro." },
+    adminCookie,
+  );
+  assert.equal(resolved.status, 200);
+  assert.equal(resolved.data.request.state, "resolved");
 });

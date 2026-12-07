@@ -1126,6 +1126,25 @@
             <button class="secondary-button" type="button" id="privacy-acceptance-retry" hidden>
               Reintentar
             </button>
+            <div class="privacy-rights-admin">
+              <h4>Solicitudes de derechos RGPD</h4>
+              <div class="privacy-acceptance-wrap">
+                <table class="privacy-acceptance-table">
+                  <caption class="sr-only">Bandeja de solicitudes de derechos</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Cuenta</th>
+                      <th scope="col">Derecho</th>
+                      <th scope="col">Estado</th>
+                      <th scope="col">Solicitud</th>
+                      <th scope="col">Plazo</th>
+                      <th scope="col">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody id="privacy-rights-requests"></tbody>
+                </table>
+              </div>
+            </div>
             <details id="privacy-notice-publish">
               <summary>Publicar una versión nueva</summary>
               <form id="privacy-publish-form" class="form-grid" novalidate>
