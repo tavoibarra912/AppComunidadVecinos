@@ -13,7 +13,7 @@ const flush = async () => {
   await new Promise((resolve) => setImmediate(resolve));
 };
 
-test("incidencias UI: organiza el seguimiento y usa los botones comunes de la app", async () => {
+function fixture(permissions = null) {
   const dom = new JSDOM('<main id="incidents-page"></main>', {
       url: "http://localhost/#incidencias",
       runScripts: "outside-only",
@@ -45,7 +45,7 @@ test("incidencias UI: organiza el seguimiento y usa los botones comunes de la ap
       users: [],
       currentUserId: "u1",
     },
-    hasPermission: () => true,
+    hasPermission: (permission) => !permissions || permissions.has(permission),
     escapeHtml: (value) =>
       String(value ?? "").replace(/[&<>"']/g, (character) => {
         const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -56,20 +56,40 @@ test("incidencias UI: organiza el seguimiento y usa los botones comunes de la ap
         if (path === "/") return [incident];
         if (path === "/notifications") return [];
         if (path === "/assignees/c1") return [];
+        if (path.startsWith("/metrics?")) {
+          const filters = Object.fromEntries(new w.URLSearchParams(path.split("?")[1]));
+          return {
+            filters,
+            totals: { incidents: 1, open: 1, overdue: 0 },
+            byCategory: [],
+            byState: [],
+            recurrence: [],
+            openByAssignee: [],
+            timingsHours: {
+              firstResponse: { average: null, count: 0 },
+              assignment: { average: null, count: 0 },
+              resolution: { average: null, count: 0 },
+            },
+          };
+        }
         throw new Error(`Unexpected incidents API path: ${path}`);
       },
     },
   });
+  return { dom, w, root: w.document.querySelector("#incidents-page") };
+}
 
+test("incidencias UI: organiza el seguimiento y usa los botones comunes de la app", async () => {
+  const f = fixture();
   try {
     vm.runInContext(
       source + "\nwindow.incidentsTest = { renderIncidentsPage };",
-      dom.getInternalVMContext(),
+      f.dom.getInternalVMContext(),
     );
-    await w.incidentsTest.renderIncidentsPage();
+    await f.w.incidentsTest.renderIncidentsPage();
     await flush();
 
-    const root = w.document.querySelector("#incidents-page");
+    const root = f.root;
     assert.ok(root.querySelector(".incident-page-heading"));
     assert.ok(root.querySelector(".incident-overview"));
     assert.ok(root.querySelector(".incident-card--in_progress"));
@@ -84,6 +104,38 @@ test("incidencias UI: organiza el seguimiento y usa los botones comunes de la ap
     );
     assert.equal(root.querySelectorAll(".btn-primary, .btn-secondary").length, 0);
   } finally {
-    dom.window.close();
+    f.dom.window.close();
+  }
+});
+
+test("incidencias UI: esconde las métricas y exportaciones sin sus permisos", async () => {
+  const noReportRead = fixture(new Set(["community:read", "community:manage"]));
+  try {
+    vm.runInContext(
+      source + "\nwindow.incidentsTest = { renderIncidentsPage };",
+      noReportRead.dom.getInternalVMContext(),
+    );
+    await noReportRead.w.incidentsTest.renderIncidentsPage();
+    assert.equal(noReportRead.root.querySelector('[data-action="metrics"]'), null);
+  } finally {
+    noReportRead.dom.window.close();
+  }
+
+  const noReportExport = fixture(
+    new Set(["community:read", "community:manage", "reports:read", "export:read"]),
+  );
+  try {
+    vm.runInContext(
+      source + "\nwindow.incidentsTest = { renderIncidentsPage };",
+      noReportExport.dom.getInternalVMContext(),
+    );
+    await noReportExport.w.incidentsTest.renderIncidentsPage();
+    const form = noReportExport.root.querySelector('[data-action="metrics"]');
+    assert.ok(form, "Las métricas siguen visibles para quien tiene lectura de informes");
+    form.dispatchEvent(new noReportExport.w.Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    assert.equal(noReportExport.root.querySelector(".incident-metrics-footer"), null);
+  } finally {
+    noReportExport.dom.window.close();
   }
 });

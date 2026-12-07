@@ -11,6 +11,7 @@ process.env.APP_UPLOADS_DIR = path.join(directory, "uploads");
 process.env.NODE_ENV = "test";
 const { db } = await import("../../src/db.js");
 const { seedIfEmpty } = await import("../../src/seed.js");
+const { passwordRecord } = await import("../../src/auth.js");
 seedIfEmpty();
 const { default: router } = await import("../../src/routes/index.js");
 
@@ -44,6 +45,32 @@ function client() {
       headers: response.headers,
     };
   };
+}
+
+async function userWithPermissions(username, permissions) {
+  const roleName = `${username}-role`;
+  db.prepare("INSERT INTO roles(id,nombre,permisos) VALUES(?,?,?)").run(
+    `${roleName}-id`,
+    roleName,
+    JSON.stringify(permissions),
+  );
+  db.prepare(
+    "INSERT INTO users(id,nombre,usuario,email,rol,activo,passwordHash) VALUES (?,?,?,?,?,1,?)",
+  ).run(
+    `${username}-id`,
+    username,
+    username,
+    `${username}@example.test`,
+    roleName,
+    passwordRecord("incident-role-password"),
+  );
+  const request = client();
+  const login = await request("/auth/signin", "POST", {
+    usuario: username,
+    password: "incident-role-password",
+  });
+  assert.equal(login.status, 200, JSON.stringify(login.data));
+  return request;
 }
 
 before(async () => {
@@ -303,5 +330,34 @@ test("las métricas usan transiciones reales, aplican filtros y exportan el mism
         "SELECT 1 FROM access_audit WHERE action='incident-metrics-exported' AND resourceId=?",
       )
       .get(communityId),
+  );
+});
+
+test("las métricas exigen lectura de informes y la exportación sus permisos específicos", async () => {
+  const query = new URLSearchParams({ communityId });
+  const managerWithoutReports = await userWithPermissions("incident-no-reports", [
+    "community:manage",
+  ]);
+  assert.equal((await managerWithoutReports(`/incidents/metrics?${query}`)).status, 403);
+
+  const managerWithoutReportExport = await userWithPermissions("incident-no-report-export", [
+    "community:manage",
+    "reports:read",
+    "export:read",
+  ]);
+  assert.equal((await managerWithoutReportExport(`/incidents/metrics?${query}`)).status, 200);
+  assert.equal(
+    (await managerWithoutReportExport(`/incidents/metrics/export?${query}`)).status,
+    403,
+  );
+
+  const managerWithoutGeneralExport = await userWithPermissions("incident-no-general-export", [
+    "community:manage",
+    "reports:read",
+    "reports:export",
+  ]);
+  assert.equal(
+    (await managerWithoutGeneralExport(`/incidents/metrics/export?${query}`)).status,
+    403,
   );
 });

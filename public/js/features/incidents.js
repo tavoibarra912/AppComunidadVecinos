@@ -220,6 +220,10 @@ function renderMetrics(metrics) {
         )
         .join("")}</ul>`
     : '<p class="incident-metric-empty">No hay incidencias abiertas.</p>';
+  const canExport =
+    hasPermission("reports:read", metrics.filters.communityId) &&
+    hasPermission("export:read") &&
+    hasPermission("reports:export", metrics.filters.communityId);
   report.innerHTML = `<div class="incident-metric-summary">
       <article><span>Total del periodo</span><strong>${escapeHtml(metrics.totals.incidents)}</strong></article>
       <article><span>Abiertas</span><strong>${escapeHtml(metrics.totals.open)}</strong></article>
@@ -238,9 +242,13 @@ function renderMetrics(metrics) {
       <section class="incident-metric-block"><h3>Por responsable</h3>${assignees}</section>
       <section class="incident-metric-block incident-metric-block--wide"><h3>Reincidencias por ubicación</h3>${recurrence}</section>
     </div>
-    <div class="incident-metrics-footer">
+    ${
+      canExport
+        ? `<div class="incident-metrics-footer">
       <a class="secondary-button" href="/api/incidents/metrics/export?${params.toString()}">Exportar métricas CSV</a>
-    </div>`;
+    </div>`
+        : ""
+    }`;
 }
 
 async function loadAssignees(incidents) {
@@ -378,7 +386,9 @@ export async function renderIncidentsPage() {
     ]);
     const communityList = communityOptions();
     const selectedCommunity = communityList[0]?.[0] || "";
-    const managedCommunities = communityList.filter(([communityId]) => canManage(communityId));
+    const managedCommunities = communityList.filter(
+      ([communityId]) => canManage(communityId) && hasPermission("reports:read", communityId),
+    );
     const assigneesByCommunity = await loadAssignees(incidents);
     root.innerHTML = `<div class="incident-page">
       <header class="page-heading incident-page-heading">

@@ -135,7 +135,7 @@ function serializeIncident(incident) {
   return { ...incident, comments, events, attachments };
 }
 
-function metricsScope(req) {
+function metricsScope(req, { forExport = false } = {}) {
   const communityId = text(req.query.communityId, 80);
   if (!communityId) throw problem("Indicá una comunidad para consultar sus métricas.");
   const policy = policyData();
@@ -143,6 +143,14 @@ function metricsScope(req) {
     throw problem("Comunidad no encontrada.", 404);
   if (!canManage(req.user, communityId, policy))
     throw problem("No tienes permiso para consultar las métricas de esta comunidad.", 403);
+  if (!allowed(req.user, "reports:read", communityId, policy))
+    throw problem("No tienes permiso para consultar informes de esta comunidad.", 403);
+  if (
+    forExport &&
+    (!allowed(req.user, "export:read", "", policy) ||
+      !allowed(req.user, "reports:export", communityId, policy))
+  )
+    throw problem("No tienes permiso para exportar métricas de esta comunidad.", 403);
   const from = text(req.query.from, 10);
   const to = text(req.query.to, 10);
   const validDate = (value) => {
@@ -200,7 +208,7 @@ router.get("/metrics", (req, res, next) => {
 
 router.get("/metrics/export", (req, res, next) => {
   try {
-    const filters = metricsScope(req);
+    const filters = metricsScope(req, { forExport: true });
     const metrics = calculateIncidentMetrics(filters);
     recordAudit({
       actor: req.user,

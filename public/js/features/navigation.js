@@ -233,6 +233,14 @@ function updateHelpLinks(visible) {
   }
 }
 
+function canAccessIncidents() {
+  return (
+    hasPermission("community:read") ||
+    hasPermission("community:manage") ||
+    hasPermission("property:read")
+  );
+}
+
 function hasHelpSession() {
   return Boolean(helpLoginScreen?.hidden && getCurrentUser());
 }
@@ -291,7 +299,7 @@ export function applyRoleUI() {
     if (link) link.hidden = !hasPermission("tenant:read");
   const canReadReports = hasPermission("reports:read");
   for (const link of [navInformes, mobileNavInformes]) if (link) link.hidden = !canReadReports;
-  const canReadIncidents = hasPermission("community:read") || hasPermission("community:manage");
+  const canReadIncidents = canAccessIncidents();
   for (const link of [navIncidencias, mobileNavIncidencias])
     if (link) link.hidden = !canReadIncidents;
   if (comHeadingEyebrow)
@@ -536,7 +544,7 @@ export async function handleRouting({ refreshHelp = false, focusHelp = false } =
       break;
     }
     case "incidencias": {
-      if (!hasPermission("community:read") && !hasPermission("community:manage")) {
+      if (!canAccessIncidents()) {
         navigateToRoute("home", true);
         return;
       }
