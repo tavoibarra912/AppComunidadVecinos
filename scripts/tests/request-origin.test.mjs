@@ -8,7 +8,7 @@ const req = (headers = {}, method = "POST") => ({
   get: (name) => ({ host: "35.209.188.202", ...headers })[name],
 });
 test("proxy: permite el origen público exacto sin confiar en el Host del backend", () => {
-  const origin = publicOrigin("https://comunidad.netlify.app/");
+  const origin = publicOrigin("https://penarrubia.35.209.188.202.sslip.io");
   assert.equal(isSameOrigin(req({ origin }), origin), true);
   assert.equal(isSameOrigin(req({ origin: "https://atacante.test" }), origin), false);
   assert.equal(isSameOrigin(req({ origin: "http://35.209.188.202" }), origin), false);
@@ -20,16 +20,15 @@ test("local: conserva la comprobación de origen sin configuración de despliegu
   assert.equal(isSameOrigin(req({ origin: "https://atacante.test" })), false);
 });
 
-test("proxy: permite ambos dominios explícitos y rechaza otros orígenes", () => {
+test("proxy: permite el origen público explícito y rechaza otros orígenes", () => {
   const origins = [
     publicOrigin("https://penarrubia.35.209.188.202.sslip.io"),
-    publicOrigin("https://gestion-penarrubia.netlify.app"),
   ];
   for (const origin of origins) {
     assert.equal(isSameOrigin(req({ origin }), origins), true);
     assert.equal(isSameOrigin(req({ origin, "sec-fetch-site": "cross-site" }), origins), false);
   }
-  for (const origin of ["https://evil.example", "https://otra-app.netlify.app", "null"]) {
+  for (const origin of ["https://evil.example", "https://otra-app.example.org", "null"]) {
     assert.equal(isSameOrigin(req({ origin }), origins), false);
   }
 });

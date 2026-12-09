@@ -4,6 +4,7 @@ import { recordAudit } from "./audit.js";
 import { validEmail, contactError } from "./validation.js";
 import { avisarCambioOwner, avisarCambioPerfil } from "./avisos-cambios.js";
 import { verifyPassword } from "./auth.js";
+import { revokeInvitationsForUser } from "./invitations.js";
 import {
   requestAccountDeletion,
   cancelAccountDeletion,
@@ -398,6 +399,8 @@ export function updateOwnContact({ user, data, req }) {
       normalized.postalCode,
       user.id,
     );
+    if (normalized.email !== String(user.email || "").toLowerCase())
+      revokeInvitationsForUser(user.id, "El email de la cuenta cambió.");
     const afterUser = db.prepare("SELECT * FROM users WHERE id=?").get(user.id);
     notifications.push(() =>
       avisarCambioPerfil({

@@ -23,15 +23,28 @@ import { acceptanceOriginLabel } from "../privacy-acceptance.js";
 import { createExportDropdown } from "../export-client.js";
 import { textosDe } from "../textos-envio.js";
 import { renderAudit } from "./audit.js";
+import { renderInvitations } from "./invitations.js";
 import { renderProvidersPanel } from "./communication.js";
 import { applyBrand, applyPublicSettings, effectiveBrand, readInjectedBrand } from "../brand.js";
 import { PERMISOS_CATALOGO } from "../permissions-catalog.js";
 const ADMIN_TABS = {
-  usuarios: "admin:users",
-  roles: "admin:roles",
-  settings: "admin:settings",
-  auditoria: "audit:read",
+  usuarios: ["admin:users", "user:invite"],
+  roles: ["admin:roles"],
+  settings: ["admin:settings"],
+  auditoria: ["audit:read"],
 };
+
+// Invitaciones vive dentro de Usuarios: quien solo tiene user:invite no debe
+// ver las cuentas ni el panel de privacidad.
+function conPermisoUsersTab(tab) {
+  if (tab === "invitaciones")
+    return hasPermission("user:invite") || hasPermission("admin:users");
+  return hasPermission("admin:users");
+}
+
+function defaultUsersTab() {
+  return hasPermission("admin:users") ? "cuentas" : "invitaciones";
+}
 
 // ==========================================
 // PANTALLA ADMINISTRACIÓN: Usuarios / Roles / Configuración
@@ -56,7 +69,7 @@ function puedeConfigurarComunidades() {
 
 export function puedeAdministrar() {
   return (
-    Object.values(ADMIN_TABS).some((p) => hasPermission(p)) ||
+    Object.keys(ADMIN_TABS).some(conPermisoTab) ||
     hasPermission("admin:providers") ||
     hasPermission("admin:branding") ||
     puedeConfigurarComunidades()
@@ -66,7 +79,7 @@ export function puedeAdministrar() {
 // Cada sección de Configuración conserva su permiso y alcance propios.
 function conPermisoTab(tab) {
   return (
-    hasPermission(ADMIN_TABS[tab]) ||
+    ADMIN_TABS[tab].some((permission) => hasPermission(permission)) ||
     (tab === "settings" &&
       (hasPermission("admin:providers") ||
         hasPermission("admin:branding") ||
@@ -85,7 +98,10 @@ function switchAdminTab(tab) {
   document.querySelectorAll("#administracion [data-admin-pane]").forEach((pane) => {
     pane.hidden = pane.dataset.adminPane !== tab;
   });
-  if (tab === "usuarios") renderUsers();
+  if (tab === "usuarios") {
+    if (!conPermisoUsersTab(usersTab)) usersTab = defaultUsersTab();
+    switchUsersTab(usersTab);
+  }
   if (tab === "roles") renderRoles();
   if (tab === "settings") prepararSettings();
   if (tab === "auditoria") renderAudit();
@@ -97,7 +113,7 @@ document.querySelectorAll("#administracion [data-admin-tab]").forEach((btn) => {
 
 // ---------- Sub-tabs de Usuarios ----------
 function switchUsersTab(tab) {
-  if (tab === "privacidad" && !hasPermission("admin:users")) return;
+  if (!conPermisoUsersTab(tab)) tab = defaultUsersTab();
   usersTab = tab;
   document.querySelectorAll("#administracion [data-users-tab]").forEach((btn) => {
     const active = btn.dataset.usersTab === tab;
@@ -107,6 +123,8 @@ function switchUsersTab(tab) {
   document.querySelectorAll("#administracion [data-users-pane]").forEach((pane) => {
     pane.hidden = pane.dataset.usersPane !== tab;
   });
+  if (tab === "cuentas") renderUsers();
+  if (tab === "invitaciones") renderInvitations();
   if (tab === "privacidad") void renderPrivacyPanel();
 }
 
@@ -238,7 +256,7 @@ window.addEventListener("admin:goto-proveedores", () => {
 
 // ---------- Usuarios ----------
 function renderUsers() {
-  if (!puedeAdministrar()) return;
+  if (!hasPermission("admin:users")) return;
   if (!userTable) {
     userTable = createDataTable({
       addButton: document.querySelector("#new-user"),
@@ -2455,6 +2473,7 @@ function renderSettings() {
   settingsForm.elements.duracionSesionHoras.value = s.duracionSesionHoras ?? 8;
   settingsForm.elements.otpExpiraMinutos.value = s.otpExpiraMinutos ?? 10;
   settingsForm.elements.otpReenvioSegundos.value = s.otpReenvioSegundos ?? 60;
+  settingsForm.elements.invitacionExpiraHoras.value = s.invitacionExpiraHoras ?? 72;
   settingsForm.elements.notificacionesEmail.checked = s.notificacionesEmail !== false;
   settingsForm.elements.avisosCambiosEmail.value = s.avisosCambiosEmail || "";
   settingsForm.elements.avisosCambiosPropietarios.checked = s.avisosCambiosPropietarios !== false;
@@ -2613,6 +2632,12 @@ settingsForm?.addEventListener("submit", async (event) => {
         duracionSesionHoras: numericValue(settingsForm.elements.duracionSesionHoras, 8, 1, 720),
         otpExpiraMinutos: numericValue(settingsForm.elements.otpExpiraMinutos, 10, 1, 60),
         otpReenvioSegundos: numericValue(settingsForm.elements.otpReenvioSegundos, 60, 10, 600),
+        invitacionExpiraHoras: numericValue(
+          settingsForm.elements.invitacionExpiraHoras,
+          72,
+          1,
+          720,
+        ),
         textos: [...settingsForm.querySelectorAll("[data-texto]")].reduce((acc, el) => {
           acc[el.dataset.texto] = el.value;
           return acc;
@@ -2690,10 +2715,13 @@ export function renderAdministracion() {
   document.querySelectorAll("#administracion [data-admin-pane]").forEach((pane) => {
     pane.hidden = !conPermisoTab(pane.dataset.adminPane);
   });
+  document.querySelectorAll("#administracion [data-users-tab]").forEach((button) => {
+    button.hidden = !conPermisoUsersTab(button.dataset.usersTab);
+  });
   if (!visible) return;
   if (!conPermisoTab(adminTabActual))
     adminTabActual = Object.keys(ADMIN_TABS).find(conPermisoTab) || "usuarios";
-  if (usersTab === "privacidad" && !hasPermission("admin:users")) usersTab = "cuentas";
+  if (!conPermisoUsersTab(usersTab)) usersTab = defaultUsersTab();
   switchUsersTab(usersTab);
   switchAdminTab(adminTabActual);
 }

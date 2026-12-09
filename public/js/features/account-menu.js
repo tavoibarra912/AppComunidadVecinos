@@ -287,6 +287,9 @@ async function renderPrivacyNoticeStatus() {
 
 privacyNoticeButton?.addEventListener("click", () => openPrivacyNotice());
 loginPrivacyNoticeButton?.addEventListener("click", () => openPrivacyNotice());
+document
+  .querySelector("#login-activar-privacy")
+  ?.addEventListener("click", () => openPrivacyNotice());
 privacyVersionSelect?.addEventListener("change", () => {
   void loadPrivacyNotice(privacyVersionSelect.value).catch((error) =>
     toast(error.message, "warning"),

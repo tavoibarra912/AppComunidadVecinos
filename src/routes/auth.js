@@ -13,6 +13,12 @@ import { createSession, publicUser, requireSession, endSession } from "../securi
 import { validEmail, passwordError } from "../validation.js";
 import { requestRecovery, resetRecoveredPassword } from "../password-recovery.js";
 import {
+  publicInvitationInfo,
+  sendInvitationCode,
+  confirmInvitationCode,
+  activateInvitation,
+} from "../invitations.js";
+import {
   latestDeletionRequest,
   requestAccountDeletion,
   cancelAccountDeletion,
@@ -190,6 +196,42 @@ router.post("/sso", (_req, res) =>
     error: "El acceso con proveedores externos no está configurado. Usa usuario y contraseña.",
   }),
 );
+// Activación de una invitación: rutas públicas, protegidas por el token de un
+// solo uso (64 hex) enviado en el cuerpo. El token nunca viaja en la URL, así
+// no queda en logs de acceso ni en el Referer.
+const activation = (handler) => (req, res, next) =>
+  Promise.resolve()
+    .then(() => handler(req.body || {}, req))
+    .then((data) => res.json(data))
+    .catch((error) =>
+      error.status ? res.status(error.status).json({ error: error.message }) : next(error),
+    );
+router.post(
+  "/activation/inspect",
+  activation((body) => publicInvitationInfo(body.token)),
+);
+router.post(
+  "/activation/otp/send",
+  activation((body, req) =>
+    sendInvitationCode({ token: body.token, tipo: body.tipo, email: body.email, req }),
+  ),
+);
+router.post(
+  "/activation/otp/confirm",
+  activation((body) =>
+    confirmInvitationCode({ token: body.token, tipo: body.tipo, code: body.code }),
+  ),
+);
+router.post("/activation/complete", (req, res, next) => {
+  try {
+    const { user } = activateInvitation({ token: req.body?.token, data: req.body || {}, req });
+    createSession(user, res);
+    res.json(publicUser(user));
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
 router.post("/forgot-password", (req, res, next) => {
   if (!getSettings().permitirRecuperacion)
     return res.status(403).json({ error: "La recuperación de contraseña está deshabilitada." });

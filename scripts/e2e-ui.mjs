@@ -73,6 +73,9 @@ async function run(args) {
         APP_DEMO_PROFILES: "true",
         APP_DATA_DIR: data,
         APP_UPLOADS_DIR: join(data, "uploads"),
+        // Las pruebas no deben abrir conexiones SMTP reales; la cola queda
+        // pendiente para que la UI muestre el estado de la invitación.
+        APP_INVITATIONS_MAIL_MANUAL: "1",
       },
     });
     const baseURL = await waitForServer(backend);

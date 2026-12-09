@@ -9,7 +9,6 @@
     "dev": "node --watch server.js",
     "dev:base26": "node scripts/run-base26.mjs",
     "restart": "node scripts/restart.mjs",
-    "build:netlify": "node scripts/build-netlify.mjs",
     "test": "node --test --test-concurrency=1 scripts/tests/*.test.mjs",
     "test:e2e": "node scripts/e2e-ui.mjs",
     "import:base26": "node scripts/import-base-datos-26.mjs",

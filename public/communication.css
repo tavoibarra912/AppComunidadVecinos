@@ -31,6 +31,23 @@
   color: var(--muted);
   line-height: 1.6;
 }
+/* Cabecera de cada bloque de seguimiento: título a la izquierda y exportar a la derecha. */
+.comm-tracking-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 20px 0 8px;
+}
+.comm-dialog .comm-tracking-head h3 {
+  margin: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.comm-tracking-head > div {
+  margin-left: auto;
+}
 .comm-actions {
   display: flex;
   flex-wrap: wrap;
@@ -274,6 +291,8 @@
 }
 .comm-dialog-body {
   padding: 20px 24px;
+  max-height: calc(90dvh - 72px);
+  overflow-y: auto;
 }
 .comm-dialog-footer {
   display: flex;
@@ -329,6 +348,16 @@
 .comm-selector-list {
   max-height: 240px;
   overflow: auto;
+}
+.comm-dialog label.comm-selector-search {
+  margin: 0 0 8px;
+}
+.comm-selector-search input {
+  padding: 8px 10px;
+}
+.comm-selector-empty {
+  margin: 6px 0 0;
+  font-size: 12.5px;
 }
 .comm-task-row {
   padding: 12px;

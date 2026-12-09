@@ -182,7 +182,7 @@ async function financialFlow({ baseURL, page, request }) {
     await test.step("Cobrar un solo recibo y conservar el sobrante como crédito", async () => {
       await row(primary).getByRole("button", { name: "Ver recibo" }).click();
       const detail = dialog("Recibo de cuota ordinaria");
-      await detail.getByRole("button", { name: "Registrar cobro de este recibo" }).click();
+      await detail.getByRole("button", { name: "Registrar Cobro" }).click();
       const payment = dialog("Registrar cobro o anticipo");
       await expect(payment.getByRole("checkbox", { name: new RegExp(primary.plot) })).toBeChecked();
       await expect(

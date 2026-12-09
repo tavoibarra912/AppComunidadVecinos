@@ -73,12 +73,18 @@ const icons = {
     '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
   close: '<path d="m18 6-12 12M6 6l12 12"/>',
+  void: '<circle cx="12" cy="12" r="9"/><path d="m5.64 5.64 12.72 12.72"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
   remove: '<path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   save: '<path d="m5 12 4 4L19 6"/>',
   // El disquete es el icono de guardado del resto de la app.
   disk: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/>',
+  download:
+    '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  applyReceipt:
+    '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/><path d="M12 15v4m0 0 2-2m-2 2-2-2"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   // Icono de Cuotas (el mismo del menú lateral) para el acceso a esa pantalla.
   fees: '<path d="M4 10h12"/><path d="M4 14h9"/><path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2"/>',
@@ -89,6 +95,12 @@ function iconButton(label, action, kind = "add", icon = kind, primary = false) {
   node.title = label;
   node.setAttribute("aria-label", label);
   node.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[icon]}</svg>`;
+  return node;
+}
+// Acción de tabla solo con icono, con el mismo tamaño que los botones de alta.
+function iconAction(label, action, kind, icon = kind) {
+  const node = iconButton(label, action, kind, icon);
+  node.classList.add("btn-lg");
   return node;
 }
 // Mismo paginador con chevrones que usan las tablas del resto de la app.
@@ -478,7 +490,7 @@ function certificateDialog(ctx) {
   };
   scope.addEventListener("change", refreshTargets);
   refreshTargets();
-  const download = button(
+  const download = iconButton(
     "Descargar PDF",
     async () => {
       const version = dialogVersion,
@@ -496,12 +508,11 @@ function certificateDialog(ctx) {
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       toast("Certificado generado. Se ha descargado el PDF con la deuda a fecha de hoy.");
     },
-    true,
+    "download",
   );
+  download.classList.add("btn-lg");
   const cancel = iconButton("Cancelar", () => dialog.close(), "cancel", "close");
   cancel.classList.add("btn-lg");
-  // Comparte alto con los iconos de acción aunque conserve su texto.
-  download.classList.add("fee-dialog-text-action");
   const actions = el("div", undefined, "dialog-actions fee-dialog-actions");
   actions.append(cancel, download);
   body.append(actions);
@@ -1216,7 +1227,7 @@ function renderPanel(root, ctx) {
           date(p.paidOn),
           money(p.credit),
           manage
-            ? button("Aplicar a recibos", () => creditForm(ctx, p))
+            ? iconAction("Aplicar a recibos", () => creditForm(ctx, p), "apply", "applyReceipt")
             : "Saldo disponible para próximas cuotas",
         ]),
       ),
@@ -1243,18 +1254,21 @@ function renderPanel(root, ctx) {
           p.reversedAt ? `Devuelto<small>${esc(p.reversalReason)}</small>` : "Registrado",
           p.reversedAt
             ? "—"
-            : button("Revertir / devolver", () =>
-                reasonDialog(
-                  "Revertir cobro",
-                  "Se reabrirán todos los recibos afectados, incluso los pagados con su saldo a favor.",
-                  async (reason) => {
-                    await api.fees(`/payments/${p.id}/return`, "POST", {
-                      reason,
-                    });
-                    dialog.close();
-                    await reloadAll();
-                  },
-                ),
+            : iconAction(
+                "Revertir / devolver",
+                () =>
+                  reasonDialog(
+                    "Revertir cobro",
+                    "Se reabrirán todos los recibos afectados, incluso los pagados con su saldo a favor.",
+                    async (reason) => {
+                      await api.fees(`/payments/${p.id}/return`, "POST", {
+                        reason,
+                      });
+                      dialog.close();
+                      await reloadAll();
+                    },
+                  ),
+                "undo",
               ),
         ]),
       ),
@@ -2206,7 +2220,7 @@ function informativeServiceNotice(root, ctx, data) {
   );
   root.append(notice);
 }
-async function showService(id) {
+async function showService(id, activePane = "overview") {
   const body = open("Servicio"),
     version = dialogVersion;
   info(body, "Cargando servicio…");
@@ -2228,7 +2242,7 @@ async function showService(id) {
         ["receipts", "Recibos"],
         ["attachments", "Adjuntos"],
       ],
-      "overview",
+      activePane,
       (selected) => {
         for (const [key, pane] of panes) {
           pane.hidden = key !== selected;
@@ -2242,7 +2256,7 @@ async function showService(id) {
     );
     for (const paneId of ["overview", "split", "receipts", "attachments"]) {
       const pane = el("section", undefined, "fee-detail-pane");
-      pane.hidden = paneId !== "overview";
+      pane.hidden = paneId !== activePane;
       pane.setAttribute("role", "tabpanel");
       pane.id = `fee-service-${paneId}`;
       const tab = detailTabs.querySelector(`[data-tab="${paneId}"]`);
@@ -2293,8 +2307,9 @@ async function showService(id) {
     );
     if (service.legalBasis) info(overview, `Base legal o acuerdo: ${service.legalBasis}`);
     if (service.notes) richInfo(overview, service.notes);
+    const serviceActions = el("div", undefined, "fee-service-actions");
     if (service.canEdit)
-      overview.append(
+      serviceActions.append(
         button("Editar servicio", async () => {
           const current = dialogVersion;
           const data = await api.fees(`/communities/${encodeURIComponent(service.communityId)}`);
@@ -2314,27 +2329,33 @@ async function showService(id) {
         }),
       );
     if (!service.cancelledAt && service.status === "draft")
-      overview.append(button("Revisar y emitir", () => serviceEmission(service.id), true));
+      serviceActions.append(button("Revisar y emitir", () => serviceEmission(service.id), true));
     if (!service.cancelledAt) {
       if (service.totals.paid > 0)
         info(overview, "Para anular el servicio primero revierte los cobros aplicados.", true);
-      const cancel = button("Anular servicio", () =>
-        reasonDialog(
-          "Anular servicio",
-          "Se anularán los recibos activos del servicio. Los cobros aplicados bloquean esta acción.",
-          async (reason) => {
-            await api.fees(`/services/${encodeURIComponent(service.id)}/cancel`, "POST", {
-              reason,
-            });
-            dialog.close();
-            await reloadAll();
-            showService(service.id);
-          },
-        ),
+      const cancel = iconButton(
+        "Anular servicio",
+        () =>
+          reasonDialog(
+            "Anular servicio",
+            "Se anularán los recibos activos del servicio. Los cobros aplicados bloquean esta acción.",
+            async (reason) => {
+              await api.fees(`/services/${encodeURIComponent(service.id)}/cancel`, "POST", {
+                reason,
+              });
+              dialog.close();
+              await reloadAll();
+              showService(service.id);
+            },
+          ),
+        "delete",
+        "void",
       );
+      cancel.classList.add("btn-lg");
       cancel.disabled = service.totals.paid > 0;
-      overview.append(cancel);
+      serviceActions.append(cancel);
     }
+    if (serviceActions.childElementCount) overview.append(serviceActions);
     const splitHeading = el("div", undefined, "fee-section-heading fee-subheading");
     splitHeading.append(el("h3", "Reparto congelado"));
     const breakdown = serviceRowsTable(service.breakdown || [], service.method, service.id);
@@ -2408,8 +2429,9 @@ async function showService(id) {
       attachments,
       "Adjunta aquí la factura y los justificantes generales del servicio, en PDF, JPG, PNG o WebP. Para fotos de contadores, ve a Cuotas → Contadores y usa «Adjuntar fotos del contador» en la fila del inmueble; así quedan vinculadas a su lectura.",
     );
-    for (const attachment of service.attachments || []) {
-      if (attachment.kind === "reading") continue;
+    const documents = (service.attachments || []).filter((item) => item.kind !== "reading");
+    if (!documents.length) info(attachments, "Todavía no hay archivos adjuntos.");
+    for (const attachment of documents) {
       const row = el("div", undefined, "fee-proof"),
         link = el("a", attachment.fileName);
       link.href = `/api/fees/service-attachments/${encodeURIComponent(attachment.id)}/download`;
@@ -2422,7 +2444,7 @@ async function showService(id) {
             async () => {
               await api.fees(`/service-attachments/${encodeURIComponent(attachment.id)}`, "DELETE");
               await reloadAll();
-              await showService(service.id);
+              await showService(service.id, "attachments");
               toast("Adjunto eliminado.");
             },
             "delete",
@@ -2432,32 +2454,40 @@ async function showService(id) {
       attachments.append(row);
     }
     if (!service.cancelledAt) {
-      const file = field(
-        attachments,
-        "Adjuntar factura (PDF, JPG, PNG o WebP; máximo 10 MB)",
-        "file",
-      );
+      const upload = el("div", undefined, "fee-service-upload");
+      upload.append(el("h4", "Añadir archivo"));
+      const file = field(upload, "Seleccionar archivo", "file");
       file.accept = ".pdf,.jpg,.jpeg,.png,.webp";
-      attachments.append(
-        button(
-          "Subir adjunto",
-          async () => {
-            if (!file.files[0]) throw new Error("Seleccioná un archivo.");
-            if (file.files[0].size > 10 * 1024 * 1024) throw new Error("El archivo supera 10 MB.");
-            const formData = new FormData();
-            formData.append("file", file.files[0]);
-            await api.fees(
-              `/services/${encodeURIComponent(service.id)}/attachments`,
-              "POST",
-              formData,
-            );
-            await reloadAll();
-            await showService(service.id);
-            toast("Adjunto guardado.");
-          },
-          true,
-        ),
+      const formats = info(upload, "PDF, JPG, PNG o WebP. Máximo 10 MB por archivo.");
+      formats.id = `${file.id}-formats`;
+      file.setAttribute("aria-describedby", formats.id);
+      const actions = el("div", undefined, "fee-service-actions");
+      const close = iconButton("Cerrar adjuntos", () => dialog.close(), "cancel", "close");
+      const save = iconButton(
+        "Subir adjunto",
+        async () => {
+          if (!file.files[0]) throw new Error("Seleccioná un archivo.");
+          if (file.files[0].size > 10 * 1024 * 1024) throw new Error("El archivo supera 10 MB.");
+          const formData = new FormData();
+          formData.append("file", file.files[0]);
+          await api.fees(
+            `/services/${encodeURIComponent(service.id)}/attachments`,
+            "POST",
+            formData,
+          );
+          await reloadAll();
+          await showService(service.id, "attachments");
+          toast("Adjunto guardado.");
+        },
+        "save",
+        "disk",
+        true,
       );
+      close.classList.add("btn-lg");
+      save.classList.add("btn-lg");
+      actions.append(close, save);
+      upload.append(actions);
+      attachments.append(upload);
     }
   } catch (error) {
     if (version === dialogVersion) {
@@ -2604,9 +2634,27 @@ function configuration(ctx) {
     info(body, "Todavía no hay acuerdos guardados. Crea el primero para poder emitir recibos.");
   }
   if (!manage) return;
-  const actions = el("div", undefined, "dialog-actions");
-  actions.append(button("Nuevo acuerdo", () => planDialog(ctx, null), true));
-  body.append(actions);
+  // Mismo botón de añadir que el resto de la app, en la cabecera de la tabla:
+  // así queda a la altura del botón de exportar y no suelto al final.
+  const create = iconButton("Nuevo acuerdo", () => planDialog(ctx, null), "add");
+  create.classList.add("btn-lg");
+  const heading = body.querySelector(".fee-section-heading");
+  if (heading) {
+    let actions = heading.querySelector(":scope > .table-list-actions");
+    if (!actions) {
+      actions = el("div", undefined, "table-list-actions");
+      for (const node of [...heading.children].filter(
+        (node) => node.tagName !== "H3" && node.tagName !== "H4",
+      ))
+        actions.append(node);
+      heading.append(actions);
+    }
+    actions.append(create);
+  } else {
+    const actions = el("div", undefined, "dialog-actions");
+    actions.append(create);
+    body.append(actions);
+  }
 }
 function planDialog(ctx, plan = null) {
   const data = ctx.data,
@@ -2622,7 +2670,11 @@ function planDialog(ctx, plan = null) {
   body.append(el("h3", "1 · Importe y periodicidad", "fee-form-section"));
   const grid = el("div", undefined, "fee-form-grid");
   body.append(grid);
-  const total = el("p", undefined, "fee-plan-total");
+  // Recuadro con título: el total por recibo no queda como un párrafo suelto.
+  const total = el("div", undefined, "fee-plan-total");
+  const totalTitle = el("strong", "Total de cada recibo");
+  const totalText = el("span");
+  total.append(totalTitle, totalText);
   body.append(total);
   const planName = field(
     grid,
@@ -2707,7 +2759,7 @@ function planDialog(ctx, plan = null) {
   const computeAmount = () => {
     const entered = Number(annual.value.replace(",", "."));
     const count = Math.max(1, Number(months.value) || 1);
-    total.textContent =
+    totalText.textContent =
       entered > 0 && Number.isFinite(entered)
         ? `Cada ${count === 1 ? "mes" : `${count} meses`} se emitirá un recibo por ${money(Math.round((entered * count * 100) / 12))} en total, repartido ${mode.value === "manual" ? "con los importes por inmueble que indiques" : "según el coeficiente de cada inmueble"}.`
         : "Completa el importe anual para ver cuánto se emitirá en cada periodo.";
@@ -3220,36 +3272,34 @@ export async function showReceipt(id) {
         : r.kind === "assessment"
           ? "Recibo de derrama"
           : "Recibo de cuota ordinaria";
+    // Acciones del recibo: se recogen y se colocan juntas al final, a la derecha.
+    const bottomActions = [];
     const header = el("div", undefined, "fee-receipt-header");
     header.innerHTML = `<h3>${esc(r.snapshot.community)} · ${esc(r.snapshot.property)}</h3><p>${esc(r.concept || `Cuota ${r.period}`)} · Vencimiento ${esc(date(r.dueDate))}</p><p>${esc(r.snapshot.owners.map((o) => o.name).join(", "))}</p><p>${status(r)}</p>`;
     body.append(header);
     if (r.kind === "service") {
       const detail = el("div", undefined, "fee-service-receipt");
-      detail.append(
-        el(
-          "p",
-          `${r.snapshot.serviceLabel || "Suministro"} · Periodo ${r.snapshot.servicePeriod || r.period}${
-            r.snapshot.serviceSupplier ? ` · ${r.snapshot.serviceSupplier}` : ""
-          }${r.snapshot.serviceInvoice ? ` · Factura ${r.snapshot.serviceInvoice}` : ""}`,
-        ),
-      );
+      // Todos los datos del servicio en un único párrafo, separados por guiones.
+      const parts = [
+        `${r.snapshot.serviceLabel || "Suministro"} - Periodo ${r.snapshot.servicePeriod || r.period}${
+          r.snapshot.serviceSupplier ? ` - ${r.snapshot.serviceSupplier}` : ""
+        }${r.snapshot.serviceInvoice ? ` - Factura ${r.snapshot.serviceInvoice}` : ""}`,
+      ];
       if (
         r.snapshot.serviceReadingPrevious !== null &&
         r.snapshot.serviceReadingPrevious !== undefined &&
         r.snapshot.serviceReadingCurrent !== null &&
         r.snapshot.serviceReadingCurrent !== undefined
       )
-        detail.append(
-          el(
-            "p",
-            `Lectura anterior: ${formatReading(r.snapshot.serviceReadingPrevious)} m³ · Lectura actual: ${formatReading(r.snapshot.serviceReadingCurrent)} m³${
-              r.snapshot.serviceReadingConsumption !== null &&
-              r.snapshot.serviceReadingConsumption !== undefined
-                ? ` · Consumo: ${formatReading(r.snapshot.serviceReadingConsumption)} m³`
-                : ""
-            }`,
-          ),
+        parts.push(
+          `Lectura anterior: ${formatReading(r.snapshot.serviceReadingPrevious)} m³ - Lectura actual: ${formatReading(r.snapshot.serviceReadingCurrent)} m³${
+            r.snapshot.serviceReadingConsumption !== null &&
+            r.snapshot.serviceReadingConsumption !== undefined
+              ? ` - Consumo: ${formatReading(r.snapshot.serviceReadingConsumption)} m³`
+              : ""
+          }`,
         );
+      detail.append(el("p", parts.join(" - ")));
       body.append(detail);
       if ((r.serviceAttachments || []).length) {
         const attachments = el("div", undefined, "fee-service-receipt");
@@ -3288,15 +3338,23 @@ export async function showReceipt(id) {
       paymentInfo.append(el("strong", "Datos para transferencia"), el("span", iban));
       body.append(paymentInfo);
     }
-    if (r.canManage && !r.cancelledAt && r.outstanding > 0)
-      body.append(
-        button("Registrar cobro de este recibo", async () => {
-          const current = dialogVersion;
-          const data = await api.fees(`/communities/${encodeURIComponent(r.communityId)}`);
-          if (current === dialogVersion && dialog.open) paymentForm({ id: r.communityId, data }, r);
-        }),
+    if (r.canManage && !r.cancelledAt && r.outstanding > 0) {
+      const registerPayment = button("Registrar Cobro", async () => {
+        const current = dialogVersion;
+        const data = await api.fees(`/communities/${encodeURIComponent(r.communityId)}`);
+        if (current === dialogVersion && dialog.open) paymentForm({ id: r.communityId, data }, r);
+      });
+      registerPayment.classList.add("fee-receipt-payment");
+      bottomActions.push(registerPayment);
+    }
+    if (r.snapshot.agreement || r.id) {
+      const reference = el("div", undefined, "fee-receipt-reference");
+      reference.append(
+        el("strong", "Acuerdo de la comunidad"),
+        el("span", `${r.snapshot.agreement || "Sin referencia"} · Identificador: ${r.id}`),
       );
-    info(body, `Acuerdo: ${r.snapshot.agreement}. Identificador: ${r.id}`);
+      body.append(reference);
+    }
     if (r.cancelledAt)
       info(body, `Anulado el ${date(r.cancelledAt)}. Motivo: ${r.cancellationReason}`, true);
     if (r.rectifiesReceiptId) {
@@ -3325,7 +3383,14 @@ export async function showReceipt(id) {
           ]),
         ),
       );
-    body.append(button("Descargar extracto del recibo", () => downloadReceipt(r)));
+    const download = iconButton(
+      "Descargar extracto del recibo",
+      () => downloadReceipt(r),
+      "download",
+      "download",
+    );
+    download.classList.add("btn-lg");
+    bottomActions.push(download);
     body.append(el("h3", "Justificantes"));
     info(
       body,
@@ -3399,20 +3464,26 @@ export async function showReceipt(id) {
         ),
       );
     }
-    if (r.canManage && !r.cancelledAt && r.paid === 0)
-      body.append(
-        button("Anular recibo", () =>
-          reasonDialog(
-            "Anular recibo",
-            "El recibo conservará su historial y dejará de tener saldo pendiente.",
-            async (reason) => {
-              await api.fees(`/receipts/${id}/cancel`, "POST", { reason });
-              await reloadAll();
-              await showReceipt(id);
-            },
-          ),
+    if (r.canManage && !r.cancelledAt && r.paid === 0) {
+      const cancelReceipt = button("Anular recibo", () =>
+        reasonDialog(
+          "Anular recibo",
+          "El recibo conservará su historial y dejará de tener saldo pendiente.",
+          async (reason) => {
+            await api.fees(`/receipts/${id}/cancel`, "POST", { reason });
+            await reloadAll();
+            await showReceipt(id);
+          },
         ),
       );
+      cancelReceipt.className = "danger-button";
+      bottomActions.push(cancelReceipt);
+    }
+    if (bottomActions.length) {
+      const actions = el("div", undefined, "dialog-actions fee-dialog-actions fee-receipt-actions");
+      actions.append(...bottomActions);
+      body.append(actions);
+    }
   } catch (error) {
     if (version === dialogVersion) {
       body.replaceChildren();

@@ -305,6 +305,24 @@ ensureColumns("tenants", {
   userId: "TEXT NOT NULL DEFAULT ''",
 });
 
+// Bases anteriores a las invitaciones: las columnas deben existir aunque el
+// proceso no cargue el módulo de invitaciones (por ejemplo, solo bajas).
+ensureColumns("contact_verification_challenges", {
+  userId: "TEXT NOT NULL DEFAULT ''",
+  confirmedAt: "INTEGER NOT NULL DEFAULT 0",
+  consumedAt: "INTEGER NOT NULL DEFAULT 0",
+  invitationId: "TEXT NOT NULL DEFAULT ''",
+});
+// El índice usa `invitationId`: se crea después de asegurar la columna para que
+// las bases creadas con el esquema anterior puedan migrar sin errores.
+db.exec(
+  "CREATE INDEX IF NOT EXISTS contact_challenges_invitation ON contact_verification_challenges(invitationId, tipo, confirmed)",
+);
+
+// Bases anteriores a los requisitos por invitación: los valores ausentes se
+// leen como exigidos, igual que las invitaciones que ya estaban emitidas.
+ensureColumns("user_invitations", { requirements: "TEXT NOT NULL DEFAULT '{}'" });
+
 for (const table of ["privacy_rights_requests", "account_deletion_requests"]) {
   ensureColumns(table, {
     extensionMonths: "INTEGER NOT NULL DEFAULT 0",
@@ -1708,6 +1726,7 @@ export function getSettings() {
     duracionSesionHoras: 8,
     otpExpiraMinutos: 10,
     otpReenvioSegundos: 60,
+    invitacionExpiraHoras: 72,
     notificacionesEmail: true,
     feeBeforeDays: 3,
     feeAfterDays: 7,

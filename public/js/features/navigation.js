@@ -4,6 +4,7 @@ import { state, ROLE_LABELS, getCurrentUser, hasPermission } from "../state.js";
 import { accountView } from "../account-view.js";
 import { renderHomeDashboard } from "./home.js";
 import { puedeAdministrar, renderAdministracion } from "./administracion.js";
+import { refreshInvitationEntryPoints } from "./invitations.js";
 import { feeNavigation } from "./fees.js";
 import { updateOwnerInboxBadge } from "./notificaciones.js";
 import "./auth.js";
@@ -247,6 +248,7 @@ function hasHelpSession() {
 
 export function applyRoleUI() {
   refreshExportControls();
+  refreshInvitationEntryPoints();
   const isOwner = state.activeRole === "owner";
   const user = getCurrentUser();
   updateHelpLinks(hasHelpSession());

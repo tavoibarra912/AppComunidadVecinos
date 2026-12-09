@@ -786,7 +786,7 @@ el puerto 3000 y no lee `.env` ni usa la base, los adjuntos o las integraciones
 configuradas en el entorno habitual. En Linux, si faltan bibliotecas, instala el
 navegador con `npx playwright install --with-deps chromium`. El workflow
 **QA en navegador** ejecuta `npm run test:e2e` en las PR, sin desplegar. Los
-checks de validación de GCP y Netlify ejecutan `npm test`.
+checks de validación de GCP ejecutan `npm test`.
 
 La suite comprueba el login con cuentas demo, la navegación y el alcance de cada
 perfil, cambios de sesión entre pestañas, caducidad y Atrás. También emite y
@@ -840,7 +840,7 @@ puntual, preparar una importación revisada, ejecutar `deploy/backup.sh` y
 aplicarla con la API detenida o sobre una copia; no editar a mano el `.db`
 activo.
 
-### Despliegue híbrido de coste mínimo
+### Despliegue en GCP
 
 **Estado a 16 de noviembre de 2026:** publicación temporal completa en GCP,
 `https://penarrubia.35.209.188.202.sslip.io`. Reutiliza la VM/IP y el certificado
@@ -848,19 +848,6 @@ gratuito de Let's Encrypt se renueva con el timer ya existente de MyGym.
 `sslip.io` resuelve el nombre a la IP actual sin comprar un dominio; depende
 de ese servicio DNS y, si cambia la IP, cambia también esta dirección.
 El consumo adicional puede generar tráfico facturable fuera de cuota.
-La API de Netlify rechazó la publicación de producción por créditos agotados,
-aunque el resumen de la cuenta no señalaba límites excedidos. La renovación
-indicada es el 13 de diciembre de 2026. Existe un borrador de validación protegido
-por Netlify; la URL de Netlify no está disponible para uso normal.
-
-El frontend para el híbrido se prepara con `npm run build:netlify` y su destino es
-`https://gestion-penarrubia.netlify.app` (sitio Netlify
-`60d02ac0-8740-489e-852d-b4f48342c744`). Solo `dist/` se sube a Netlify.
-El HTML inicial y `/api/*` se reenvían por HTTPS a
-`https://35.209.188.202/comunidad/`, en la VM existente `wger-server`,
-proyecto `wger-mygym`, zona `us-central1-a`. Los estáticos y DOMPurify se sirven
-desde Netlify. El HTML mantiene la marca y los ajustes actuales sin reconstruir
-la web. `APP_BACKEND_URL` permite cambiar el destino del proxy al compilar.
 
 El backend usa Node.js 24 en un contenedor independiente, con límite de 192 MB,
 0,5 CPU, logs rotados y sin puertos públicos propios. Reutiliza la red Docker,
@@ -870,12 +857,8 @@ La API y el HTML dinámico llevan `Cache-Control: no-store`.
 
 No se crean máquinas, IPs, discos, bases gestionadas, dominios ni planes de pago.
 La VM/IP existentes mantienen sus costes y el tráfico adicional puede consumir
-cuota. Netlify debe permanecer en Free y sin recarga automática: sus créditos
-son compartidos por los sitios del equipo y, al agotarlos, puede pausar las webs.
-El despliegue automático publica al actualizar la rama
-predeterminada del repositorio: cada publicación de Netlify
-consume los créditos del equipo. Una falta de créditos hace fallar la ejecución;
-no se añaden créditos ni se cambia el plan automáticamente.
+cuota. El despliegue automático publica al actualizar la rama
+predeterminada del repositorio.
 
 ### Despliegue automático con GitHub Actions
 
@@ -894,11 +877,6 @@ La rama predeterminada se consulta en el evento de GitHub; cambiar su nombre no
 requiere editar una lista fija. Las demás ramas y los tags no despliegan. Las PR
 hacia la rama predeterminada ejecutan validación, sin acceso a secretos ni publicación.
 
-- **Deploy to Netlify** (`.github/workflows/deploy-netlify.yml`): instala con
-  Node.js 24, ejecuta las pruebas, construye y empaqueta `dist/`, publica solo
-  los estáticos en el sitio Netlify configurado y espera la confirmación de
-  producción. Verifica `release.json` y el JavaScript público del sitio sin
-  consultar la API ni el HTML que se sirven desde GCP.
 - **Deploy to GCP** (`.github/workflows/deploy-gcp.yml`): instala con Node.js 24,
   ejecuta las pruebas y valida Bash; transfiere el commit exacto por SSH a
   `/home/quantum_system/comunidad/releases/<SHA>`, sin requerir un clon de Git.
@@ -909,38 +887,25 @@ hacia la rama predeterminada ejecutan validación, sin acceso a secretos ni publ
   Comprueba por HTTPS la API, el HTML y los estáticos del commit publicado.
 
 Cada workflow tiene su propia validación, artefactos, secretos, cola y resultado.
-**Ninguno espera al otro.** Si falla Netlify, GCP continúa y puede quedar en verde;
-si falla GCP, Netlify sigue intentando publicar sus estáticos. La publicación
-completa exige éxito en ambos. La web de Netlify sigue usando la API y el HTML
-de GCP, por lo que su disponibilidad funcional depende del backend aunque sus
-publicaciones sean independientes. Al ejecutarse en paralelo puede haber un
-intervalo con versiones distintas entre proveedores.
+El despliegue reinicia brevemente la API; no ofrece actualización sin interrupción.
 
-Ambos admiten _Run workflow_ sobre la rama predeterminada,
-para reintentar cada proveedor por separado. Comprobado el 16/11/2026: Netlify
-responde HTTP 403, «Account credit usage exceeded - new deploys are blocked until
-credits are added»; su dominio actual devuelve 401 por protección del borrador.
-Ese bloqueo deja en rojo solo **Deploy to Netlify**. GCP sirve la aplicación
-completa por su propia URL.
+Admite _Run workflow_ sobre la rama predeterminada
+para reintentar el despliegue por separado.
 
-Los seis secretos de Actions están configurados en el repositorio:
+Los cuatro secretos de Actions están configurados en el repositorio:
 
 - `VM_HOST`: IP pública de la VM existente.
 - `VM_USER`: `quantum_system`.
 - `VM_SSH_KEY`: clave dedicada a este despliegue, autorizada en la VM.
 - `VM_KNOWN_HOSTS`: clave pública de host comprobada contra la VM; SSH exige
   que coincida, sin aceptar claves obtenidas de la red durante el despliegue.
-- `NETLIFY_AUTH_TOKEN`: token de la cuenta conectada de Netlify.
-- `NETLIFY_SITE_ID`: `60d02ac0-8740-489e-852d-b4f48342c744`.
 
-Cada proveedor ejecuta un despliegue a la vez; GCP y Netlify pueden trabajar en
-paralelo. Se usa `queue: max` para encolar ejecuciones sin sustituir la pendiente
+Se ejecuta un despliegue a la vez. Se usa `queue: max` para encolar ejecuciones sin sustituir la pendiente
 (hasta el límite de 100 de GitHub), y no se interrumpe un despliegue en curso.
 La VM también usa un bloqueo local. Los backups e
 imágenes anteriores se conservan. Si falla el backup se reinicia la versión
 anterior; si la nueva versión no pasa salud, se informa del backup sin restaurar
 la base automáticamente, porque las migraciones pueden necesitar revisión.
-El despliegue reinicia brevemente la API; no ofrece actualización sin interrupción.
 
 No activar Functions, AI, analítica de pago o compras de créditos.
 Correo, SMS y WhatsApp conservan sus proveedores y pueden tener cargos propios.
@@ -949,8 +914,7 @@ Copiar `deploy/.env.example` a `.env` en la VM, fijar `COMUNIDAD_IMAGE` a una
 imagen local previamente construida, ajustar `APP_UID`/`APP_GID` al propietario
 de los datos (`id -u` / `id -g` en la VM) y configurar
 `APP_PUBLIC_URL` con el origen real de la web (actualmente
-`https://penarrubia.35.209.188.202.sslip.io`; al activar el híbrido,
-`https://gestion-penarrubia.netlify.app`). Este origen exacto se usa
+`https://penarrubia.35.209.188.202.sslip.io`). Este origen exacto se usa
 para validar peticiones del navegador sin confiar en `Host` ni en cabeceras
 reenviadas por Internet. `TRUST_PROXY` queda vacío en este montaje: los límites
 por IP se comparten a través del proxy; los límites por identidad se mantienen.
@@ -958,9 +922,7 @@ por IP se comparten a través del proxy; los límites por identidad se mantienen
 borrar los perfiles existentes. El entorno local conserva su comportamiento.
 
 `APP_ALLOWED_ORIGINS` admite orígenes adicionales separados por comas, validados
-con las mismas reglas estrictas que `APP_PUBLIC_URL`. En este despliegue incluye
-`https://gestion-penarrubia.netlify.app` para permitir el acceso desde Netlify
-y desde el dominio directo de GCP. No admite comodines ni URLs con rutas.
+con las mismas reglas estrictas que `APP_PUBLIC_URL`. No admite comodines ni URLs con rutas.
 
 La primera transferencia usa `node scripts/snapshot-deploy.mjs --rotate-predictable`.
 Crea una copia consistente de SQLite mediante su API de backup, copia `uploads/`
@@ -968,7 +930,7 @@ y conserva `provider-key`; ejecutar sin subidas/ediciones concurrentes para que
 los documentos correspondan a la misma copia. Solo en la copia sustituye
 contraseñas previsibles por claves aleatorias y descarta sesiones/recuperaciones.
 Los accesos nuevos quedan en `.deploy-private/snapshot-*/accesos-produccion.json`.
-Ese directorio está excluido de Git, del contenedor y de Netlify. No trasladar
+Ese directorio está excluido de Git y del contenedor. No trasladar
 manualmente el `.db` activo sin su WAL ni regenerar la clave de proveedores.
 Después del traslado, usar la web publicada como fuente de datos: la copia local
 y la remota son independientes y no se sincronizan.
@@ -978,7 +940,7 @@ la IP y `additional-servers/*.conf` a nivel HTTP. Las inclusiones se conservan
 en el repositorio canónico de MyGym; sus snippets viven solo en la VM.
 El servidor de la IP conserva `default_server` en ambos listeners para que los
 clientes que conectan a MyGym sin SNI sigan recibiendo el certificado de la IP.
-`deploy/install-gateway-route.py` prepara `/comunidad/` para Netlify y
+`deploy/install-gateway-route.py` prepara `/comunidad/` en el servidor de la IP y
 `deploy/install-standalone.py` activa el virtual host temporal después de emitir
 su certificado. Ambos guardan la configuración anterior y validan nginx antes
 de recargar. La app no depende del estado de mantenimiento de MyGym.

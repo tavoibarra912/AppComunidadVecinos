@@ -105,6 +105,26 @@
   align-items: center;
   gap: 16px;
 }
+/* Resumen y filtros quedan en la misma fila cuando el ancho lo permite. */
+.notification-inbox-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.notification-inbox-controls .notification-inbox-owner-actions {
+  flex: 0 1 auto;
+}
+.notification-inbox-controls .notification-inbox-toolbar {
+  flex: 1 1 380px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 .notification-mark-all {
   display: inline-flex;
   align-items: center;

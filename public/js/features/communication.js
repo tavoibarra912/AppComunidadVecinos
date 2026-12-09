@@ -424,10 +424,10 @@ document.addEventListener("keydown", (e) => {
   buttons[next].focus();
 });
 
-function input(name, label, value = "", type = "text", extra = "") {
+function input(name, label, value = "", type = "text", extra = "", labelClass = "") {
   // Los campos sin «required» se anuncian como opcionales.
   const marcado = /\brequired\b/.test(extra) ? label : `${label} (opcional)`;
-  return `<label>${h(marcado)}<input name="${name}" type="${type}" value="${h(value)}" ${extra}></label>`;
+  return `<label${labelClass ? ` class="${labelClass}"` : ""}>${h(marcado)}<input name="${name}" type="${type}" value="${h(value)}" ${extra}></label>`;
 }
 function check(name, label, value = false) {
   return `<label class="comm-check"><input name="${name}" type="checkbox" ${value ? "checked" : ""}>${h(label)}</label>`;
@@ -482,7 +482,7 @@ function openEditor(post = null, defaults = null) {
         ["urgent", "Urgente"],
       ],
       post?.priority || "normal",
-    )}</select></label></div><label>Contenido *<textarea name="body" required maxlength="20000" rows="5">${h(post?.body || "")}</textarea></label><div class="comm-form-grid">${input("publishAt", "Publicar a partir de *", local(post?.publishAt || new Date().toISOString()), "datetime-local", "required")}${input("startsAt", "Inicio del evento", local(post?.startsAt), "datetime-local")}${input("endsAt", "Fin del evento", local(post?.endsAt), "datetime-local")}${input("archiveAt", "Archivar a partir de", local(post?.archiveAt), "datetime-local")}${input("reminderMinutes", "Recordatorio: minutos antes del inicio", post?.reminderMinutes || 0, "number", 'min="0" max="43200"')}</div><p class="comm-muted">La fecha de publicación es independiente del horario del evento. Un aviso puede quedar vigente sin fecha de archivo.</p><div class="comm-actions">${check("pinned", "Fijar en el tablón", post?.pinned)}${check("commentsEnabled", "Permitir comentarios", post?.commentsEnabled ?? true)}${check("receiptRequired", "Solicitar confirmación de recepción", post?.receiptRequired)}</div>
+    )}</select></label></div><label>Contenido *<textarea name="body" required maxlength="20000" rows="5">${h(post?.body || "")}</textarea></label><div class="comm-form-grid">${input("publishAt", "Publicar a partir de *", local(post?.publishAt || new Date().toISOString()), "datetime-local", "required")}${input("startsAt", "Inicio del evento o reunión", local(post?.startsAt), "datetime-local", "", "comm-event-field")}${input("endsAt", "Fin del evento o reunión", local(post?.endsAt), "datetime-local", "", "comm-event-field")}${input("archiveAt", "Archivar a partir de", local(post?.archiveAt), "datetime-local")}${input("reminderMinutes", "Recordatorio: minutos antes del inicio", post?.reminderMinutes || 0, "number", 'min="0" max="43200"', "comm-event-field")}</div><p class="comm-muted" id="comm-dates-hint"></p><div class="comm-actions">${check("pinned", "Fijar en el tablón", post?.pinned)}${check("commentsEnabled", "Permitir comentarios", post?.commentsEnabled ?? true)}${check("receiptRequired", "Solicitar confirmación de recepción", post?.receiptRequired)}</div>
     <fieldset id="comm-meeting-fields"><legend>Datos de la reunión</legend><div class="comm-form-grid">${input("meetingLocation", "Lugar", post?.meeting?.location || "")}${input("meetingUrl", "Enlace de videollamada HTTPS", post?.meeting?.url || "", "url")}</div><label>Orden del día *<textarea name="meetingAgenda" rows="4" maxlength="10000">${h(post?.meeting?.agenda || "")}</textarea></label><div id="comm-meeting-notice-editor"></div><h3>Acuerdos y tareas</h3><div id="comm-tasks">${(post?.meeting?.tasks || []).map(taskRow).join("")}</div><button type="button" class="secondary-button" id="comm-add-task">Agregar acuerdo o tarea</button><p class="comm-muted">El acta y los adjuntos se suben desde el detalle después de guardar.</p></fieldset>
     <fieldset><legend>Participación</legend>${check("hasPoll", "Incluir una encuesta o votación", !!post?.poll)}<div id="comm-poll-fields"><div class="comm-form-grid"><label>Tipo de consulta<select name="pollType">${options(
       [
@@ -528,6 +528,10 @@ function openEditor(post = null, defaults = null) {
     e.target.closest("[data-remove-task]")?.closest(".comm-task-row").remove(),
   );
   audienceSelectors(initialAudience);
+  $("#comm-audience-selectors").addEventListener("input", (event) => {
+    const search = event.target.closest?.("[data-audience-search]");
+    if (search) filterAudienceList(search);
+  });
   syncCommunityTerms();
   if (post?.distributed) {
     form.elements.status.querySelector('option[value="draft"]').remove();
@@ -636,6 +640,20 @@ function syncCommunityTerms() {
   const audience = form.elements.audienceMode?.querySelector('option[value="owners"]');
   if (audience) audience.textContent = association ? "Socios" : "Propietarios";
 }
+function filterAudienceList(search) {
+  const fieldset = search.closest("fieldset");
+  if (!fieldset) return;
+  const term = search.value.trim().toLocaleLowerCase("es");
+  let visible = 0;
+  for (const option of fieldset.querySelectorAll(".comm-selector-list label")) {
+    const match = !term || option.textContent.toLocaleLowerCase("es").includes(term);
+    option.hidden = !match;
+    if (match) visible += 1;
+  }
+  const empty = fieldset.querySelector("[data-audience-empty]");
+  if (empty) empty.hidden = visible > 0;
+}
+
 function audienceSelectors(
   a = { ownerIds: [], tenantIds: [], propertyIds: [], includeResidents: false },
 ) {
@@ -656,7 +674,7 @@ function audienceSelectors(
   ]
     .map(
       ([key, label, rows]) =>
-        `<fieldset data-audience-list="${key}"><legend>${label}</legend><div class="comm-selector-list">${rows.length ? rows.map((r) => `<label class="comm-check"><input type="checkbox" value="${h(r.id)}" ${a[key]?.includes(r.id) ? "checked" : ""}>${h(r.name)}${r.linked === false ? " · Sin cuenta" : ""}</label>`).join("") : '<p class="comm-muted">No hay registros.</p>'}</div></fieldset>`,
+        `<fieldset data-audience-list="${key}"><legend>${label}</legend>${rows.length ? `<label class="comm-selector-search"><span class="sr-only">Buscar ${h(label.toLowerCase())}</span><input type="search" data-audience-search="${key}" placeholder="Buscar…" autocomplete="off"></label><div class="comm-selector-list">${rows.map((r) => `<label class="comm-check"><input type="checkbox" value="${h(r.id)}" ${a[key]?.includes(r.id) ? "checked" : ""}>${h(r.name)}${r.linked === false ? " · Sin cuenta" : ""}</label>`).join("")}</div><p class="comm-muted comm-selector-empty" data-audience-empty hidden>Sin coincidencias.</p>` : '<p class="comm-muted">No hay registros.</p>'}</fieldset>`,
     )
     .join(
       "",
@@ -669,9 +687,17 @@ function toggleEditorFields() {
   const meeting = f.elements.type.value === "meeting",
     event = f.elements.type.value !== "notice";
   $("#comm-meeting-fields").hidden = !meeting;
+  f.querySelectorAll(".comm-event-field").forEach((field) => {
+    field.hidden = !event;
+  });
   f.elements.startsAt.required = event;
   f.elements.endsAt.required = event;
   f.elements.meetingAgenda.required = meeting;
+  const datesHint = $("#comm-dates-hint");
+  if (datesHint)
+    datesHint.textContent = event
+      ? "La fecha de publicación es independiente del horario del evento. Un aviso puede quedar vigente sin fecha de archivo."
+      : "La fecha de publicación define cuándo aparece el aviso. Podés programar su archivo más adelante.";
   $("#comm-poll-fields").hidden = !f.elements.hasPoll.checked;
   for (const name of ["pollQuestion", "pollOptions", "pollClosesAt"])
     f.elements[name].required = f.elements.hasPoll.checked;
@@ -737,6 +763,8 @@ function editorData() {
   if (!f) return {};
   const value = (name) => f.elements[name].value,
     checked = (name) => f.elements[name].checked;
+  // Un aviso no lleva horario: aunque los campos estén ocultos, no se envían.
+  const noticeType = value("type") === "notice";
   const tasks = () =>
     [...f.querySelectorAll(".comm-task-row")].map((row) => ({
       title: row.querySelector('[name="taskTitle"]').value,
@@ -781,10 +809,10 @@ function editorData() {
     priority: value("priority"),
     status: value("status"),
     publishAt: editorPost?.distributed ? editorPost.publishAt : iso(value("publishAt")),
-    startsAt: iso(value("startsAt")),
-    endsAt: iso(value("endsAt")),
+    startsAt: noticeType ? "" : iso(value("startsAt")),
+    endsAt: noticeType ? "" : iso(value("endsAt")),
     archiveAt: iso(value("archiveAt")),
-    reminderMinutes: Number(value("reminderMinutes")),
+    reminderMinutes: noticeType ? 0 : Number(value("reminderMinutes")),
     pinned: checked("pinned"),
     commentsEnabled: checked("commentsEnabled"),
     receiptRequired: checked("receiptRequired"),
@@ -885,14 +913,25 @@ async function openPost(id, tab = "publication") {
   if (p.meeting?.notice) bindMeetingNoticeCallout(dialog, request, h);
   if (p.canManage) {
     const panel = dialog.querySelector('[data-detail-panel="tracking"]');
-    for (const [tableId, label, ids] of [
+    for (const [tableId, label, ids, section] of [
       [
         "communication_receipts",
         "Exportar lecturas",
         p.recipients.map((r) => `${p.id}:${r.userId}`),
+        "receipts",
       ],
-      ["communication_deliveries", "Exportar envíos", p.deliveries.map((r) => r.id)],
-      ["communication_history", "Exportar historial", p.history.map((r, i) => `${p.id}:${i}`)],
+      [
+        "communication_deliveries",
+        "Exportar envíos",
+        p.deliveries.map((r) => r.id),
+        "deliveries",
+      ],
+      [
+        "communication_history",
+        "Exportar historial",
+        p.history.map((r, i) => `${p.id}:${i}`),
+        "history",
+      ],
     ]) {
       const control = createExportDropdown({
         tableId,
@@ -901,7 +940,10 @@ async function openPost(id, tab = "publication") {
       });
       if (control) {
         control.querySelector("button").setAttribute("aria-label", label);
-        panel.append(control);
+        // Cada exportación va en la cabecera de su sección, alineada a la derecha.
+        const heading = panel.querySelector(`[data-tracking-head="${section}"]`);
+        if (heading) heading.append(control);
+        else panel.append(control);
       }
     }
   }
@@ -1482,7 +1524,7 @@ function trackingView(p) {
     "attendance-updated": "Asistencia actualizada",
     "delivery-retry-requested": "Reintento de envío solicitado",
   };
-  return `<h3>Lectura y confirmaciones</h3><div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Primera lectura</th><th>Confirmación</th></tr></thead><tbody>${p.recipients.map((r) => `<tr><td>${h(r.name)}</td><td>${r.readAt ? h(date(r.readAt)) : "Pendiente"}</td><td>${r.receiptAt ? h(date(r.receiptAt)) : p.receiptRequired ? "Pendiente" : "No solicitada"}</td></tr>`).join("") || '<tr><td colspan="3">Todavía no se distribuyó a cuentas activas.</td></tr>'}</tbody></table></div><h3>Envíos externos</h3><p class="comm-muted">«Aceptado» significa que el proveedor recibió la solicitud; no confirma entrega ni lectura. Los avisos dentro de la app son independientes.</p>${p.deliveries.length ? `<div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Canal</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${p.deliveries.map((d) => `<tr><td>${h(d.name)}</td><td>${h(d.channel)}</td><td>${h(states[d.state] || d.state)}</td><td>${h(d.error)}</td></tr>`).join("")}</tbody></table></div>${p.deliveries.some((d) => ["failed", "skipped", "uncertain"].includes(d.state)) ? '<button type="button" class="secondary-button" data-retry-deliveries>Reintentar envíos</button>' : ""}` : '<p class="comm-muted">No se solicitaron envíos externos.</p>'}<h3>Historial de cambios</h3><ol class="comm-history">${p.history.map((a) => `<li><strong>${h(actions[a.action] || a.action)}</strong><span>${h(a.name)} · ${h(date(a.createdAt))}</span></li>`).join("")}</ol>`;
+  return `<div class="comm-tracking-head" data-tracking-head="receipts"><h3>Lectura y confirmaciones</h3></div><div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Primera lectura</th><th>Confirmación</th></tr></thead><tbody>${p.recipients.map((r) => `<tr><td>${h(r.name)}</td><td>${r.readAt ? h(date(r.readAt)) : "Pendiente"}</td><td>${r.receiptAt ? h(date(r.receiptAt)) : p.receiptRequired ? "Pendiente" : "No solicitada"}</td></tr>`).join("") || '<tr><td colspan="3">Todavía no se distribuyó a cuentas activas.</td></tr>'}</tbody></table></div><div class="comm-tracking-head" data-tracking-head="deliveries"><h3>Envíos externos</h3></div><p class="comm-muted">«Aceptado» significa que el proveedor recibió la solicitud; no confirma entrega ni lectura. Los avisos dentro de la app son independientes.</p>${p.deliveries.length ? `<div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Canal</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${p.deliveries.map((d) => `<tr><td>${h(d.name)}</td><td>${h(d.channel)}</td><td>${h(states[d.state] || d.state)}</td><td>${h(d.error)}</td></tr>`).join("")}</tbody></table></div>${p.deliveries.some((d) => ["failed", "skipped", "uncertain"].includes(d.state)) ? '<button type="button" class="secondary-button" data-retry-deliveries>Reintentar envíos</button>' : ""}` : '<p class="comm-muted">No se solicitaron envíos externos.</p>'}<div class="comm-tracking-head" data-tracking-head="history"><h3>Historial de cambios</h3></div><ol class="comm-history">${p.history.map((a) => `<li><strong>${h(actions[a.action] || a.action)}</strong><span>${h(a.name)} · ${h(date(a.createdAt))}</span></li>`).join("")}</ol>`;
 }
 
 $("#comm-preferences").addEventListener("click", (e) =>

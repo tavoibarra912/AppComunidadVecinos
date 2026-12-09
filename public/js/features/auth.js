@@ -4,9 +4,15 @@ import { api } from "../api.js";
 // ==========================================
 import { refreshState, clearSession } from "../state.js";
 import { toast, limpiarGuardia } from "../utils.js";
+import { setupTerritory, getLocationById } from "../territory.js";
 import { applyRoleUI, handleRouting, renderUserSelector } from "./navigation.js";
 
 const loginScreen = document.querySelector("#login-screen");
+const activationForm = document.querySelector("#login-activar-form");
+// Mismo control territorial que el resto de formularios: provincia, municipio y
+// código postal se completan entre sí. Se instala al abrir una invitación para
+// no construir el catálogo completo durante un login normal.
+let activationTerritory = null;
 const sessionChannel =
   typeof window.BroadcastChannel === "function" ? new BroadcastChannel("vecinos-sesion") : null;
 const notifySessionChange = () => sessionChannel?.postMessage("session-changed");
@@ -35,8 +41,260 @@ try {
   }
 } catch {}
 
+// ---------- Activación de una invitación ----------
+let activationToken = "";
+let activationInfo = null;
+const activationContacts = { email: false, phone: false };
+
+function activationError(message) {
+  const element = document.querySelector("#login-activar-error");
+  if (element) element.textContent = message || "";
+}
+
+function resetActivationView() {
+  activationContacts.email = false;
+  activationContacts.phone = false;
+  activationError("");
+  document.querySelector("#login-activar-info").hidden = true;
+  document.querySelector("#login-activar-contacts-panel").hidden = false;
+  document.querySelector("#login-activar-form").hidden = true;
+  document.querySelector("#login-activar-verified").hidden = true;
+  document.querySelector("#login-activar-email-code").value = "";
+  document.querySelector("#login-activar-phone-code").value = "";
+  document.querySelector("#login-activar-email-code").disabled = false;
+  document.querySelector("#login-activar-phone-code").disabled = false;
+  activationForm.reset();
+  activationTerritory?.reset();
+}
+
+function setActivationFieldRequired(name, required) {
+  const field = activationForm?.elements?.[name];
+  if (!field) return;
+  field.required = required;
+  // Los selects territoriales quedan ocultos dentro del combo con buscador:
+  // la obligatoriedad visible recae sobre el campo de búsqueda.
+  const comboInput = field.closest(".combo-box")?.querySelector(".combo-box-input");
+  if (comboInput) comboInput.required = required;
+}
+
+function fillActivationIdentity() {
+  if (!activationInfo) return;
+  if (!activationForm.elements.nombre.value)
+    activationForm.elements.nombre.value = activationInfo.nombrePila || activationInfo.nombre || "";
+  if (!activationForm.elements.apellido.value)
+    activationForm.elements.apellido.value = activationInfo.apellido || "";
+}
+
+function fillActivationAddress() {
+  if (!activationInfo) return;
+  if (!activationForm.elements.direccion.value)
+    activationForm.elements.direccion.value = activationInfo.direccion || "";
+  if (!activationForm.elements.localidad.value)
+    activationTerritory?.set(
+      activationInfo.localidad || "",
+      activationInfo.provincia || "",
+      activationInfo.codigoPostal || "",
+    );
+}
+
+function activationContactsReady() {
+  return (
+    activationContacts.email &&
+    (!activationInfo?.requiereVerificacionTelefono || activationContacts.phone)
+  );
+}
+
+function updateActivationProgress() {
+  const ready = activationContactsReady();
+  document.querySelector("#login-activar-contacts-panel").hidden = ready;
+  document.querySelector("#login-activar-form").hidden = !ready;
+  document.querySelector("#login-activar-verified").hidden = !ready;
+  if (ready) {
+    fillActivationIdentity();
+    const firstField = activationForm.elements.documento?.required
+      ? activationForm.elements.documento
+      : activationForm.elements.direccion;
+    firstField?.focus();
+  }
+}
+
+async function loadActivation() {
+  const subtitle = document.querySelector("#login-activar-sub");
+  const infoBox = document.querySelector("#login-activar-info");
+  subtitle.textContent = "Comprobando la invitación…";
+  activationError("");
+  infoBox.hidden = true;
+  try {
+    activationInfo = await api.invitationInfo(activationToken);
+    subtitle.textContent = `Invitación para ${activationInfo.nombre || "una persona de la comunidad"}${
+      activationInfo.comunidad ? ` · ${activationInfo.comunidad}` : ""
+    }.`;
+    document.querySelector("#login-activar-datos").textContent = activationInfo.usuario
+      ? `Usuario: ${activationInfo.usuario}.`
+      : "";
+    document.querySelector("#login-activar-email-mask").textContent =
+      activationInfo.email || "Email de la invitación";
+    document.querySelector("#login-activar-phone-mask").textContent =
+      activationInfo.telefono || "Teléfono de la invitación";
+    document.querySelector("#login-activar-phone-block").hidden =
+      !activationInfo.requiereVerificacionTelefono;
+    const phoneInputRequired =
+      activationInfo.requiereTelefono === true && !activationInfo.requiereVerificacionTelefono;
+    const phoneInputBlock = document.querySelector("#login-activar-phone-input-block");
+    const phoneInput = document.querySelector('#login-activar-form input[name="telefono"]');
+    if (phoneInputBlock) phoneInputBlock.hidden = !phoneInputRequired;
+    if (phoneInput) phoneInput.required = phoneInputRequired;
+    const privacyBlock = document.querySelector("#login-activar-privacy-block");
+    if (privacyBlock) privacyBlock.hidden = activationInfo.requierePrivacidad === false;
+    const privacyInput = document.querySelector(
+      '#login-activar-form input[name="aceptaPrivacidad"]',
+    );
+    if (privacyInput) privacyInput.required = activationInfo.requierePrivacidad !== false;
+    const documentRequired = activationInfo.requiereDocumento !== false;
+    const documentBlock = document.querySelector("#login-activar-document-block");
+    const documentInput = document.querySelector('#login-activar-form input[name="documento"]');
+    if (documentBlock) documentBlock.hidden = !documentRequired;
+    if (documentInput) documentInput.required = documentRequired;
+    const addressRequired = activationInfo.requiereDireccion !== false;
+    const localityRequired = activationInfo.requiereLocalidad !== false;
+    setActivationFieldRequired("direccion", addressRequired);
+    for (const field of ["localidad", "provincia", "codigoPostal"])
+      setActivationFieldRequired(field, localityRequired);
+    for (const [field, required] of [
+      ["direccion", addressRequired],
+      ["localidad", localityRequired],
+    ]) {
+      const mark = document.querySelector(`[data-activation-required="${field}"]`);
+      if (mark) mark.hidden = !required;
+    }
+    fillActivationIdentity();
+    fillActivationAddress();
+    infoBox.hidden = false;
+  } catch (error) {
+    subtitle.textContent = "No se puede activar esta invitación.";
+    activationError(error.message);
+  }
+}
+
+export function showActivationFromLink() {
+  if (!window.location.hash.startsWith("#activar=")) return false;
+  const match = /^#activar=([a-f0-9]{64})$/.exec(window.location.hash);
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  showLoginView("activar");
+  activationToken = match?.[1] || "";
+  activationInfo = null;
+  activationTerritory = setupTerritory(activationForm);
+  resetActivationView();
+  if (!activationToken) {
+    document.querySelector("#login-activar-sub").textContent =
+      "El enlace de activación no es válido. Pide una invitación nueva.";
+    return true;
+  }
+  void loadActivation();
+  return true;
+}
+window.addEventListener("hashchange", showActivationFromLink);
+
+async function sendActivationCode(tipo) {
+  activationError("");
+  const button =
+    tipo === "email"
+      ? document.querySelector("#login-activar-email-send")
+      : document.querySelector("#login-activar-phone-send");
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Enviando…";
+  try {
+    const result = await api.invitationOtp(activationToken, { tipo });
+    toast(`Código enviado a ${result.maskedDestination}.`);
+    document
+      .querySelector(tipo === "email" ? "#login-activar-email-code" : "#login-activar-phone-code")
+      .focus();
+  } catch (error) {
+    activationError(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+async function confirmActivationCode(tipo) {
+  activationError("");
+  const code = document
+    .querySelector(tipo === "email" ? "#login-activar-email-code" : "#login-activar-phone-code")
+    .value.trim();
+  try {
+    await api.invitationConfirm(activationToken, { tipo, code });
+    activationContacts[tipo] = true;
+    document.querySelector(
+      tipo === "email" ? "#login-activar-email-code" : "#login-activar-phone-code",
+    ).disabled = true;
+    toast(tipo === "email" ? "Email verificado." : "Teléfono verificado.");
+    updateActivationProgress();
+  } catch (error) {
+    activationError(error.message);
+  }
+}
+
+document
+  .querySelector("#login-activar-email-send")
+  ?.addEventListener("click", () => sendActivationCode("email"));
+document
+  .querySelector("#login-activar-phone-send")
+  ?.addEventListener("click", () => sendActivationCode("phone"));
+document
+  .querySelector("#login-activar-email-confirm")
+  ?.addEventListener("click", () => confirmActivationCode("email"));
+document
+  .querySelector("#login-activar-phone-confirm")
+  ?.addEventListener("click", () => confirmActivationCode("phone"));
+
+document.querySelector("#login-activar-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  activationError("");
+  const form = event.target;
+  if (!activationContactsReady()) {
+    activationError("Verifica tus contactos antes de activar la cuenta.");
+    return;
+  }
+  const password = form.elements.password.value;
+  if (password !== form.elements.password2.value) {
+    activationError("Las contraseñas no coinciden.");
+    return;
+  }
+  if (activationInfo?.requierePrivacidad !== false && !form.elements.aceptaPrivacidad.checked) {
+    activationError("Debes aceptar el aviso de privacidad para activar la cuenta.");
+    return;
+  }
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = "Activando…";
+  try {
+    const user = await api.activateInvitation(activationToken, {
+      nombre: form.elements.nombre.value,
+      apellido: form.elements.apellido.value,
+      documento: activationInfo?.requiereDocumento === false ? "" : form.elements.documento.value,
+      telefono: form.elements.telefono?.value.trim() || "",
+      direccion: form.elements.direccion.value,
+      localidad:
+        getLocationById(form.elements.localidad.value)?.name || form.elements.localidad.value,
+      provincia: form.elements.provincia.value,
+      codigoPostal: form.elements.codigoPostal.value,
+      password,
+      aceptaPrivacidad: form.elements.aceptaPrivacidad.checked,
+    });
+    await startSession(user);
+    toast("Cuenta activada. ¡Bienvenido!");
+  } catch (error) {
+    activationError(error.message);
+    button.disabled = false;
+    button.textContent = "Activar mi cuenta";
+  }
+});
+
 export function showLoginView(view) {
   if (view === "signup" && document.querySelector("#login-open-signup")?.hidden) view = "signin";
+  loginScreen.dataset.view = view;
   if (view === "forgot" && document.querySelector("#login-open-forgot")?.hidden) view = "signin";
   document.querySelector("#login-forgot-form").hidden = false;
   document.querySelector("#login-reset-block").hidden = true;

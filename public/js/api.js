@@ -116,6 +116,32 @@ export const api = {
   auth: (path, body) =>
     request(`/auth/${path}`, { method: "POST", body: JSON.stringify(body || {}) }),
 
+  // --- Invitaciones de activación (sin contraseñas) ---
+  invitations: (path = "", method = "GET", payload) =>
+    request(`/invitations${path}`, {
+      method,
+      ...(payload === undefined
+        ? {}
+        : { body: payload instanceof FormData ? payload : JSON.stringify(payload) }),
+    }),
+  invitationInfo: (token) =>
+    request("/auth/activation/inspect", { method: "POST", body: JSON.stringify({ token }) }),
+  invitationOtp: (token, payload) =>
+    request("/auth/activation/otp/send", {
+      method: "POST",
+      body: JSON.stringify({ token, ...(payload || {}) }),
+    }),
+  invitationConfirm: (token, payload) =>
+    request("/auth/activation/otp/confirm", {
+      method: "POST",
+      body: JSON.stringify({ token, ...(payload || {}) }),
+    }),
+  activateInvitation: (token, payload) =>
+    request("/auth/activation/complete", {
+      method: "POST",
+      body: JSON.stringify({ token, ...(payload || {}) }),
+    }),
+
   // --- Baja de cuenta (RGPD) ---
   getMyData: () => request("/auth/my-data"),
   getDeletionRequest: () => request("/auth/deletion-request"),

@@ -15,6 +15,7 @@ import {
 } from "../account-deletion.js";
 export const PERMISOS_VALIDOS = PERMISSIONS;
 import { avisarCambioPerfil } from "../avisos-cambios.js";
+import { revokeInvitationsForUser } from "../invitations.js";
 import { acceptanceSummary, publishNotice } from "../privacy-notice.js";
 import {
   extendPrivacyRightsRequest,
@@ -116,6 +117,21 @@ router.put("/users/:id", (req, res) => {
     db.prepare("DELETE FROM password_recovery_mail WHERE userId=?").run(existing.id);
   }
   if (!data.activo) db.prepare("DELETE FROM sessions WHERE userId=?").run(existing.id);
+  if (
+    !data.activo ||
+    req.body.password ||
+    (data.email !== undefined &&
+      String(data.email || "").trim().toLowerCase() !==
+        String(existing.email || "").toLowerCase())
+  )
+    revokeInvitationsForUser(
+      existing.id,
+      req.body.password
+        ? "La cuenta ya tiene contraseña."
+        : !data.activo
+          ? "La cuenta fue desactivada."
+          : "El email de la cuenta cambió.",
+    );
   const updatedRow = db.prepare("SELECT * FROM users WHERE id=?").get(existing.id);
   res.once("finish", () => {
     if (res.statusCode < 200 || res.statusCode >= 300) return;
@@ -355,6 +371,12 @@ router.put("/settings", (req, res) => {
     ["documentosMaxArchivos", 1, 50, "El máximo de archivos por envío debe estar entre 1 y 50."],
     ["duracionSesionHoras", 1, 720, "La duración de la sesión debe estar entre 1 y 720 horas."],
     ["otpExpiraMinutos", 1, 60, "La expiración del código OTP debe estar entre 1 y 60 minutos."],
+    [
+      "invitacionExpiraHoras",
+      1,
+      720,
+      "La caducidad de la invitación debe estar entre 1 y 720 horas.",
+    ],
     [
       "otpReenvioSegundos",
       10,

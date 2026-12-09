@@ -5,7 +5,12 @@ import { refreshState, onDataChanged, subscribe } from "./state.js";
 import { loadLocations } from "./territory.js";
 import { api } from "./api.js";
 import { intentarCerrar, installSearchableSelects } from "./utils.js";
-import { showLoginView, hideLoginScreen, showRecoveryFromLink } from "./features/auth.js";
+import {
+  showLoginView,
+  hideLoginScreen,
+  showRecoveryFromLink,
+  showActivationFromLink,
+} from "./features/auth.js";
 import { applyRoleUI, handleRouting, renderUserSelector } from "./features/navigation.js";
 import { renderHomeDashboard } from "./features/home.js";
 import { applyBrand, applyPublicSettings, effectiveBrand, readInjectedBrand } from "./brand.js";
@@ -117,6 +122,7 @@ async function boot() {
     await handleRouting();
   });
 
+  if (showActivationFromLink()) return;
   if (showRecoveryFromLink()) return;
   showLoginView("signin");
   try {

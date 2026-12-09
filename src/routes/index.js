@@ -9,6 +9,7 @@ import notificationsRouter from "./notifications.js";
 import verificationRouter from "./verification.js";
 import adminRouter from "./admin.js";
 import authRouter from "./auth.js";
+import invitationsRouter from "./invitations.js";
 import communicationsRouter from "./communications.js";
 import feesRouter from "./fees.js";
 import issuesRouter from "./issues.js";
@@ -187,6 +188,9 @@ router.use("/help", helpRouter);
 router.use("/export", exportRouter);
 router.use("/custom-reports", customReportsRouter);
 router.use("/owners/contact", verificationRouter);
+// Las invitaciones usan su permiso propio (user:invite) y validan el ámbito
+// de cada ficha, así que no pasan por el middleware de secciones admin:*.
+router.use("/invitations", invitationsRouter);
 router.use(
   "/admin",
   (req, res, next) => {
