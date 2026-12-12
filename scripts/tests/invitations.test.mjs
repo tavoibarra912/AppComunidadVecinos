@@ -1304,6 +1304,54 @@ test("cuentas no invitables: desactivada, acceso externo y administración", () 
   );
 });
 
+test("importación: la vista previa rechaza fichas vinculadas a cuentas no invitables", async () => {
+  const persona = person();
+  const created = invite({ actor: ca1, property: propertyA, data: { persona } });
+  const userId = created.invitation.userId;
+  const header =
+    "perfil;nombre;apellido;documento;email;telefono;direccion;localidad;provincia;codigo_postal;comunidad;inmueble;canal";
+  const csv = [
+    header,
+    [
+      "propietario",
+      persona.nombre,
+      persona.apellido,
+      persona.documento,
+      `otra-cuenta-${Date.now()}@example.test`,
+      persona.telefono,
+      persona.direccion,
+      persona.localidad,
+      persona.provincia,
+      persona.codigoPostal,
+      communityA.name,
+      propertyA.id,
+      "email",
+    ].join(";"),
+  ].join("\r\n");
+  const preview = () =>
+    createImportPreview({
+      actor: ca1,
+      buffer: Buffer.from(csv, "utf8"),
+      filename: `no-invitable-${crypto.randomUUID()}.csv`,
+      req: {},
+    });
+
+  db.prepare("UPDATE users SET activo=0 WHERE id=?").run(userId);
+  const inactive = await preview();
+  assert.equal(inactive.rows[0].accion, "error");
+  assert.match(inactive.rows[0].detalle, /desactivada/);
+
+  db.prepare("UPDATE users SET activo=1,ssoProvider='google' WHERE id=?").run(userId);
+  const external = await preview();
+  assert.equal(external.rows[0].accion, "error");
+  assert.match(external.rows[0].detalle, /acceso externo/);
+
+  db.prepare("UPDATE users SET ssoProvider='',rol='administrator' WHERE id=?").run(userId);
+  const admin = await preview();
+  assert.equal(admin.rows[0].accion, "error");
+  assert.match(admin.rows[0].detalle, /administración/);
+});
+
 test("cuenta pendiente: user:invite puede corregir el email antes de activar", () => {
   const persona = person();
   const first = invite({ actor: ca1, property: propertyA, data: { persona } });
