@@ -745,8 +745,11 @@ test("inmueble: borrar el último inmueble de un socio conserva su comunidad de 
 
 test("inmueble: la cascada conserva el censo del socio con otro inmueble en otra comunidad", async () => {
   const f = fixture();
-  db.prepare("UPDATE owners SET isMember=1,communityId=?,communityName=? WHERE id=?")
-    .run(f.target, "Asociación de pertenencia", f.owner);
+  db.prepare("UPDATE owners SET isMember=1,communityId=?,communityName=? WHERE id=?").run(
+    f.target,
+    "Asociación de pertenencia",
+    f.owner,
+  );
   const p = await plan("properties", f.p2);
   const r = await execute("properties", f.p2, p);
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -992,12 +995,22 @@ test("histórico: conserva publicaciones, actas y evidencia de recuento al borra
     createdBy: admin.uid,
   });
   insert("meeting_minutes_versions", {
-    postId: f.post, communityId: f.c1, version: 1, origin: "generated",
-    body: "Acta conservada", createdBy: admin.uid, createdAt: "now",
-    fileId, publishedBy: admin.uid, publishedAt: "now",
+    postId: f.post,
+    communityId: f.c1,
+    version: 1,
+    origin: "generated",
+    body: "Acta conservada",
+    createdBy: admin.uid,
+    createdAt: "now",
+    fileId,
+    publishedBy: admin.uid,
+    publishedAt: "now",
   });
   insert("meeting_minutes_vote_drafts", {
-    postId: f.post, communityId: f.c1, version: 1, fingerprint: "test-digest",
+    postId: f.post,
+    communityId: f.c1,
+    version: 1,
+    fingerprint: "test-digest",
   });
   insert("meeting_minutes_vote_final", { postId: f.post, fileId, fingerprint: "test-digest" });
   const p = await plan("communities", f.c1),
@@ -1386,6 +1399,38 @@ test("relaciones: una comunidad principal desactualizada no crea vínculos entre
   assert.equal(unrelated.status, 200);
   assert.equal(unrelated.data.owners.length, 0);
   assert.equal(unrelated.data.communities.length, 1);
+});
+
+test("cascada: eliminar una ficha borra sus invitaciones y correos pendientes", async () => {
+  const f = fixture();
+  const userId = `user-inv-${crypto.randomUUID()}`;
+  const invitationId = `inv-${crypto.randomUUID()}`;
+  const mailId = `mail-${crypto.randomUUID()}`;
+  insert("users", { id: userId, usuario: userId, rol: "user", activo: 1 });
+  insert("user_invitations", {
+    id: invitationId,
+    userId,
+    ownerId: f.owner,
+    tokenHash: crypto.randomBytes(32).toString("hex"),
+    email: "invitacion@example.test",
+    channels: "[]",
+    state: "pending",
+    expiresAt: Date.now() + 3600000,
+    createdAt: new Date().toISOString(),
+  });
+  insert("user_invitation_mail", {
+    id: mailId,
+    invitationId,
+    payload: "{}",
+    state: "pending",
+    createdAt: Date.now(),
+  });
+  const p = await plan("owners", f.owner);
+  const r = await execute("owners", f.owner, p);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(get("user_invitations", invitationId), undefined);
+  assert.equal(get("user_invitation_mail", mailId), undefined);
+  assert.equal(get("users", userId).id, userId, "la cuenta no se borra");
 });
 
 test("auditoría: consultar el histórico no concede permiso para borrar", async () => {

@@ -6,7 +6,7 @@ import path from "node:path";
 const digest = (value) => crypto.createHash("sha256").update(value).digest("hex");
 
 /** Fixture: invitación pendiente con un OTP conocido, sin depender de un SMTP real. */
-function seedInvitation() {
+function seedInvitation(profile = "propietario") {
   const db = new DatabaseSync(path.join(process.env.QA_DATA_DIR, "penarrubia.db"));
   db.exec("PRAGMA busy_timeout = 5000");
   const property = db
@@ -18,7 +18,12 @@ function seedInvitation() {
   const token = crypto.randomBytes(32).toString("hex");
   const userId = `user-e2e-invite-${suffix}`;
   const ownerId = `owner-e2e-invite-${suffix}`;
+  const tenantId = `tenant-e2e-invite-${suffix}`;
   const invitationId = `inv-e2e-${suffix}`;
+  const propertyOwnerId =
+    JSON.parse(property.ownerIds || "[]").find((id) =>
+      db.prepare("SELECT id FROM owners WHERE id=?").get(id),
+    ) || "";
   const numero = String(20000000 + (crypto.randomInt(1, 70000000) % 70000000)).padStart(8, "0");
   const dni = `${numero}${"TRWAGMYFPDXBNJZSQVHLCKE"[Number(numero) % 23]}`;
   const usuario = `e2e_invitado_${suffix}`;
@@ -40,37 +45,63 @@ function seedInvitation() {
     "Madrid",
     "28001",
   );
-  db.prepare(
-    `INSERT INTO owners
-      (id,name,surname,documentType,dni,isMember,communityId,communityName,propertyIds,
-       phone,email,address,province,city,postalCode,userId)
-     VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)`,
-  ).run(
-    ownerId,
-    "Invitada",
-    "E2E",
-    "DNI",
-    dni,
-    property.communityId,
-    community?.name || property.communityName || "",
-    JSON.stringify([property.id]),
-    "600999888",
-    email,
-    "Calle de la Prueba 1",
-    "Madrid",
-    "Madrid",
-    "28001",
-    userId,
-  );
-  db.prepare("UPDATE owners SET propertyId=? WHERE id=?").run(property.id, ownerId);
+  if (profile !== "inquilino") {
+    db.prepare(
+      `INSERT INTO owners
+        (id,name,surname,documentType,dni,isMember,communityId,communityName,propertyIds,
+         phone,email,address,province,city,postalCode,userId)
+       VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      ownerId,
+      "Invitada",
+      "E2E",
+      "DNI",
+      dni,
+      property.communityId,
+      community?.name || property.communityName || "",
+      JSON.stringify([property.id]),
+      "600999888",
+      email,
+      "Calle de la Prueba 1",
+      "Madrid",
+      "Madrid",
+      "28001",
+      userId,
+    );
+    db.prepare("UPDATE owners SET propertyId=? WHERE id=?").run(property.id, ownerId);
+  }
+  if (profile !== "propietario") {
+    db.prepare(
+      `INSERT INTO tenants
+        (id,ownerId,propertyId,name,surname,documentType,documentId,phone,email,address,
+         province,city,postalCode,userId)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      tenantId,
+      propertyOwnerId,
+      property.id,
+      "Invitada",
+      "E2E",
+      "DNI",
+      dni,
+      "600999888",
+      email,
+      "Calle de la Prueba 1",
+      "Madrid",
+      "Madrid",
+      "28001",
+      userId,
+    );
+  }
   db.prepare(
     `INSERT INTO user_invitations
       (id,userId,ownerId,tenantId,tokenHash,email,phone,channels,phoneRequired,communityId,state,expiresAt,createdAt,createdBy)
-     VALUES (?,?,?,'',?,?,?,'["email"]',0,?,'pending',?,?,'e2e')`,
+     VALUES (?,?,?,?,?,?,?,'["email"]',0,?,'pending',?,?,'e2e')`,
   ).run(
     invitationId,
     userId,
-    ownerId,
+    profile === "inquilino" ? "" : ownerId,
+    profile === "propietario" ? "" : tenantId,
     digest(token),
     email,
     "600999888",
@@ -93,7 +124,7 @@ function seedInvitation() {
     invitationId,
   );
   db.close();
-  return { token, usuario, password, dni };
+  return { token, usuario, password, dni, profile };
 }
 
 test("invitación: abrir enlace, verificar contacto, completar y volver a iniciar sesión", async ({
@@ -159,6 +190,59 @@ test("invitación: abrir enlace, verificar contacto, completar y volver a inicia
   await form.getByRole("button", { name: "Iniciar sesión" }).click();
   expect((await signin).status()).toBe(200);
   await expect(page.locator("#home")).toBeVisible();
+});
+
+async function completeProfileActivation(page, fixture) {
+  await page.context().clearCookies();
+  await page.goto("/");
+  await page.goto(`/#activar=${fixture.token}`);
+  const view = page.locator("#login-view-activar");
+  await expect(view).toBeVisible();
+  await expect(view.locator("#login-activar-sub")).toContainText(
+    fixture.profile === "inquilino"
+      ? "Invitación de alta como inquilino"
+      : "Invitación de alta como propietario e inquilino",
+  );
+  await view.locator("#login-activar-email-code").fill("123456");
+  await view.locator("#login-activar-email-confirm").click();
+  await expect(view.locator("#login-activar-verified")).toBeVisible();
+  await expect(view.locator("#login-activar-form")).toBeVisible();
+  await view.locator('[name="documento"]').fill(fixture.dni);
+  await view.locator('[name="direccion"]').fill("Calle de la Prueba 1");
+  await view.locator('[name="provincia"]').selectOption("Madrid", { force: true });
+  await view
+    .locator('[name="localidad"]')
+    .selectOption({ label: "Madrid (Madrid)" }, { force: true });
+  await view.locator('[name="codigoPostal"]').selectOption("28001", { force: true });
+  await view.locator('[name="password"]').fill(fixture.password);
+  await view.locator('[name="password2"]').fill(fixture.password);
+  await view.locator('[name="aceptaPrivacidad"]').check();
+  const activation = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/auth/activation/complete" &&
+      response.request().method() === "POST",
+  );
+  await view.getByRole("button", { name: "Activar mi cuenta" }).click();
+  expect((await activation).status()).toBe(200);
+  await expect(page.locator("#home")).toBeVisible();
+  const bootstrap = await (await page.request.get("/api/bootstrap")).json();
+  expect(bootstrap.currentUser.usuario).toBe(fixture.usuario);
+  expect(
+    bootstrap.owners.some((owner) => owner.userId === bootstrap.currentUser.id),
+    "el propietario solo aparece en el perfil ambos",
+  ).toBe(fixture.profile === "ambos");
+  expect(
+    bootstrap.tenants.some((tenant) => tenant.userId === bootstrap.currentUser.id),
+    "el inquilino queda vinculado a su cuenta",
+  ).toBe(true);
+}
+
+test("invitación: alta de inquilino y de propietario e inquilino", async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const profile of ["inquilino", "ambos"]) {
+    const fixture = seedInvitation(profile);
+    await completeProfileActivation(page, fixture);
+  }
 });
 
 test("invitación: un token desconocido no habilita el formulario", async ({ page }) => {

@@ -127,7 +127,8 @@ async function parseXlsx(buffer) {
 function toObjects(rows) {
   if (!rows.length) throw fail("El archivo está vacío.");
   const headers = rows[0].map(headerKey);
-  if (!headers.some(Boolean)) throw fail("La primera fila debe contener los títulos de las columnas.");
+  if (!headers.some(Boolean))
+    throw fail("La primera fila debe contener los títulos de las columnas.");
   return rows
     .slice(1)
     .filter((row) => row.some((value) => text(value)))
@@ -200,7 +201,10 @@ function parseChannels(value) {
   const raw = text(value, 120);
   if (!raw) return { channels: ["email"], error: "" };
   if (["ninguno", "ninguna", "sin_canal", "-"].includes(raw.toLowerCase()))
-    return { channels: [], error: "Elegí al menos un canal: la invitación no se muestra en pantalla." };
+    return {
+      channels: [],
+      error: "Elegí al menos un canal: la invitación no se muestra en pantalla.",
+    };
   const channels = [
     ...new Set(
       raw
@@ -311,8 +315,7 @@ function previewRow(actor, row, line) {
     localidad: person?.localidad || text(row.localidad, 100),
     provincia: person?.provincia || text(row.provincia, 100),
     codigoPostal: person?.codigoPostal || text(row.codigoPostal, 5),
-    comunidad:
-      (property && communityOf(property)?.name) || text(row.comunidad, 120),
+    comunidad: (property && communityOf(property)?.name) || text(row.comunidad, 120),
     inmueble: property?.plot || property?.address || text(row.inmueble, 120),
     propertyIds: parts.owner ? [property?.id].filter(Boolean) : [],
     tenantPropertyId: parts.tenant ? property?.id || "" : "",
@@ -435,6 +438,14 @@ function assertUniqueAccounts(rows) {
   }
 }
 
+// El mensaje de la vista previa debe coincidir con lo que hará la confirmación:
+// con admin:users se corrigen los datos de la cuenta; con user:invite solo la ficha.
+function accountUpdateDetail(actor, user) {
+  return allowed(actor, "admin:users", user.id)
+    ? "La cuenta está activa: se actualizan sus datos y sus fichas; no se crea una invitación."
+    : "La cuenta está activa: se actualizan solo sus fichas; la cuenta no cambia sin admin:users. No se crea una invitación.";
+}
+
 function classify(actor, row) {
   if (row.errors.length) {
     row.accion = "error";
@@ -455,8 +466,7 @@ function classify(actor, row) {
     }
     if (user.passwordHash) {
       row.accion = "vincular";
-      row.detalle =
-        "La cuenta está activa: se actualizan sus datos y sus fichas; no se crea una invitación.";
+      row.detalle = accountUpdateDetail(actor, user);
       return row;
     }
     if (user.rol !== "user") {
@@ -477,13 +487,41 @@ function classify(actor, row) {
   }
   const parts = profileParts(row.perfil);
   const existingOwner = parts.owner
-    ? db.prepare("SELECT id FROM owners WHERE UPPER(dni)=UPPER(?)").get(row.documento)
+    ? db.prepare("SELECT id,userId FROM owners WHERE UPPER(dni)=UPPER(?)").get(row.documento)
     : null;
   const existingTenant = parts.tenant
     ? db
-        .prepare("SELECT id FROM tenants WHERE propertyId=? AND UPPER(documentId)=UPPER(?)")
+        .prepare("SELECT id,userId FROM tenants WHERE propertyId=? AND UPPER(documentId)=UPPER(?)")
         .get(row.tenantPropertyId, row.documento)
     : null;
+  // La ficha existente puede estar vinculada a una cuenta activa aunque el
+  // email de la fila sea otro: la vista previa debe decir que solo cambia la ficha.
+  const linkedUserId = existingOwner?.userId || existingTenant?.userId || "";
+  const linkedUser = linkedUserId
+    ? db.prepare("SELECT * FROM users WHERE id=?").get(linkedUserId)
+    : null;
+  if (linkedUser) {
+    if (!linkedUser.activo) {
+      row.accion = "error";
+      row.detalle = "La cuenta vinculada a esa ficha está desactivada.";
+      return row;
+    }
+    if (linkedUser.ssoProvider) {
+      row.accion = "error";
+      row.detalle = "Esa ficha está vinculada a una cuenta con acceso externo.";
+      return row;
+    }
+    if (linkedUser.rol !== "user") {
+      row.accion = "error";
+      row.detalle = "Esa ficha está vinculada a una cuenta de administración.";
+      return row;
+    }
+    if (linkedUser.passwordHash) {
+      row.accion = "vincular";
+      row.detalle = accountUpdateDetail(actor, linkedUser);
+      return row;
+    }
+  }
   row.accion = existingOwner || existingTenant || user ? "vincular" : "crear";
   row.detalle =
     row.accion === "vincular"
@@ -563,9 +601,7 @@ export async function confirmImport({ actor, batchId, req }) {
   const results = [];
   for (const row of rows) {
     if (row.accion === "error" || row.errors?.length) {
-      results.push(
-        outcome(row, "error", row.detalle || row.errors[0] || "La fila tiene errores."),
-      );
+      results.push(outcome(row, "error", row.detalle || row.errors[0] || "La fila tiene errores."));
       continue;
     }
     if (row.accion === "omitir") {
@@ -644,15 +680,7 @@ export function importReport({ actor, batchId }) {
   const lines = [
     header.map(csvCell).join(";"),
     ...results.map((row) =>
-      [
-        row.line,
-        row.estado,
-        row.perfil,
-        row.nombre,
-        row.email,
-        row.inmueble,
-        row.mensaje,
-      ]
+      [row.line, row.estado, row.perfil, row.nombre, row.email, row.inmueble, row.mensaje]
         .map(csvCell)
         .join(";"),
     ),

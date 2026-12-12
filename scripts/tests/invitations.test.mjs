@@ -23,6 +23,7 @@ const {
   listInvitations,
   resendInvitation,
   revokeInvitation,
+  revokeInvitationsForUser,
   deleteInvitation,
   publicInvitationInfo,
   sendInvitationCode,
@@ -159,7 +160,7 @@ function setSettings(patch) {
   ).run(JSON.stringify({ ...getSettings(), ...patch }));
 }
 
-async function emailCode(token) {
+async function sendEmailCode(token) {
   let message = "";
   await sendInvitationCode({
     token,
@@ -171,6 +172,11 @@ async function emailCode(token) {
   });
   const code = /(\d{6})/.exec(message)?.[1];
   assert.ok(code, "el código debe estar en el mensaje");
+  return code;
+}
+
+async function emailCode(token) {
+  const code = await sendEmailCode(token);
   confirmInvitationCode({ token, tipo: "email", code });
 }
 
@@ -1251,4 +1257,419 @@ test("valores únicos configurables: email y usuario se pueden repetir", () => {
   } finally {
     setSettings({ valoresUnicos: previous });
   }
+});
+
+test("cuentas no invitables: desactivada, acceso externo y administración", () => {
+  const insertUser = (id, persona, extra) =>
+    db
+      .prepare(
+        `INSERT INTO users (id,nombre,apellido,usuario,email,rol,activo,passwordHash,ssoProvider)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        id,
+        persona.nombre,
+        persona.apellido,
+        `noinv_${id}`,
+        persona.email,
+        extra.rol || "user",
+        extra.activo,
+        extra.passwordHash || "",
+        extra.ssoProvider || "",
+      );
+
+  const inactivePersona = person();
+  insertUser(crypto.randomUUID(), inactivePersona, { activo: 0 });
+  assert.throws(
+    () => invite({ data: { persona: inactivePersona } }),
+    (error) => error.status === 409 && /desactivada/.test(error.message),
+  );
+
+  const ssoPersona = person();
+  insertUser(crypto.randomUUID(), ssoPersona, { activo: 1, ssoProvider: "google" });
+  assert.throws(
+    () => invite({ data: { persona: ssoPersona } }),
+    (error) => error.status === 409 && /acceso externo/.test(error.message),
+  );
+
+  const adminPersona = person();
+  insertUser(crypto.randomUUID(), adminPersona, {
+    activo: 1,
+    rol: "administrator",
+    passwordHash: passwordRecord("clave-segura-123"),
+  });
+  assert.throws(
+    () => invite({ data: { persona: adminPersona } }),
+    (error) => error.status === 409 && /administración/.test(error.message),
+  );
+});
+
+test("cuenta pendiente: user:invite puede corregir el email antes de activar", () => {
+  const persona = person();
+  const first = invite({ actor: ca1, property: propertyA, data: { persona } });
+  const userId = first.invitation.userId;
+  const firstToken = tokenFor(latestInvitation(userId));
+  const correctedEmail = `corregido-${Date.now()}@example.test`;
+  const second = invite({
+    actor: ca1,
+    property: propertyA,
+    data: { persona: { ...persona, email: correctedEmail } },
+  });
+  assert.equal(second.invitation.userId, userId);
+  const account = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  assert.equal(account.email, correctedEmail, "sin contraseña la cuenta aún se corrige");
+  assert.equal(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS total FROM user_invitations WHERE userId=? AND state IN ('pending','sending','sent')",
+      )
+      .get(userId).total,
+    1,
+  );
+  assert.throws(
+    () => publicInvitationInfo(firstToken),
+    (error) => error.status === 410,
+  );
+});
+
+test("OTP: espera de reenvío, bloqueo tras cinco intentos y caducidad", async () => {
+  configureProviders();
+  const first = invite();
+  const token = tokenFor(latestInvitation(first.invitation.userId));
+  const code = await sendEmailCode(token);
+  await assert.rejects(
+    sendInvitationCode({ token, tipo: "email", send: async () => "ok" }),
+    (error) => error.status === 429 && /Espera/.test(error.message),
+  );
+  const wrong = code === "000000" ? "000001" : "000000";
+  for (let attempt = 1; attempt <= 4; attempt += 1)
+    assert.throws(
+      () => confirmInvitationCode({ token, tipo: "email", code: wrong }),
+      /no es correcto/,
+    );
+  assert.throws(
+    () => confirmInvitationCode({ token, tipo: "email", code: wrong }),
+    (error) => error.status === 410 && /Demasiados intentos/.test(error.message),
+  );
+  assert.throws(
+    () => confirmInvitationCode({ token, tipo: "email", code }),
+    (error) => error.status === 410 && /caducado/.test(error.message),
+  );
+
+  const second = invite();
+  const secondToken = tokenFor(latestInvitation(second.invitation.userId));
+  const secondCode = await sendEmailCode(secondToken);
+  db.prepare("UPDATE contact_verification_challenges SET expiresAt=? WHERE invitationId=?").run(
+    Date.now() - 1000,
+    second.invitation.id,
+  );
+  assert.throws(
+    () => confirmInvitationCode({ token: secondToken, tipo: "email", code: secondCode }),
+    (error) => error.status === 410 && /caducado/.test(error.message),
+  );
+});
+
+test("reenvío: límite diario por cuenta", (t) => {
+  // Hora fija a media mañana UTC: el límite diario usa el día UTC y el cooldown
+  // de 60 s. Sin reloj fijo, la prueba fallaría en los primeros segundos del día.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 15, 12, 0, 0) });
+  try {
+    configureProviders();
+    const created = invite();
+    const userId = created.invitation.userId;
+    const recent = new Date(Date.now() - 120000).toISOString();
+    db.prepare("UPDATE user_invitations SET createdAt=? WHERE id=?").run(
+      recent,
+      created.invitation.id,
+    );
+    const insert = db.prepare(
+      `INSERT INTO user_invitations
+        (id,userId,tokenHash,email,phone,channels,state,expiresAt,createdAt)
+       VALUES (?,?,?,?,?,'[]','expired',?,?)`,
+    );
+    for (let index = 0; index < 10; index += 1)
+      insert.run(
+        crypto.randomUUID(),
+        userId,
+        crypto.randomBytes(32).toString("hex"),
+        "",
+        "",
+        Date.now() + 3600000,
+        recent,
+      );
+    assert.throws(
+      () => resendInvitation({ actor: superAdmin, id: created.invitation.id, req: {} }),
+      (error) => error.status === 429 && /máximo de invitaciones diarias/.test(error.message),
+    );
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test("revocar por cambio de cuenta invalida el token y borra la cola", () => {
+  const created = invite();
+  const userId = created.invitation.userId;
+  const token = tokenFor(latestInvitation(userId));
+  assert.equal(revokeInvitationsForUser(userId), 1);
+  assert.equal(
+    db.prepare("SELECT state FROM user_invitations WHERE userId=?").get(userId).state,
+    "revoked",
+  );
+  assert.equal(
+    db
+      .prepare("SELECT COUNT(*) AS total FROM user_invitation_mail WHERE invitationId=?")
+      .get(created.invitation.id).total,
+    0,
+  );
+  assert.throws(
+    () => publicInvitationInfo(token),
+    (error) => error.status === 410,
+  );
+});
+
+test("una cuenta no puede tener dos invitaciones vigentes a la vez", () => {
+  const created = invite();
+  assert.throws(
+    () =>
+      db
+        .prepare(
+          `INSERT INTO user_invitations
+            (id,userId,tokenHash,email,channels,state,expiresAt,createdAt)
+           VALUES (?,?,?,?,'[]','pending',?,?)`,
+        )
+        .run(
+          crypto.randomUUID(),
+          created.invitation.userId,
+          crypto.randomBytes(32).toString("hex"),
+          "otra@example.test",
+          Date.now() + 3600000,
+          new Date().toISOString(),
+        ),
+    /UNIQUE constraint failed/,
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS total FROM user_invitations WHERE userId=? AND state IN ('pending','sending','sent')",
+      )
+      .get(created.invitation.userId).total,
+    1,
+  );
+});
+
+test("canales: WhatsApp exige una plantilla aprobada", () => {
+  configureProviders();
+  const row = db.prepare("SELECT data FROM communication_providers WHERE id='global'").get();
+  const original = row.data;
+  const broken = JSON.parse(original);
+  // saveProviders rechaza guardar WhatsApp habilitado sin plantilla; el estado
+  // intermedio se reproduce sobre la configuración ya sellada.
+  broken.whatsapp.enabled = true;
+  broken.whatsapp.contentSid = "";
+  db.prepare("UPDATE communication_providers SET data=? WHERE id='global'").run(
+    JSON.stringify(broken),
+  );
+  try {
+    assert.throws(
+      () => invite({ data: { canales: ["whatsapp"] } }),
+      (error) => error.status === 400 && /plantilla/.test(error.message),
+    );
+  } finally {
+    db.prepare("UPDATE communication_providers SET data=? WHERE id='global'").run(original);
+  }
+});
+
+test("importación: fusiona propietario e inquilino del mismo documento y rechaza datos contradictorios", async () => {
+  const header =
+    "perfil;nombre;apellido;documento;email;telefono;direccion;localidad;provincia;codigo_postal;comunidad;inmueble;canal";
+  const row = (perfil, p) =>
+    [
+      perfil,
+      p.nombre,
+      p.apellido,
+      p.documento,
+      p.email,
+      p.telefono,
+      p.direccion,
+      p.localidad,
+      p.provincia,
+      p.codigoPostal,
+      communityA.name,
+      propertyA.id,
+      "email",
+    ].join(";");
+
+  const merged = person();
+  const csv = [header, row("propietario", merged), row("inquilino", merged)].join("\r\n");
+  const preview = await createImportPreview({
+    actor: superAdmin,
+    buffer: Buffer.from(csv, "utf8"),
+    filename: "duplicados.csv",
+    req: {},
+  });
+  assert.equal(preview.summary.total, 1, "las dos filas son la misma persona");
+  assert.equal(preview.summary.validas, 1);
+  assert.equal(preview.rows[0].perfil, "ambos");
+  const committed = await confirmImport({ actor: superAdmin, batchId: preview.batchId, req: {} });
+  assert.equal(committed.summary.creadas, 1);
+  const user = userByEmail(merged.email);
+  assert.ok(user);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS total FROM owners WHERE userId=?").get(user.id).total,
+    1,
+  );
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS total FROM tenants WHERE userId=?").get(user.id).total,
+    1,
+  );
+
+  const first = person();
+  const second = person({ documento: first.documento });
+  const conflict = [header, row("propietario", first), row("propietario", second)].join("\r\n");
+  const conflictPreview = await createImportPreview({
+    actor: superAdmin,
+    buffer: Buffer.from(conflict, "utf8"),
+    filename: "conflicto.csv",
+    req: {},
+  });
+  assert.equal(conflictPreview.summary.total, 1);
+  assert.equal(conflictPreview.summary.conErrores, 1);
+  assert.match(JSON.stringify(conflictPreview.rows), /Datos contradictorios/);
+  assert.equal(userByEmail(first.email), undefined, "la vista previa no escribe");
+});
+
+test("OTP: no se puede verificar el email de otra cuenta", async () => {
+  const other = person();
+  db.prepare(
+    `INSERT INTO users (id,nombre,apellido,usuario,email,rol,activo,passwordHash)
+     VALUES (?,?,?,?,?,'user',1,?)`,
+  ).run(
+    crypto.randomUUID(),
+    other.nombre,
+    other.apellido,
+    `otro_${Date.now()}`,
+    other.email,
+    passwordRecord("clave-segura-123"),
+  );
+  const created = invite();
+  const token = tokenFor(latestInvitation(created.invitation.userId));
+  await assert.rejects(
+    sendInvitationCode({
+      token,
+      tipo: "email",
+      email: other.email,
+      send: async () => "ok",
+    }),
+    (error) => error.status === 400 && /verificar ese email/.test(error.message),
+  );
+});
+
+test("invitación por usuario: encuentra la cuenta y no cambia sus datos de acceso", () => {
+  const username = `resuelto_${Date.now()}`;
+  const email = `resuelto-${Date.now()}@example.test`;
+  const userId = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO users (id,nombre,apellido,usuario,email,phone,rol,activo,passwordHash)
+     VALUES (?,?,?,?,?,?,'user',1,?)`,
+  ).run(
+    userId,
+    "Cuenta",
+    "Existente",
+    username,
+    email,
+    "600333444",
+    passwordRecord("clave-segura-123"),
+  );
+  const persona = person({ usuario: username });
+  const result = invite({ actor: ca1, property: propertyA, data: { persona } });
+  assert.equal(result.userId, userId);
+  assert.equal(result.cuentaActualizada, false);
+  assert.equal(result.invitation, null);
+  const account = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  assert.equal(account.email, email);
+  assert.equal(account.usuario, username);
+  assert.equal(account.nombre, "Cuenta");
+  const owner = db.prepare("SELECT * FROM owners WHERE UPPER(dni)=UPPER(?)").get(persona.documento);
+  assert.ok(owner);
+  assert.equal(owner.userId, userId);
+});
+
+test("importación: user:invite no cambia la cuenta activa y la vista previa lo informa", async () => {
+  const persona = person();
+  const created = invite({ actor: ca1, property: propertyA, data: { persona } });
+  const userId = created.invitation.userId;
+  const token = tokenFor(latestInvitation(userId));
+  await emailCode(token);
+  activateInvitation({ token, data: activationData(persona), req: {} });
+  const original = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  const header =
+    "perfil;nombre;apellido;documento;email;telefono;direccion;localidad;provincia;codigo_postal;comunidad;inmueble;canal";
+  const csvFor = (nombre, email) =>
+    [
+      header,
+      [
+        "propietario",
+        nombre,
+        persona.apellido,
+        persona.documento,
+        email,
+        persona.telefono,
+        persona.direccion,
+        persona.localidad,
+        persona.provincia,
+        persona.codigoPostal,
+        communityA.name,
+        propertyA.id,
+        "email",
+      ].join(";"),
+    ].join("\r\n");
+
+  // La ficha está vinculada a una cuenta activa, pero la fila trae otro email:
+  // la vista previa no puede prometer que se actualiza la cuenta.
+  const fichaEmail = `importado-${Date.now()}@example.test`;
+  const byFicha = await createImportPreview({
+    actor: ca1,
+    buffer: Buffer.from(csvFor(persona.nombre, fichaEmail), "utf8"),
+    filename: "proteccion-ficha.csv",
+    req: {},
+  });
+  assert.equal(byFicha.summary.validas, 1);
+  assert.match(byFicha.rows[0].detalle, /solo sus fichas/);
+  assert.match(byFicha.rows[0].detalle, /admin:users/);
+  assert.doesNotMatch(byFicha.rows[0].detalle, /sus datos y sus fichas/);
+  const committed = await confirmImport({ actor: ca1, batchId: byFicha.batchId, req: {} });
+  assert.equal(committed.summary.actualizadas, 1);
+  const account = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  assert.equal(account.email, original.email);
+  assert.equal(account.usuario, original.usuario);
+  assert.equal(account.nombre, original.nombre);
+  const owner = db.prepare("SELECT * FROM owners WHERE id=?").get(created.invitation.ownerId);
+  assert.equal(owner.email, fichaEmail);
+
+  // Si la fila usa el email de la cuenta, la vista previa también avisa que
+  // user:invite no toca la cuenta.
+  const fichaName = "Nombre Solo Ficha";
+  const direct = await createImportPreview({
+    actor: ca1,
+    buffer: Buffer.from(csvFor(fichaName, persona.email), "utf8"),
+    filename: "proteccion-cuenta.csv",
+    req: {},
+  });
+  assert.match(direct.rows[0].detalle, /solo sus fichas/);
+  await confirmImport({ actor: ca1, batchId: direct.batchId, req: {} });
+  const after = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  assert.equal(after.nombre, original.nombre);
+  assert.equal(
+    db.prepare("SELECT name FROM owners WHERE id=?").get(created.invitation.ownerId).name,
+    fichaName,
+  );
+
+  // admin:users sí corrige la cuenta: la vista previa lo dice.
+  const admin = await createImportPreview({
+    actor: superAdmin,
+    buffer: Buffer.from(csvFor("Nombre Admin", persona.email), "utf8"),
+    filename: "proteccion-admin.csv",
+    req: {},
+  });
+  assert.match(admin.rows[0].detalle, /sus datos y sus fichas/);
 });
