@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { toast, makeSelectSearchable, showValidationErrors } from "../utils.js";
 import { createRichText } from "../rich-text.js";
+import { coefficientCensus, coefficientCensusText } from "../coefficient-census.js";
 
 export function buildServiceEditor(ctx, service, ui) {
   const {
@@ -264,6 +265,15 @@ export function buildServiceEditor(ctx, service, ui) {
     method,
     "Coeficiente: proporcional a la participación. Lecturas: solo consumo. Mixto: parte fija por coeficiente y variable por consumo. Manual: importes por inmueble.",
   );
+  const census = coefficientCensus(ctx.data.properties || []);
+  const censusWarning = el("p", "", "fee-warning");
+  censusWarning.textContent = `${coefficientCensusText(census)}. La emisión por coeficiente quedará bloqueada hasta que los coeficientes sumen 100 %.`;
+  split.append(censusWarning);
+  const syncCensusWarning = () => {
+    censusWarning.hidden = census.complete || !["coefficient", "mixed"].includes(method.value);
+  };
+  method.addEventListener("change", syncCensusWarning);
+  syncCensusWarning();
   const billing = field(
     split,
     "Modo de facturación *",

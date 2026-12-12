@@ -1,17 +1,15 @@
 import { createAuthRateLimit } from "../auth-rate-limit.js";
 import { Router } from "express";
-import crypto from "node:crypto";
 import { db, getSettings } from "../db.js";
-import {
-  verifyPassword,
-  passwordRecord,
-  findUserById,
-  findUserByEmail,
-  setPassword,
-} from "../auth.js";
+import { verifyPassword, setPassword } from "../auth.js";
 import { createSession, publicUser, requireSession, endSession } from "../security.js";
 import { validEmail, passwordError } from "../validation.js";
 import { requestRecovery, resetRecoveredPassword } from "../password-recovery.js";
+import {
+  requestSignupVerification,
+  resendSignupVerification,
+  verifySignup,
+} from "../signup-verification.js";
 import {
   publicInvitationInfo,
   sendInvitationCode,
@@ -25,7 +23,6 @@ import {
 } from "../account-deletion.js";
 import { exportPersonalData } from "../my-data.js";
 import { recordAudit } from "../audit.js";
-import { acceptNotice } from "../privacy-notice.js";
 import {
   createPrivacyRightsRequest,
   listPrivacyRightsRequests,
@@ -132,7 +129,7 @@ router.post("/logout", requireSession, (req, res) => {
   endSession(req, res);
   res.json({ ok: true });
 });
-router.post("/signup", (req, res) => {
+router.post("/signup", (req, res, next) => {
   if (!getSettings().permitirRegistro)
     return res.status(403).json({ error: "El registro de nuevas cuentas está deshabilitado." });
   const { nombre = "", apellido = "", usuario, email, password, aceptaPrivacidad } = req.body || {};
@@ -154,27 +151,30 @@ router.post("/signup", (req, res) => {
     return res
       .status(400)
       .json({ error: "Debes aceptar el aviso de privacidad para crear la cuenta." });
-  if (
-    findUserByEmail(email) ||
-    db.prepare("SELECT id FROM users WHERE LOWER(usuario) = LOWER(?)").get(usuario.trim())
-  ) {
-    return res.status(409).json({ error: "El usuario o el email ya están registrados." });
+  try {
+    res
+      .status(202)
+      .json(requestSignupVerification({ nombre, apellido, usuario, email, password, req }));
+  } catch (failure) {
+    if (failure.status) res.status(failure.status).json({ error: failure.message });
+    else next(failure);
   }
-  const id = crypto.randomUUID();
-  db.prepare(
-    "INSERT INTO users (id,nombre,apellido,usuario,email,rol,activo,passwordHash) VALUES (?,?,?,?,?,'user',1,?)",
-  ).run(
-    id,
-    nombre.trim().slice(0, 60),
-    apellido.trim().slice(0, 80),
-    usuario.trim(),
-    email.trim().toLowerCase(),
-    passwordRecord(password),
-  );
-  const user = findUserById(id);
-  acceptNotice({ user, origin: "registro", req });
-  createSession(user, res);
-  res.status(201).json(publicUser(user));
+});
+router.post("/signup/verify", (req, res, next) => {
+  try {
+    res.json(verifySignup({ token: req.body?.token, req }));
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+router.post("/signup/resend", (req, res, next) => {
+  try {
+    res.json(resendSignupVerification({ email: req.body?.email, req }));
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
 });
 router.post("/signin", (req, res) => {
   const { usuario, password } = req.body || {};

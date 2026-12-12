@@ -53,6 +53,9 @@ app.use((req, res, next) => {
   );
   next();
 });
+// Las rutas de autenticación no necesitan cuerpos grandes: se limitan antes
+// del parser general para no aceptar 60 MB de datos sin autenticar.
+app.use("/api/auth", express.json({ limit: "1mb" }));
 app.use(express.json({ limit: "60mb" }));
 
 app.use("/api", apiRouter);

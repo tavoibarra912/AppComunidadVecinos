@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { htmlToText } from "../html.js";
 import { createRichText } from "../rich-text.js";
+import { coefficientCensus, coefficientCensusText } from "../coefficient-census.js";
 import { toast, makeSelectSearchable } from "../utils.js";
 
 export function buildAssessmentEditor(ctx, assessment, ui) {
@@ -218,6 +219,15 @@ export function buildAssessmentEditor(ctx, assessment, ui) {
     mode,
     "Por coeficiente: proporcional entre los inmuebles incluidos. Manual: todos los importes son fijos. Mixto: marca los inmuebles con importe fijo; el resto del total se reparte por coeficiente entre los demás.",
   );
+  const census = coefficientCensus(ctx.data.properties || []);
+  const censusWarning = el("p", "", "fee-warning");
+  censusWarning.textContent = `${coefficientCensusText(census)}. La emisión por coeficiente quedará bloqueada hasta que los coeficientes sumen 100 %.`;
+  propertiesPane.append(censusWarning);
+  const syncCensusWarning = () => {
+    censusWarning.hidden = census.complete || mode.value === "manual";
+  };
+  mode.addEventListener("change", syncCensusWarning);
+  syncCensusWarning();
   const properties = ctx.data.properties || [];
   const selected = new Set(assessment?.propertyIds || []);
   const manualInputs = new Map();

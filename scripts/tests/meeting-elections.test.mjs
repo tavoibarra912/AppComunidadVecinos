@@ -448,3 +448,37 @@ test("varios puestos, empate en el corte, sin censo legado y sin transferir resu
   assert.equal((await expectRequest(200, "manager", mandates(id)))[0].candidateId, a.id);
   assert.deepEqual(await expectRequest(200, "manager", mandates(other)), []);
 });
+
+test("la votación se cierra con la reunión salvo cierre manual", async () => {
+  const id = community("election-close");
+  const post = await meeting(id);
+  const autoRole = await addRole(id, "Presidencia automática");
+  const manualRole = await addRole(id, "Presidencia manual");
+  const auto = await expectRequest(
+    201,
+    "manager",
+    byMeeting(post),
+    "POST",
+    electionInput(autoRole),
+  );
+  const manual = await expectRequest(
+    201,
+    "manager",
+    byMeeting(post),
+    "POST",
+    electionInput(manualRole, { manualClose: true }),
+  );
+  const autoUrl = `${byMeeting(post)}/${auto.id}`;
+  const manualUrl = `${byMeeting(post)}/${manual.id}`;
+  await nominate(autoUrl, id, "a");
+  await nominate(manualUrl, id, "b");
+  await roundAction(autoUrl, "open", 1);
+  await roundAction(manualUrl, "open", 1);
+  const row = db.prepare("SELECT data FROM communication_posts WHERE id=?").get(post.id);
+  const data = JSON.parse(row.data);
+  data.endsAt = now(-1);
+  db.prepare("UPDATE communication_posts SET data=? WHERE id=?").run(JSON.stringify(data), post.id);
+  await vote(autoUrl, "a", 1, null, 409);
+  await vote(manualUrl, "b", 1, null);
+  assert.equal((await dto(post, manual)).manualClose, true);
+});

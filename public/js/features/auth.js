@@ -118,6 +118,16 @@ function updateActivationProgress() {
   }
 }
 
+function applyActivationIdentity(info) {
+  if (!info) return;
+  activationInfo = { ...(activationInfo || {}), ...info };
+  const details = document.querySelector("#login-activar-datos");
+  if (details)
+    details.textContent = activationInfo.usuario ? `Usuario: ${activationInfo.usuario}.` : "";
+  fillActivationIdentity();
+  fillActivationAddress();
+}
+
 async function loadActivation() {
   const subtitle = document.querySelector("#login-activar-sub");
   const infoBox = document.querySelector("#login-activar-info");
@@ -126,12 +136,11 @@ async function loadActivation() {
   infoBox.hidden = true;
   try {
     activationInfo = await api.invitationInfo(activationToken);
-    subtitle.textContent = `Invitación para ${activationInfo.nombre || "una persona de la comunidad"}${
+    const quien = activationInfo.perfil || "una persona de la comunidad";
+    subtitle.textContent = `Invitación de alta como ${quien}${
       activationInfo.comunidad ? ` · ${activationInfo.comunidad}` : ""
     }.`;
-    document.querySelector("#login-activar-datos").textContent = activationInfo.usuario
-      ? `Usuario: ${activationInfo.usuario}.`
-      : "";
+    document.querySelector("#login-activar-datos").textContent = "";
     document.querySelector("#login-activar-email-mask").textContent =
       activationInfo.email || "Email de la invitación";
     document.querySelector("#login-activar-phone-mask").textContent =
@@ -195,6 +204,39 @@ export function showActivationFromLink() {
 }
 window.addEventListener("hashchange", showActivationFromLink);
 
+/**
+ * Enlace del correo de registro: `#verificar=<64 hex>`. No inicia sesión; la
+ * cuenta queda activa y la persona entra con su usuario y contraseña.
+ */
+export function showVerificationFromLink() {
+  if (!window.location.hash.startsWith("#verificar=")) return false;
+  const match = /^#verificar=([a-f0-9]{64})$/.exec(window.location.hash);
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  showLoginView("signin");
+  const notice = document.querySelector("#login-signin-notice");
+  const errorEl = document.querySelector("#login-signin-error");
+  notice.hidden = true;
+  notice.textContent = "";
+  errorEl.textContent = "";
+  if (!match) {
+    errorEl.textContent =
+      "El enlace de verificación no es válido o ha caducado. Solicita uno nuevo.";
+    return true;
+  }
+  api
+    .auth("signup/verify", { token: match[1] })
+    .then(() => {
+      notice.textContent =
+        "Cuenta verificada. Ya puedes iniciar sesión con tu usuario y contraseña.";
+      notice.hidden = false;
+    })
+    .catch((error) => {
+      errorEl.textContent = error.message;
+    });
+  return true;
+}
+window.addEventListener("hashchange", showVerificationFromLink);
+
 async function sendActivationCode(tipo) {
   activationError("");
   const button =
@@ -224,8 +266,15 @@ async function confirmActivationCode(tipo) {
     .querySelector(tipo === "email" ? "#login-activar-email-code" : "#login-activar-phone-code")
     .value.trim();
   try {
-    await api.invitationConfirm(activationToken, { tipo, code });
+    const result = await api.invitationConfirm(activationToken, { tipo, code });
     activationContacts[tipo] = true;
+    if (tipo === "email" && result.info) {
+      applyActivationIdentity(result.info);
+      const subtitle = document.querySelector("#login-activar-sub");
+      subtitle.textContent = `Invitación para ${result.info.nombre || "una persona de la comunidad"}${
+        result.info.comunidad ? ` · ${result.info.comunidad}` : ""
+      }.`;
+    }
     document.querySelector(
       tipo === "email" ? "#login-activar-email-code" : "#login-activar-phone-code",
     ).disabled = true;
@@ -368,7 +417,9 @@ document.querySelector("#login-signup-form")?.addEventListener("submit", async (
   event.preventDefault();
   const form = event.target;
   const errorEl = document.querySelector("#login-signup-error");
+  const okEl = document.querySelector("#login-signup-ok");
   errorEl.textContent = "";
+  okEl.hidden = true;
   const password = form.elements.password.value;
   if (password !== form.elements.password2.value) {
     errorEl.textContent = "Las contraseñas no coinciden.";
@@ -379,7 +430,7 @@ document.querySelector("#login-signup-form")?.addEventListener("submit", async (
       errorEl.textContent = "Debes aceptar el aviso de privacidad para crear la cuenta.";
       return;
     }
-    const user = await loginApi("signup", {
+    const result = await loginApi("signup", {
       nombre: form.elements.nombre.value,
       apellido: form.elements.apellido.value,
       usuario: form.elements.usuario.value,
@@ -387,8 +438,14 @@ document.querySelector("#login-signup-form")?.addEventListener("submit", async (
       password,
       aceptaPrivacidad: true,
     });
-    await startSession(user);
-    toast("Cuenta creada. ¡Bienvenido!");
+    // La respuesta es deliberadamente genérica: no confirma si el usuario o el
+    // email existían. La cuenta queda inactiva hasta verificar el correo.
+    okEl.textContent =
+      result?.mensaje ||
+      "Si los datos son válidos, recibirás un correo para verificar tu cuenta. Revisa también la carpeta de correo no deseado.";
+    okEl.hidden = false;
+    form.elements.password.value = "";
+    form.elements.password2.value = "";
   } catch (error) {
     errorEl.textContent = error.message;
   }

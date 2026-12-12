@@ -214,6 +214,9 @@ test("R3: quitar o mover contratos exige tenant:manage y no guarda cambios parci
     source.p,
   );
   db.prepare("UPDATE tenants SET ownerId=? WHERE id=?").run(f.o, source.t);
+  // Tres inmuebles con el 50 % superarían el 100 %: el tercero queda como censo
+  // en curso (sin coeficiente) para que el guardado llegue al control de permisos.
+  db.prepare("UPDATE properties SET participationCoef='' WHERE id=?").run(f.p2);
   assert.equal(allowed(limited, "tenant:manage", f.t), false);
   for (const changes of [
     { tenantIds: [] },
@@ -239,6 +242,8 @@ test("R3: crear un inmueble con contratos comprueba gestión del inquilino y del
   const f = fixture(),
     current = await property(f),
     id = f.p + "-new";
+  // El inmueble nuevo tampoco puede dejar la suma de la comunidad por encima del 100 %.
+  db.prepare("UPDATE properties SET participationCoef='' WHERE id=?").run(f.p2);
   assert.equal(allowed(creator, "tenant:manage", f.t), true);
   assert.equal(allowed(creator, "property:manage", f.p), false);
   const input = { ...current, id, linkTenantIds: [f.t] };

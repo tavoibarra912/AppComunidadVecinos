@@ -13,6 +13,7 @@ const moduleSource = (file) =>
   readFileSync(file, "utf8")
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
     .replace(/\bexport (?=(async )?function)/g, "");
+const censusSource = moduleSource("public/js/coefficient-census.js");
 const editorSource = moduleSource("public/js/features/assessment-editor.js");
 const serviceEditorSource = moduleSource("public/js/features/service-editor.js");
 const richSource = moduleSource("public/js/rich-text.js");
@@ -164,6 +165,7 @@ function fixture(manage = true) {
       richSource +
       "\nlet comboSequence = 0;\n" +
       comboSource +
+      censusSource +
       editorSource +
       serviceEditorSource +
       source +
@@ -280,6 +282,7 @@ test("cuotas UI: pantalla independiente con estados e importes escapados", async
     assert.deepEqual(JSON.parse(JSON.stringify(request[2])), {
       period: "2026-11",
       token: "preview-token",
+      confirmWarnings: false,
     });
   } finally {
     f.dom.window.close();

@@ -110,9 +110,7 @@ test("informes UI: conecta el constructor de informes al botón de la barra", as
   try {
     f.w.reportsTest.renderInformesPage();
     await flush();
-    const button = [...f.root.querySelectorAll("button")].find((item) =>
-      /Constructor de informes/.test(item.textContent),
-    );
+    const button = f.root.querySelector('button[aria-label="Constructor de informes"]');
     assert.ok(button, "El botón del constructor está disponible");
     button.click();
     await flush();

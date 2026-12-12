@@ -54,8 +54,9 @@ const SEED_SECTIONS = [
       "Mientras la cuenta esté activa: datos de cuenta, comunidad, documentación, comunicaciones, avisos y preferencias.",
       "Al aprobar la baja: se borran sesiones, enlaces de recuperación de contraseña, preferencias y avisos pendientes, y el historial de reportes de error. La autoría de documentos, carpetas y comentarios queda anónima, porque el contenido forma parte de la documentación y de los hilos de la comunidad.",
       "Registro contable y actas: recibos, cobros, derramas, actas y certificados se conservan mientras la normativa contable y fiscal obligue, sin datos de acceso.",
+      "Copias de borrado avanzado: se conservan para revisar la operación durante el plazo configurado (entre 12 y 120 meses; 72 por defecto) y después se eliminan.",
       "Auditoría de seguridad: se conserva para poder acreditar quién hizo cada cambio.",
-      "Solicitudes de baja y aceptaciones del aviso: se conservan para acreditar el trámite y el consentimiento; el motivo y la nota se descartan al ejecutar el borrado.",
+      "Solicitudes de baja, de derechos y aceptaciones del aviso: se conservan para acreditar el trámite y el consentimiento; el motivo, la nota y el detalle de las solicitudes de derechos se descartan al ejecutar el borrado.",
     ],
   },
   {

@@ -208,7 +208,6 @@ export async function mountAgreementCatalogue(host, { request, openMeeting, isCu
         <label>Hasta <input type="date" name="to"></label>
         <label>Buscar <input name="q" type="search" maxlength="200" placeholder="Acuerdo o responsable"></label>
       </div>
-      <div><button type="submit" class="secondary-button">Aplicar filtros</button></div>
     </form>
     <p class="comm-muted" role="status" data-agreement-message></p><div data-agreement-rows></div>`;
   const form = host.querySelector("form");
@@ -239,8 +238,15 @@ export async function mountAgreementCatalogue(host, { request, openMeeting, isCu
       if (active() && current === generation) errorMessage(message, error);
     }
   }
+  function autoRefresh() {
+    clearTimeout(autoRefresh.timer);
+    autoRefresh.timer = setTimeout(() => void refresh(), 300);
+  }
+  form.addEventListener("input", autoRefresh);
+  form.addEventListener("change", autoRefresh);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    clearTimeout(autoRefresh.timer);
     void refresh();
   });
   await refresh();

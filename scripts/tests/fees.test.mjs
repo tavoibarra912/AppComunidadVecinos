@@ -734,25 +734,17 @@ test("cuotas: purga recibos anulados (borrado físico GDPR) solo para fee:purge"
   assert.equal(cancelResult.ok, true);
 
   // Owner cannot purge (no fee:purge permission)
-  assert.equal(
-    (await owner(`/fees/receipts/${receipt2}/purge`, "POST", {})).status,
-    403,
-  );
+  assert.equal((await owner(`/fees/receipts/${receipt2}/purge`, "POST", {})).status, 403);
 
   // Staff (community_admin) cannot purge by default
-  assert.equal(
-    (await staff(`/fees/receipts/${receipt2}/purge`, "POST", {})).status,
-    403,
-  );
+  assert.equal((await staff(`/fees/receipts/${receipt2}/purge`, "POST", {})).status, 403);
 
   // Admin (super_admin) can purge
   const purgeResult = await ok(admin, `/fees/receipts/${receipt2}/purge`, "POST", {}, 200);
   assert.equal(purgeResult.ok, true);
 
   // Receipt should be hard deleted
-  const deleted = db
-    .prepare("SELECT * FROM fee_receipts WHERE id=?")
-    .get(receipt2);
+  const deleted = db.prepare("SELECT * FROM fee_receipts WHERE id=?").get(receipt2);
   assert.equal(deleted, undefined);
 
   // Related allocations, proofs, payments should also be deleted
@@ -765,7 +757,11 @@ test("cuotas: purga recibos anulados (borrado físico GDPR) solo para fee:purge"
     0,
   );
   assert.equal(
-    db.prepare("SELECT COUNT(*) AS n FROM fee_payments WHERE id IN (SELECT paymentId FROM fee_allocations WHERE receiptId=?)").get(receipt2).n,
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM fee_payments WHERE id IN (SELECT paymentId FROM fee_allocations WHERE receiptId=?)",
+      )
+      .get(receipt2).n,
     0,
   );
 
@@ -774,7 +770,10 @@ test("cuotas: purga recibos anulados (borrado físico GDPR) solo para fee:purge"
     .prepare("SELECT * FROM access_audit WHERE action='fee.purge' AND resourceId=?")
     .get(receipt2);
   assert.ok(audit);
-  assert.equal(audit.actorId, db.prepare("SELECT id FROM users WHERE usuario='super_admin'").get().id);
+  assert.equal(
+    audit.actorId,
+    db.prepare("SELECT id FROM users WHERE usuario='super_admin'").get().id,
+  );
 });
 
 test("cuotas: purga derramas anuladas (borrado físico GDPR) solo para fee:purge", async () => {
@@ -802,25 +801,17 @@ test("cuotas: purga derramas anuladas (borrado físico GDPR) solo para fee:purge
   assert.ok(cancelResult.cancelledAt);
 
   // Owner cannot purge
-  assert.equal(
-    (await owner(`/fees/assessments/${assessmentId}/purge`, "POST", {})).status,
-    403,
-  );
+  assert.equal((await owner(`/fees/assessments/${assessmentId}/purge`, "POST", {})).status, 403);
 
   // Staff cannot purge
-  assert.equal(
-    (await staff(`/fees/assessments/${assessmentId}/purge`, "POST", {})).status,
-    403,
-  );
+  assert.equal((await staff(`/fees/assessments/${assessmentId}/purge`, "POST", {})).status, 403);
 
   // Admin can purge
   const purgeResult = await ok(admin, `/fees/assessments/${assessmentId}/purge`, "POST", {}, 200);
   assert.equal(purgeResult.ok, true);
 
   // Assessment should be hard deleted
-  const deleted = db
-    .prepare("SELECT * FROM fee_assessments WHERE id=?")
-    .get(assessmentId);
+  const deleted = db.prepare("SELECT * FROM fee_assessments WHERE id=?").get(assessmentId);
   assert.equal(deleted, undefined);
 
   // Related receipts, allocations, proofs, payments should also be deleted
@@ -829,11 +820,19 @@ test("cuotas: purga derramas anuladas (borrado físico GDPR) solo para fee:purge
     0,
   );
   assert.equal(
-    db.prepare("SELECT COUNT(*) AS n FROM fee_allocations WHERE receiptId IN (SELECT id FROM fee_receipts WHERE assessmentId=?)").get(assessmentId).n,
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM fee_allocations WHERE receiptId IN (SELECT id FROM fee_receipts WHERE assessmentId=?)",
+      )
+      .get(assessmentId).n,
     0,
   );
   assert.equal(
-    db.prepare("SELECT COUNT(*) AS n FROM fee_proofs WHERE receiptId IN (SELECT id FROM fee_receipts WHERE assessmentId=?)").get(assessmentId).n,
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM fee_proofs WHERE receiptId IN (SELECT id FROM fee_receipts WHERE assessmentId=?)",
+      )
+      .get(assessmentId).n,
     0,
   );
 
@@ -868,7 +867,9 @@ test("cuotas: modo mixto para derramas (coeficiente + importe fijo)", async () =
   assert.equal(assessment.allocations["fee-property-1"], 300000); // stored in cents
 
   // Preview should work with mixed mode
-  const preview = await ok(staff, `/fees/assessments/${assessment.id}/preview`, "POST", { installment: 1 });
+  const preview = await ok(staff, `/fees/assessments/${assessment.id}/preview`, "POST", {
+    installment: 1,
+  });
   assert.equal(preview.total, 1000000); // total in cents
   const property1Row = preview.rows.find((r) => r.propertyId === "fee-property-1");
   const property2Row = preview.rows.find((r) => r.propertyId === "fee-property-2");
@@ -904,4 +905,42 @@ test("cuota ordinaria: el nombre del acuerdo se usa como concepto del recibo", (
   const receipt = fees.receiptById(result.ids[0]);
   assert.equal(fees.receiptConcept(receipt), "Cuota de mantenimiento · 2026-03");
   assert.equal(fees.receiptView(receipt).concept, "Cuota de mantenimiento · 2026-03");
+});
+
+test("cuotas: la emisión con titulares cambiados y deuda exige confirmación", () => {
+  const id = "fee-confirm-debt";
+  db.prepare("INSERT INTO communities(id,name,nif,currency) VALUES(?,?,?,?)").run(
+    id,
+    "Confirmación de deuda",
+    "H-FEE-CONFIRM",
+    "EUR",
+  );
+  for (const [propertyId, ownerId, coefficient] of [
+    ["confirm-property-1", o1, "50"],
+    ["confirm-property-2", o2, "50"],
+  ])
+    db.prepare(
+      "INSERT INTO properties(id,communityId,plot,ownerIds,participationCoef) VALUES(?,?,?,?,?)",
+    ).run(propertyId, id, propertyId, JSON.stringify([ownerId]), coefficient);
+  const actor = db.prepare("SELECT * FROM users WHERE usuario='super_admin'").get();
+  fees.savePlan(id, { ...plan, annualAmount: "1200" }, actor);
+  const first = fees.preview(id, "2090-01");
+  fees.issue(id, { period: first.period, token: first.token }, actor);
+  db.prepare("UPDATE properties SET ownerIds=? WHERE id=?").run(
+    JSON.stringify([o2]),
+    "confirm-property-1",
+  );
+  const second = fees.preview(id, "2090-02");
+  assert.equal(second.requiresConfirmation, true);
+  assert.match(second.warnings.join(" "), /cambiaron los titulares/i);
+  assert.throws(
+    () => fees.issue(id, { period: second.period, token: second.token }, actor),
+    (error) => error.status === 409 && /confirma/i.test(error.message),
+  );
+  const issued = fees.issue(
+    id,
+    { period: second.period, token: second.token, confirmWarnings: true },
+    actor,
+  );
+  assert.equal(issued.ids.length, 2);
 });

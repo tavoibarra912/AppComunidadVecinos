@@ -276,10 +276,14 @@ function renderExpiryHint() {
 
 function renderChannelsHint() {
   if (!hint) return;
+  const disabled = [
+    availableChannels.sms ? "" : "SMS",
+    availableChannels.whatsapp ? "" : "WhatsApp",
+  ].filter(Boolean);
   hint.textContent = availableChannels.email
     ? `Canales habilitados: email${availableChannels.sms ? ", SMS" : ""}${
         availableChannels.whatsapp ? ", WhatsApp" : ""
-      }. La activación siempre exige verificar el email.`
+      }.${disabled.length ? ` ${disabled.join(" y ")} no está${disabled.length > 1 ? "n" : ""} configurado${disabled.length > 1 ? "s" : ""} en Proveedores de comunicación.` : ""} La activación siempre exige verificar el email.`
     : "El envío de email no está habilitado en Proveedores de comunicación: no se pueden crear invitaciones porque la activación exige verificar el email.";
 }
 
@@ -289,7 +293,9 @@ function filterPropertyOptions() {
   const term = propertySearch.value.trim().toLocaleLowerCase("es");
   for (const option of select.options)
     option.hidden =
-      Boolean(term) && !option.selected && !option.textContent.toLocaleLowerCase("es").includes(term);
+      Boolean(term) &&
+      !option.selected &&
+      !option.textContent.toLocaleLowerCase("es").includes(term);
 }
 
 function propertyOptions() {
@@ -390,6 +396,7 @@ function syncInvitationMode() {
 
 function syncChannelCheckboxes() {
   if (!invitationForm) return;
+  const labels = { email: "Email", sms: "SMS", whatsapp: "WhatsApp" };
   for (const [name, channel] of [
     ["canalEmail", "email"],
     ["canalSms", "sms"],
@@ -398,8 +405,18 @@ function syncChannelCheckboxes() {
     const input = invitationForm.elements[name];
     input.disabled = !availableChannels[channel];
     if (input.disabled) input.checked = false;
+    if (input.disabled)
+      input.title = `${labels[channel]} no está habilitado en Proveedores de comunicación.`;
+    else input.removeAttribute("title");
   }
   if (availableChannels.email) invitationForm.elements.canalEmail.checked = true;
+  const status = document.querySelector("#invitation-channels-status");
+  if (status) {
+    status.hidden = availableChannels.email;
+    status.textContent = availableChannels.email
+      ? ""
+      : "El envío de email no está habilitado en Proveedores de comunicación. Habilitalo para crear invitaciones: la activación siempre exige verificar el email.";
+  }
   syncPhoneRequirement();
   const submit = document.querySelector("#invitation-submit");
   if (submit && !invitationResult.hidden) return;
@@ -436,9 +453,11 @@ function syncRequiredFields() {
   if (!invitationForm) return;
   // Un requisito marcado lo completa la persona al activar: no se exige acá.
   // Si está desmarcado, nadie más lo completa y sí se exige en el formulario.
+  const requirePhoneForUser = Boolean(invitationForm.elements.requiereTelefono?.checked);
   const required = {
     telefono: Boolean(
-      invitationForm.elements.canalSms?.checked || invitationForm.elements.canalWhatsapp?.checked,
+      !requirePhoneForUser &&
+      (invitationForm.elements.canalSms?.checked || invitationForm.elements.canalWhatsapp?.checked),
     ),
     documento: Boolean(
       invitationForm.elements.requiereDocumento &&
@@ -469,6 +488,19 @@ function syncRequiredFields() {
     localityHint.textContent = required.localidad
       ? "Obligatoria para vos: no se pide al activar la cuenta."
       : "La persona la completa al activar su cuenta. Podés dejarla vacía.";
+  const phoneHint = document.querySelector("#invitation-phone-requirement-hint");
+  if (phoneHint) {
+    const requirePhoneForUser = Boolean(invitationForm.elements.requiereTelefono?.checked);
+    const phoneRequiredForAdmin = Boolean(
+      !requirePhoneForUser &&
+      (invitationForm.elements.canalSms?.checked || invitationForm.elements.canalWhatsapp?.checked),
+    );
+    phoneHint.textContent = requirePhoneForUser
+      ? "La persona debe completar su teléfono móvil al activar la cuenta."
+      : phoneRequiredForAdmin
+        ? "Obligatorio para vos: se necesita para enviar SMS/WhatsApp."
+        : "Opcional: el teléfono no se exige al activar la cuenta.";
+  }
 }
 
 function syncDocumentType() {
@@ -515,7 +547,9 @@ async function openInvitationDialog(prefill = {}) {
     return;
   }
   if (invitationDialog?.open) return;
-  if (!loaded) await refreshInvitations({ silent: true });
+  // Los canales disponibles dependen de Proveedores de comunicación: se
+  // consultan al abrir para no ofrecer un canal recién deshabilitado.
+  await refreshInvitations({ silent: true });
   invitationForm.reset();
   invitationError.textContent = "";
   invitationResult.hidden = true;
@@ -998,5 +1032,6 @@ export function renderInvitations() {
   refreshInvitationEntryPoints();
   if (!pane) return;
   renderTable();
-  if (!loaded) void refreshInvitations({ silent: true });
+  // Cada apertura de la pestaña refresca la lista y los canales habilitados.
+  void refreshInvitations({ silent: true });
 }

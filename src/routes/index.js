@@ -29,6 +29,7 @@ import {
   requirePermission,
 } from "../security.js";
 import { resourceAccess, notificationAccess } from "../access.js";
+import { membershipsByOwner } from "../owner-memberships.js";
 import {
   listAdminEmails,
   listOwnerNotifications,
@@ -133,6 +134,7 @@ router.get("/bootstrap", (req, res) => {
   const tenantDocuments = groupByEntity(listDocumentsForEntities("tenant", tenantIds));
   const tenantFolders = groupByEntity(listDocumentFoldersForEntities("tenant", tenantIds));
   const ownerIds = readableIds(visible.owners);
+  const memberships = membershipsByOwner(visible.owners.map((owner) => owner.id));
   const ownerDocuments = groupByEntity(listDocumentsForEntities("owner", ownerIds));
   const ownerFolders = groupByEntity(listDocumentFoldersForEntities("owner", ownerIds));
   res.json({
@@ -144,6 +146,10 @@ router.get("/bootstrap", (req, res) => {
     })),
     owners: visible.owners.map((owner) => ({
       ...owner,
+      // Solo se entregan las membresías de comunidades visibles para la cuenta.
+      memberships: (memberships.get(owner.id) || []).filter((membership) =>
+        allowed(req.user, "community:read", membership.communityId, policy),
+      ),
       // `documents` contiene el expediente fijo (DNI, recibo, escritura); la
       // biblioteca genérica con carpetas se expone aparte, igual que en inquilinos.
       libraryDocuments: ownerDocuments.get(owner.id) || [],

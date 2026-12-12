@@ -9,6 +9,10 @@ const html = readFileSync("public/index.html", "utf8");
 const source = readFileSync("public/js/features/communication.js", "utf8")
   .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
   .replace(/\bexport (?=(async )?function)/g, "");
+const censusSource = readFileSync("public/js/coefficient-census.js", "utf8").replace(
+  /\bexport (?=(async )?function)/g,
+  "",
+);
 const flush = async () => {
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
@@ -78,7 +82,9 @@ function fixture(t) {
     },
   };
   w.eval(
-    source +
+    censusSource +
+      "\n" +
+      source +
       "\nwindow.inboxTest={refreshCommunication,getCommunicationSnapshot,openEditor,validateEditorStep};",
   );
   return {

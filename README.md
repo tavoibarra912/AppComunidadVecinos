@@ -19,8 +19,11 @@ entre la gestión de comunidades y sus cuotas personales.
 1. En «Configuración y acuerdos», guardar el importe anual aprobado, periodicidad,
    primer día del mes de aplicación, vencimiento (día 1–28), criterio de reparto y
    referencia al acuerdo. Cada cambio crea una versión y no altera recibos emitidos.
-2. Elegir reparto por coeficientes (deben sumar exactamente 100 %, hasta cuatro
-   decimales) o importes anuales aprobados por inmueble (deben sumar el total anual).
+2. Elegir reparto por coeficientes o importes anuales aprobados por inmueble (deben
+   sumar el total anual). El censo se puede guardar incompleto y por partes: se
+   rechaza una suma mayor a 100 % (tolerancia 0,01 % de redondeo), pero la emisión
+   por coeficiente —cuotas, derramas, servicios y votaciones— queda bloqueada hasta
+   que la suma sea exactamente 100 %.
 3. En «Emitir cuotas», seleccionar el mes inicial, revisar importes y avisos y
    confirmar. Los redondeos cuadran por periodo y por ciclo anual; no se duplican
    cargos por copropiedad, ni se permiten periodos solapados o vistas previas obsoletas.
@@ -146,6 +149,11 @@ Un conflicto invalida el plan sin aplicar cambios. Los archivos eliminados se re
 del disco después del commit. No se generan recordatorios automáticos para perfiles o inmuebles
 borrados. Los endpoints de borrado normal conservan sus restricciones anteriores.
 
+La copia del borrado avanzado se conserva entre 12 y 120 meses; por defecto, 72
+(6 años). No hay conservación indefinida. La app purga a diario los archivos
+vencidos: el archivo, sus documentos y carpetas, publicaciones y adjuntos.
+`scripts/purge-archives.mjs` permite simular la purga (`dryRun`) o aplicarla.
+
 API: `GET /api/:collection/:id/cascade-preview` evalúa dependencias;
 `POST` en la misma ruta revisa el plan sin ejecutarlo;
 `DELETE /api/:collection/:id?cascade=true` ejecuta con las confirmaciones.
@@ -164,6 +172,10 @@ Abrir el listado no marca automáticamente cada publicación como leída. Las le
 se conservan frente a respuestas atrasadas y el contador se reinicia al cambiar de cuenta.
 
 ### Juntas y asambleas
+
+Una reunión es **junta** o **informativa**. La junta exige convocatoria formal con
+orden del día; la informativa no la admite. El tipo queda bloqueado cuando la
+convocatoria ya se distribuyó.
 
 En **Comunicaciones → Nueva publicación → Reunión**, la opción de convocatoria
 formal añade el tipo de junta, una plantilla editable de orden del día, la segunda
@@ -458,6 +470,10 @@ Los roles y sus permisos se comparten entre backend y frontend:
 - Usuario: permisos limitados a sus perfiles de propietario o inquilino.
 - Roles personalizados: se aplican los permisos configurados, sin cambiar de identidad desde la interfaz.
 
+Solo el superadministrador puede asignar o cambiar el rol `super_admin` y crear,
+editar o borrar roles. Tener `admin:users` o `admin:roles` no concede esa
+capacidad.
+
 Administración permite asignar una contraseña al crear o editar un usuario.
 Nunca devuelve hashes ni tokens de recuperación. No se puede borrar, desactivar
 ni quitar el rol al último superadministrador activo.
@@ -480,6 +496,20 @@ En desarrollo no hace falta configurar el origen: el enlace se construye con
 `http://localhost:` + `PORT`. En producción hay que definir `APP_PUBLIC_URL` con
 el origen HTTPS de la aplicación (por ejemplo, `https://vecinos.example.org`).
 Nunca se usa el encabezado Host para construir enlaces.
+
+### Alta de cuentas e invitaciones
+
+El registro responde igual exista o no el email o el usuario. La cuenta nace
+inactiva y solo se activa al verificar el email. La invitación muestra el email y
+el teléfono enmascarados hasta que se introduce el código.
+
+Las invitaciones caducan según la configuración (72 horas por defecto). Reenviar
+revoca el enlace anterior y aplica 60 segundos de espera y un máximo de 10
+reenvíos diarios por cuenta.
+
+Solo se ofrecen email, SMS y WhatsApp habilitados y con configuración completa en
+Administración → Configuración → Proveedores de comunicación. WhatsApp exige una
+plantilla aprobada. La activación siempre verifica el email.
 
 ### Derecho de supresión (RGPD)
 
@@ -680,10 +710,12 @@ no visibles. Las respuestas no se almacenan en caché.
 - Contacto guardado sin exigir un proveedor de verificación todavía no configurado.
 - Expediente documental (DNI, recibo bancario, escritura) con comprobaciones de formato y revisión administrativa manual, botones de documento de prueba, aprobación/rechazo administrativo y buzones de notificación.
 - IBAN con validación MOD-97, moneda de cuotas, dirección con catálogo territorial.
+- **Membresías en varias comunidades**: una persona tiene un único DNI y puede tener una membresía por comunidad, con rol, estado, fecha de alta y fecha de baja. Se editan en la pestaña **Comunidad**. No cambian los permisos de acceso por sí solas.
 
 ### Inmuebles
 
 - CRUD completo por comunidad con propietario, tipo, identificador, datos catastrales opcionales, estado de recibos e inquilino vinculado.
+- Coeficiente de participación entre 0,0001 y 100 %, hasta cuatro decimales; obligatorio en la LPH y opcional en una asociación. Al guardar se rechaza que la suma de la comunidad supere 100 % (tolerancia de 0,01 % de redondeo). Un censo incompleto se puede guardar por partes.
 - **Finca matriz y referencia catastral**: la misma referencia dentro de una comunidad agrupa varias unidades en una sola parcela; en otra comunidad se rechaza. La referencia se normaliza y, al elegir una parcela, se completa y bloquea. Al cambiar de comunidad se limpian referencia y parcela, porque pertenecen al censo de origen.
 - Los checksums inválidos se toleran en fichas y parcelas heredadas y en la importación BASE 26, donde quedan avisados; una referencia nueva sí debe superar el control. La ficha, la tabla, la exportación y los certificados muestran la referencia y, cuando corresponde, «Unidad X de N».
 - La pestaña **Propietarios** del alta empieza con la **ocupación del inmueble**: se indica si vivirá el propietario (opción predeterminada, sin contrato y con la pestaña Inquilinos deshabilitada) u otra persona (se habilita la pestaña Inquilinos para asociar o crear su ficha). En un inmueble ya creado la pregunta no se muestra y la pestaña Inquilinos está siempre disponible.
@@ -702,7 +734,7 @@ no visibles. Las respuestas no se almacenan en caché.
 - El detalle separa publicación, participación, reunión y seguimiento. Lectura y confirmación de recepción se registran por separado. Las ediciones publicadas se versionan, vuelven a marcar el aviso como pendiente y generan avisos de actualización. El guardado detecta conflictos de edición.
 - Reuniones: lugar/videollamada HTTPS, orden del día, confirmación de invitación, asistencia real, acuerdos y tareas con responsable/vencimiento. Los adjuntos admiten PDF/JPG/PNG, hasta 10 MB por archivo y 30 archivos por publicación. Se comprueba el contenido y cada descarga requiere sesión y acceso a esa publicación.
 - En **Estatutos** se pueden configurar por comunidad los días de preaviso de cada tipo de junta. Se proponen en reuniones nuevas y pueden ajustarse antes de distribuir. La segunda convocatoria debe comenzar antes del fin previsto; su quórum solo puede registrarse a partir de la hora anunciada.
-- El acta se puede generar desde los datos de la junta, editar con formato o subir como PDF privado. **Publicar acta** habilita esa versión para destinatarios y genera un aviso. El borrado normal no elimina reuniones con actas publicadas ni convocatorias formales ya distribuidas. Para rectificar un acta, publica una versión nueva.
+- El acta se puede generar desde los datos de la junta, editar con formato o subir como PDF privado. **Publicar acta** habilita esa versión para destinatarios y genera un aviso. El borrado normal no elimina publicaciones con votos, actas publicadas ni convocatorias formales ya distribuidas. Para rectificar un acta, publica una versión nueva.
 - El alta de un acuerdo solo ofrece actas publicadas asociadas al recuento cerrado actual. Si se reabre la votación y cambia el recuento, hay que generar y publicar una versión nueva; los acuerdos, actas y resultados anteriores se conservan. Los PDF subidos manualmente quedan asociados al recuento al publicarlos: la aplicación no comprueba que ese recuento coincida con el texto del PDF.
 - Comentarios habilitables por publicación, eliminación propia y moderación administrativa. Encuestas/votaciones de una pregunta con 2–12 opciones, respuesta simple o múltiple, cierre por fecha o manual y electorado de destinatarios o propietarios/socios destinatarios según el régimen jurídico. Una respuesta inmutable por cuenta; los resultados son agregados y pueden mostrarse en vivo o al cerrar. En votaciones, la unidad de cómputo (cuenta, propietario, inmueble o coeficiente), la regla de copropiedad y la mayoría ordinaria se congelan desde el régimen jurídico de la comunidad al crear la consulta. El censo de titularidades y coeficientes LPH se conserva al publicar para que una transferencia posterior no duplique peso; el peso de cada respuesta queda guardado al votar. Las consultas antiguas sin regla conservan el cómputo por cuenta al editarlas o cerrarlas. Las votaciones ponderadas anteriores sin censo se fijan antes de su primera respuesta; si ya tienen votos, deben cerrarse y crearse de nuevo para seguir recibiendo respuestas sin mezclar repartos históricos. En las asociaciones el censo son los socios (`isMember`) y sus derechos estatutarios, aunque no tengan inmueble; no se aplican coeficientes y cada cuenta computa una sola vez aunque tenga varios registros de socio. Las encuestas informativas siguen contando una respuesta por cuenta.
 - El foro/chat vecinal moderado (#74) no está incluido: antes de implementarlo hay que concretar actores, reglas de publicación, moderación y estados.

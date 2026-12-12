@@ -662,7 +662,9 @@ function ownerPercentage(property, ownerId) {
 function assignedOwnershipTotal(property) {
   const total = Object.values(ownerPercentagesOf(property)).reduce((sum, value) => {
     const percentage = Number(value);
-    return sum + (Number.isFinite(percentage) && percentage > 0 && percentage <= 100 ? percentage : 0);
+    return (
+      sum + (Number.isFinite(percentage) && percentage > 0 && percentage <= 100 ? percentage : 0)
+    );
   }, 0);
   return total > 0 ? Math.round(total * 10000) / 10000 : 0;
 }
@@ -710,6 +712,7 @@ export function preview(communityId, period) {
   const owners = listOwners(),
     warnings = [],
     entries = [];
+  let requiresConfirmation = false;
   for (const property of properties) {
     const linked = property.ownerIds.map((id) => owners.find((o) => o.id === id)).filter(Boolean);
     if (!linked.length || linked.length !== property.ownerIds.length)
@@ -783,10 +786,12 @@ export function preview(communityId, period) {
             .sort()
             .join() &&
         receiptView(previous).outstanding > 0
-      )
+      ) {
         warnings.push(
           `${e.property.plot}: cambiaron los titulares y hay deuda del periodo ${previous.period}.`,
         );
+        requiresConfirmation = true;
+      }
       const oldMonths = snapshot.months || 1;
       if (e.amount / plan.months > previous.amount / oldMonths)
         warnings.push(`${e.property.plot}: aumenta el importe por mes respecto al último recibo.`);
@@ -824,6 +829,7 @@ export function preview(communityId, period) {
     total,
     rows,
     warnings,
+    requiresConfirmation,
   };
   return {
     ...result,
@@ -835,6 +841,11 @@ export function issue(communityId, input, actor) {
     const batch = preview(communityId, input.period);
     if (input.token !== batch.token)
       throw problem("Los datos cambiaron. Vuelve a revisar la vista previa antes de emitir.", 409);
+    if (batch.requiresConfirmation && input.confirmWarnings !== true)
+      throw problem(
+        "Cambiaron los titulares y hay deuda pendiente. Revisa los avisos y confirma la emisión.",
+        409,
+      );
     const ids = [];
     const currency = communityCurrency(communityId);
     for (const item of batch.rows) {
@@ -872,6 +883,7 @@ export function issue(communityId, input, actor) {
       period: batch.period,
       total: batch.total,
       count: ids.length,
+      warningsConfirmed: batch.requiresConfirmation,
     });
     return { ids, total: batch.total };
   });
@@ -1342,6 +1354,7 @@ export function previewAssessment(id, number) {
     assessmentSchedule(ordered, entries).find((item) => item.number === number).allocations;
   const community = db.prepare("SELECT name,iban FROM communities WHERE id=?").get(row.communityId);
   const warnings = [];
+  let requiresConfirmation = false;
   if (installment.dueDate < today())
     warnings.push(
       `El vencimiento ${installment.dueDate} ya pasó; los recibos se emitirán vencidos.`,
@@ -1365,10 +1378,12 @@ export function previewAssessment(id, number) {
             .sort()
             .join() &&
         receiptView(previous).outstanding > 0
-      )
+      ) {
         warnings.push(
           `${entry.property.plot}: cambiaron los titulares y hay deuda del plazo ${previous.installment}.`,
         );
+        requiresConfirmation = true;
+      }
     }
     return {
       propertyId: entry.property.id,
@@ -1400,6 +1415,7 @@ export function previewAssessment(id, number) {
     total: installment.amount,
     rows,
     warnings,
+    requiresConfirmation,
   };
   return {
     ...result,
@@ -1414,6 +1430,11 @@ export function issueAssessment(id, input, actor) {
     const batch = previewAssessment(id, Number(input.installment));
     if (input.token !== batch.token)
       throw problem("Los datos cambiaron. Vuelve a revisar la vista previa antes de emitir.", 409);
+    if (batch.requiresConfirmation && input.confirmWarnings !== true)
+      throw problem(
+        "Cambiaron los titulares y hay deuda pendiente. Revisa los avisos y confirma la emisión del plazo.",
+        409,
+      );
     const ids = [];
     const currency = communityCurrency(row.communityId);
     for (const item of batch.rows) {
@@ -1455,6 +1476,7 @@ export function issueAssessment(id, input, actor) {
       installment: batch.installment,
       total: batch.total,
       count: ids.length,
+      warningsConfirmed: batch.requiresConfirmation,
     });
     return { ids, total: batch.total, installment: batch.installment };
   });
@@ -1664,7 +1686,10 @@ export function generateDebtCertificate({ communityId, ownerId, propertyId, acto
       .map((row) => [row.id, row]),
   );
   const parcelById = new Map(
-    db.prepare("SELECT * FROM parcels").all().map((parcel) => [parcel.id, parcel]),
+    db
+      .prepare("SELECT * FROM parcels")
+      .all()
+      .map((parcel) => [parcel.id, parcel]),
   );
   // Un inmueble trasladado ya no figura en esta comunidad, pero sus recibos
   // históricos sí. Se incorpora para no perder el porcentaje que la comunidad

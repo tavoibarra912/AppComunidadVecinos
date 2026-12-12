@@ -672,3 +672,26 @@ test("derramas: conserva el motivo enriquecido y elimina etiquetas, atributos y 
     { status: 400 },
   );
 });
+
+test("derramas: el plazo con titulares cambiados y deuda exige confirmación", () => {
+  const c = create();
+  issue(c.assessment.id);
+  db.prepare("UPDATE properties SET ownerIds=? WHERE id=?").run(
+    JSON.stringify([o2]),
+    c.properties[0],
+  );
+  const batch = fees.previewAssessment(c.assessment.id, 2);
+  assert.equal(batch.requiresConfirmation, true);
+  assert.match(batch.warnings.join(" "), /cambiaron los titulares/i);
+  assert.throws(
+    () => fees.issueAssessment(c.assessment.id, { installment: 2, token: batch.token }, actor),
+    (error) => error.status === 409 && /confirma/i.test(error.message),
+  );
+  const issued = fees.issueAssessment(
+    c.assessment.id,
+    { installment: 2, token: batch.token, confirmWarnings: true },
+    actor,
+  );
+  assert.equal(issued.installment, 2);
+  assert.equal(issued.ids.length, 2);
+});

@@ -11,7 +11,14 @@ import {
   validEmail,
 } from "./validation.js";
 import { isTenantContractActive } from "../public/js/permissions.js";
-import { providers, seal, unseal, sendMessage } from "./delivery-providers.js";
+import {
+  providers,
+  seal,
+  unseal,
+  sendMessage,
+  emailAddress,
+  phoneNumber,
+} from "./delivery-providers.js";
 import { recordAudit } from "./audit.js";
 import { textosDe, aplicarPlantilla } from "./textos-envio.js";
 import { brandOf } from "./branding.js";
@@ -828,12 +835,29 @@ function assertResendAllowed(userId) {
     throw fail("Se alcanzó el máximo de invitaciones diarias para esa cuenta.", 429);
 }
 
+// Un canal solo se ofrece si está habilitado y además tiene la configuración
+// completa que exige el envío. Evita ofrecer SMS/WhatsApp a medio configurar.
+function channelReady(config, channel) {
+  if (channel === "email") {
+    const smtp = config.smtp || {};
+    return (
+      !!smtp.enabled && !!smtp.host && !!smtp.user && !!smtp.password && emailAddress(smtp.from)
+    );
+  }
+  const provider = config[channel] || {};
+  if (!provider.enabled || !provider.token) return false;
+  if (provider.provider === "twilio")
+    return /^AC[a-f0-9]{32}$/i.test(provider.accountSid || "") && phoneNumber(provider.from);
+  if (channel === "whatsapp") return /^\d{8,15}$/.test(provider.from || "");
+  return /^[a-zA-Z0-9 -]{2,11}$/.test(provider.from || "");
+}
+
 export function availableChannels() {
   const config = providers(false);
   return {
-    email: !!config.smtp.enabled,
-    sms: !!config.sms.enabled,
-    whatsapp: !!config.whatsapp.enabled && !!whatsappTemplate(config),
+    email: channelReady(config, "email"),
+    sms: channelReady(config, "sms"),
+    whatsapp: channelReady(config, "whatsapp") && !!whatsappTemplate(config),
   };
 }
 
@@ -1289,7 +1313,7 @@ export function deleteInvitation({ actor, id, req }) {
   return { deleted: true };
 }
 
-export function publicInvitationInfo(token) {
+export function publicInvitationInfo(token, { full = false } = {}) {
   const invitation = activeInvitationByToken(token);
   const context = invitationContext(invitation);
   const ficha = context.owner || context.tenant;
@@ -1297,22 +1321,11 @@ export function publicInvitationInfo(token) {
   const apellido = ficha?.surname || context.user?.apellido || "";
   const nombre = [nombrePila, apellido].filter(Boolean).join(" ").trim();
   const requirements = invitationRequirements(invitation.requirements);
-  return {
-    nombre: nombre || context.user?.nombre || "",
-    // La activación ya conoce a la persona: su nombre se precarga en el
-    // formulario para no volver a pedirlo.
-    nombrePila,
-    apellido,
-    usuario: context.user?.usuario || "",
-    email: maskEmail(invitation.email),
-    telefono: invitation.phone ? maskPhone(invitation.phone) : "",
+  const info = {
     perfil: PROFILE_LABELS[context.profile],
     comunidad: context.communityName,
-    // Datos que ya constan en la ficha: la persona solo los corrige si cambió.
-    direccion: ficha?.address || "",
-    localidad: ficha?.city || "",
-    provincia: ficha?.province || "",
-    codigoPostal: ficha?.postalCode || "",
+    email: maskEmail(invitation.email),
+    telefono: invitation.phone ? maskPhone(invitation.phone) : "",
     requiereTelefono: requirements.telefono || !!invitation.phoneRequired,
     requiereVerificacionTelefono: !!invitation.phoneRequired,
     requiereDocumento: requirements.documento,
@@ -1320,6 +1333,24 @@ export function publicInvitationInfo(token) {
     requiereLocalidad: requirements.localidad,
     requierePrivacidad: requirements.privacidad,
     soporte: supportLine(getSettings()),
+  };
+  // La inspección previa al OTP no revela nombre, usuario, dirección ni el
+  // resto de datos de la ficha. Quien tiene el enlace aún no demostró ser la
+  // persona invitada; solo recibe lo necesario para elegir el canal y ver el
+  // destino enmascarado. Tras verificar el email, `confirmInvitationCode`
+  // devuelve la ficha completa para precargar el formulario.
+  if (!full) return info;
+  return {
+    ...info,
+    nombre: nombre || context.user?.nombre || "",
+    nombrePila,
+    apellido,
+    usuario: context.user?.usuario || "",
+    // Datos que ya constan en la ficha: la persona solo los corrige si cambió.
+    direccion: ficha?.address || "",
+    localidad: ficha?.city || "",
+    provincia: ficha?.province || "",
+    codigoPostal: ficha?.postalCode || "",
   };
 }
 
@@ -1443,7 +1474,12 @@ export function confirmInvitationCode({ token, tipo, code }) {
     Date.now(),
     challenge.id,
   );
-  return { verified: true };
+  return {
+    verified: true,
+    // El email es la identidad de la cuenta: una vez confirmado, la persona
+    // puede recibir los datos de su propia ficha para completar la activación.
+    ...(tipo === "email" ? { info: publicInvitationInfo(token, { full: true }) } : {}),
+  };
 }
 
 function confirmedChallenge(invitationId, tipo, userId, now, destino = "") {

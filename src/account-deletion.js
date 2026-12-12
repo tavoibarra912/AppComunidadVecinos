@@ -262,6 +262,8 @@ function deleteAccountRows(user) {
   db.prepare("DELETE FROM contact_verification_challenges WHERE userId=?").run(user.id);
   db.prepare("DELETE FROM communication_preferences WHERE userId=?").run(user.id);
   db.prepare("DELETE FROM communication_consent_log WHERE userId=?").run(user.id);
+  // El trámite y las fechas se conservan; el detalle libre de la solicitud no.
+  db.prepare("UPDATE privacy_rights_requests SET details='' WHERE userId=?").run(user.id);
   // Avisos que aún no habían salido no deben enviarse a una cuenta borrada.
   db.prepare("DELETE FROM communication_outbox WHERE userId=? AND state='pending'").run(user.id);
   const email = String(user.email || "").trim();

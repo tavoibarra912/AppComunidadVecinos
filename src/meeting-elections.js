@@ -159,6 +159,8 @@ function frozenElectors(post, weightUnit) {
 
 export function createElection(post, actor, body) {
   const { roleId, method, tieRule, termStart, termEnd, weightUnit } = body || {};
+  const manualClose =
+    body?.manualClose === true || body?.manualClose === "on" || body?.manualClose === "true";
   if (!["plurality", "absolute"].includes(method) || !["pending", "runoff"].includes(tieRule))
     throw problem("Selecciona un método y una regla de empate.");
   if (!["account", "coefficient"].includes(weightUnit))
@@ -185,8 +187,8 @@ export function createElection(post, actor, body) {
   const electionId = randomUUID();
   db.prepare(
     `INSERT INTO meeting_election_elections
-      (id,postId,communityId,roleId,roleName,seats,method,tieRule,termStart,termEnd,censusAt,weightUnit,status,round,createdAt)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'nominations',1,?)`,
+      (id,postId,communityId,roleId,roleName,seats,method,tieRule,termStart,termEnd,censusAt,weightUnit,status,round,manualClose,createdAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'nominations',1,?,?)`,
   ).run(
     electionId,
     post.id,
@@ -200,6 +202,7 @@ export function createElection(post, actor, body) {
     termEnd,
     census.createdAt,
     weightUnit,
+    manualClose ? 1 : 0,
     timestamp(),
   );
   const insert = db.prepare("INSERT INTO meeting_election_electors VALUES (?,?,?,?)");
@@ -214,6 +217,7 @@ export function createElection(post, actor, body) {
     termStart,
     termEnd,
     weightUnit,
+    manualClose,
     censusAt: census.createdAt,
     electorCount: census.electors.length,
   });
@@ -287,9 +291,17 @@ export function withdrawCandidacy(post, election, actor) {
   log(context(post, election.id), actor, "candidacy-withdrawn");
 }
 
+const votingClosedBySchedule = (post, election) =>
+  !election.manualClose && post.endsAt && Date.now() >= Date.parse(post.endsAt);
+
 export function openElectionRound(post, election, actor, round) {
   const next = election.status === "nominations" ? 1 : election.status === "runoff_pending" ? 2 : 0;
   if (round !== next || !next) throw problem("No se puede abrir esta vuelta.", 409);
+  if (votingClosedBySchedule(post, election))
+    throw problem(
+      "La reunión terminó y la votación se cerró. Convoca la elección con cierre manual para votar después.",
+      409,
+    );
   if (next === 1 && !allCandidates(election).length)
     throw problem("Debe haber al menos una candidatura aceptada.", 409);
   db.prepare("UPDATE meeting_election_elections SET status='voting',round=? WHERE id=?").run(
@@ -312,6 +324,11 @@ export function castElectionBallot(post, election, actor, body) {
   const { weight } = eligible(election, actor);
   if (election.status !== "voting" || round !== election.round)
     throw problem("Esta vuelta no admite votos. Actualiza la elección.", 409);
+  if (votingClosedBySchedule(post, election))
+    throw problem(
+      "La votación se cerró al terminar la reunión. La elección debe tener cierre manual para votar después.",
+      409,
+    );
   if (
     candidateId !== null &&
     !currentCandidates(election, allCandidates(election)).some((c) => c.id === candidateId)
@@ -501,6 +518,7 @@ export function electionDetails(postId, actor, canParticipate, canManage) {
       weightUnit,
       status,
       round,
+      manualClose: !!row.manualClose,
       candidates: candidates.map(expose),
       choices: status === "voting" ? currentCandidates(row, candidates).map(expose) : [],
       result: displayResult(row.result),

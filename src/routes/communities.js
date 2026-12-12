@@ -277,7 +277,18 @@ function deleteCommunityNormal(req, res) {
         "No se puede eliminar una comunidad con socios o titulares vinculados. Usa el borrado avanzado para desvincularlos.",
     });
   }
+  // El rol de administrador de comunidad vive en la cuenta, no en la fila: si
+  // se borra la comunidad sin avisar, la cuenta queda sin ámbito. Se pide
+  // retirar o cambiar la asignación, o usar el borrado avanzado de forma
+  // consciente.
+  if (existing.adminUserId) {
+    return res.status(409).json({
+      error:
+        "La comunidad tiene un administrador de comunidad asignado. Cambia o retira esa asignación en la ficha antes de eliminarla, o usa el borrado avanzado.",
+    });
+  }
   removeEntityFiles("community", existing.id);
+  db.prepare("DELETE FROM owner_memberships WHERE communityId = ?").run(existing.id);
   db.prepare("DELETE FROM communities WHERE id = ?").run(existing.id);
   res.json({ ok: true });
 }

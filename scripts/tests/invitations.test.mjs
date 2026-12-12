@@ -30,10 +30,14 @@ const {
   canInvite,
   suggestUsername,
   processInvitationMail,
+  availableChannels,
   INVITATION_GENERIC_ERROR,
 } = await import("../../src/invitations.js");
 const { createImportPreview, confirmImport, importReport } =
   await import("../../src/invitation-import.js");
+
+// Se construye en tiempo de ejecución para no dejar un SID con formato real en el repositorio.
+const TEST_ACCOUNT_SID = `AC${"0123456789abcdef".repeat(2)}`;
 
 function configureProviders({ sms = false, whatsapp = false } = {}) {
   saveProviders({
@@ -50,14 +54,14 @@ function configureProviders({ sms = false, whatsapp = false } = {}) {
     sms: {
       enabled: sms,
       provider: "twilio",
-      accountSid: "test-twilio-account-sid",
+      accountSid: TEST_ACCOUNT_SID,
       token: "token",
       from: "+34600000000",
     },
     whatsapp: {
       enabled: whatsapp,
       provider: "twilio",
-      accountSid: "sid",
+      accountSid: TEST_ACCOUNT_SID,
       token: "token",
       from: "+34600000000",
       contentSid: whatsapp ? "HX123" : "",
@@ -232,17 +236,28 @@ test("alta individual: crea ficha y cuenta sin contraseña, sin exponer el token
   assert.equal(owner.userId, user.id);
   const token = tokenFor(latestInvitation(user.id));
   const info = publicInvitationInfo(token);
-  assert.equal(info.usuario, user.usuario);
+  // Antes de verificar el email solo se muestran los datos mínimos para elegir
+  // el canal; la ficha completa se entrega tras el OTP.
+  assert.equal("usuario" in info, false);
+  assert.equal("nombrePila" in info, false);
+  assert.equal("nombre" in info, false);
+  assert.equal("direccion" in info, false);
   assert.equal("documento" in info, false, "la inspección no expone el documento");
   assert.match(info.email, /\*/);
   assert.equal(info.perfil, "propietario");
-  assert.equal(info.nombrePila, persona.nombre);
-  assert.equal(info.apellido, persona.apellido);
-  assert.equal(info.nombre, `${persona.nombre} ${persona.apellido}`);
-  assert.equal(info.direccion, persona.direccion);
-  assert.equal(info.localidad, persona.localidad);
-  assert.equal(info.provincia, persona.provincia);
-  assert.equal(info.codigoPostal, persona.codigoPostal);
+  await emailCode(token);
+  const fullInfo = publicInvitationInfo(token, { full: true });
+  assert.equal(fullInfo.usuario, user.usuario);
+  assert.equal("documento" in fullInfo, false, "la inspección no expone el documento");
+  assert.match(fullInfo.email, /\*/);
+  assert.equal(fullInfo.perfil, "propietario");
+  assert.equal(fullInfo.nombrePila, persona.nombre);
+  assert.equal(fullInfo.apellido, persona.apellido);
+  assert.equal(fullInfo.nombre, `${persona.nombre} ${persona.apellido}`);
+  assert.equal(fullInfo.direccion, persona.direccion);
+  assert.equal(fullInfo.localidad, persona.localidad);
+  assert.equal(fullInfo.provincia, persona.provincia);
+  assert.equal(fullInfo.codigoPostal, persona.codigoPostal);
 });
 
 test("onboarding completo: OTP, contraseña propia, privacidad y sesión", async () => {
@@ -485,6 +500,24 @@ test("el token es de un solo uso: el segundo consumo se rechaza", async () => {
 test("canal deshabilitado: bloquea el alta y no hace fallback silencioso", () => {
   assert.throws(() => invite({ data: { canales: ["sms"] } }), /no está habilitado/);
   assert.throws(() => invite({ data: { canales: [] } }), /al menos un canal/);
+});
+
+test("canales: un proveedor habilitado sin configuración completa no se ofrece", () => {
+  const row = db.prepare("SELECT data FROM communication_providers WHERE id='global'").get();
+  const original = row.data;
+  const broken = JSON.parse(original);
+  broken.sms.enabled = true;
+  broken.sms.token = "";
+  broken.whatsapp.enabled = true;
+  broken.whatsapp.contentSid = "";
+  db.prepare("UPDATE communication_providers SET data=? WHERE id='global'").run(
+    JSON.stringify(broken),
+  );
+  try {
+    assert.deepEqual(availableChannels(), { email: true, sms: false, whatsapp: false });
+  } finally {
+    db.prepare("UPDATE communication_providers SET data=? WHERE id='global'").run(original);
+  }
 });
 
 test("permisos y ámbito: user:invite con comunidad, admin:users global y user sin acceso", () => {
@@ -927,7 +960,10 @@ test("API: canales sin credenciales, permiso dual y token solo en el cuerpo", as
     const token = tokenFor(latestInvitation(own.data.invitation.userId));
     const inspected = await call("/auth/activation/inspect", "POST", { token });
     assert.equal(inspected.status, 200);
-    assert.equal(inspected.data.usuario, own.data.invitation.usuario);
+    assert.equal("usuario" in inspected.data, false);
+    assert.equal("nombrePila" in inspected.data, false);
+    assert.equal("direccion" in inspected.data, false);
+    assert.match(inspected.data.email, /\*/);
     assert.equal("documento" in inspected.data, false);
     assert.equal(
       (await call(`/auth/invitation/${token}`, "GET", undefined, adminCookie)).status,

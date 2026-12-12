@@ -5,6 +5,7 @@ import { escapeHtml as esc, richTextHtml, htmlToText } from "../html.js";
 import { buildAssessmentEditor } from "./assessment-editor.js";
 import { buildServiceEditor } from "./service-editor.js";
 import { toast, hayCambiosSinGuardar } from "../utils.js";
+import { coefficientCensus, coefficientCensusText } from "../coefficient-census.js";
 
 const money = (cents) =>
   new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(cents / 100);
@@ -209,8 +210,7 @@ export function mountFeeShortcut(root, kind, id) {
           ? state.properties.find((property) => property.id === id)?.communityId || ""
           : state.properties.find(
               (property) =>
-                property.id ===
-                state.tenants.find((tenant) => tenant.id === id)?.propertyId,
+                property.id === state.tenants.find((tenant) => tenant.id === id)?.propertyId,
             )?.communityId || "";
     if (communityId) params.set("comunidad", communityId);
   }
@@ -1146,26 +1146,24 @@ function renderPanel(root, ctx) {
             "Estado",
             "Detalle",
           ],
-          rows
-            .slice((ctx.page - 1) * ctx.pageSize, ctx.page * ctx.pageSize)
-            .map((r) => [
-              `<strong>${esc(r.snapshot.property)}</strong><small>${esc(r.snapshot.community)}</small>`,
-              `${esc(r.concept || r.period)}<small>${esc(date(r.dueDate))}</small>${
-                r.kind === "service"
-                  ? serviceReadingsHtml([
-                      {
-                        previous: r.snapshot.serviceReadingPrevious,
-                        current: r.snapshot.serviceReadingCurrent,
-                        consumption: r.snapshot.serviceReadingConsumption,
-                      },
-                    ])
-                  : ""
-              }`,
-              money(r.amount),
-              money(r.outstanding),
-              status(r),
-              iconButton("Ver recibo", () => showReceipt(r.id), "info", "eye"),
-            ]),
+          rows.slice((ctx.page - 1) * ctx.pageSize, ctx.page * ctx.pageSize).map((r) => [
+            `<strong>${esc(r.snapshot.property)}</strong><small>${esc(r.snapshot.community)}</small>`,
+            `${esc(r.concept || r.period)}<small>${esc(date(r.dueDate))}</small>${
+              r.kind === "service"
+                ? serviceReadingsHtml([
+                    {
+                      previous: r.snapshot.serviceReadingPrevious,
+                      current: r.snapshot.serviceReadingCurrent,
+                      consumption: r.snapshot.serviceReadingConsumption,
+                    },
+                  ])
+                : ""
+            }`,
+            money(r.amount),
+            money(r.outstanding),
+            status(r),
+            iconButton("Ver recibo", () => showReceipt(r.id), "info", "eye"),
+          ]),
         ),
       );
       const pager = el("div", undefined, "fee-pagination");
@@ -1626,6 +1624,14 @@ async function assessmentEmission(id, number) {
       `Vencimiento ${date(batch.dueDate)}. Se crearán ${batch.rows.length} recibos y se avisará a sus titulares.`,
     );
     for (const warning of batch.warnings) info(body, warning, true);
+    const confirmDebt = batch.requiresConfirmation
+      ? field(
+          body,
+          "Confirmo la emisión aunque hay deuda pendiente de los titulares anteriores.",
+          "checkbox",
+          false,
+        )
+      : null;
     body.append(
       table(
         ["Inmueble", "Titulares", "Coeficiente", "Importe"],
@@ -1641,9 +1647,14 @@ async function assessmentEmission(id, number) {
       button(
         "Confirmar emisión del plazo",
         async () => {
+          if (confirmDebt && !confirmDebt.checked)
+            throw new Error(
+              "Marca la confirmación de la deuda pendiente antes de emitir el plazo.",
+            );
           await api.fees(`/assessments/${encodeURIComponent(id)}/issue`, "POST", {
             installment: number,
             token: batch.token,
+            confirmWarnings: !!batch.requiresConfirmation,
           });
           dialog.close();
           await reloadAll();
@@ -1937,9 +1948,7 @@ function meterSection(root, ctx) {
       section,
       "Todavía no hay lecturas de contador. Las lecturas se cargan al crear un servicio con reparto «Por lecturas» o «Mixto»; después puedes adjuntar las fotos en la columna Imagen.",
     );
-    section.append(
-      button("Crear servicio con lecturas", () => serviceForm(ctx), true),
-    );
+    section.append(button("Crear servicio con lecturas", () => serviceForm(ctx), true));
     root.append(section);
     return;
   }
@@ -2798,11 +2807,16 @@ function planDialog(ctx, plan = null) {
       `${p.plot} · importe anual (€)`,
       plan?.manual?.[p.id] ?? latest?.manual?.[p.id] ?? "",
     );
+  const census = coefficientCensus(data.properties);
+  const coefficientWarning = el("p", "", "fee-warning");
+  coefficientWarning.textContent = `${coefficientCensusText(census)}. Puedes guardar el acuerdo, pero la emisión por coeficiente quedará bloqueada hasta que los coeficientes sumen 100 %.`;
+  body.append(coefficientWarning);
   const syncManual = () => {
     const manualMode = mode.value === "manual";
     sameForAll.closest(".fee-check").hidden = !manualMode;
     uniformAmount.closest(".fee-field").hidden = !(manualMode && sameForAll.checked);
     manual.hidden = !manualMode || sameForAll.checked;
+    coefficientWarning.hidden = manualMode || census.complete;
     if (manualMode && sameForAll.checked) {
       for (const input of Object.values(manualInputs)) input.value = uniformAmount.value;
     }
@@ -2898,6 +2912,7 @@ function removePlan(ctx, plan) {
 }
 function emission(ctx) {
   const data = ctx.data;
+  const census = coefficientCensus(data.properties);
   const body = open("Emitir cuotas de la comunidad");
   if (!data.plans.length) {
     info(
@@ -2942,6 +2957,12 @@ function emission(ctx) {
       return;
     }
     summary.append(planSummary(plan));
+    if (plan.mode === "coefficient" && !census.complete)
+      info(
+        summary,
+        `${coefficientCensusText(census)}. La emisión por coeficiente se bloqueará hasta que los coeficientes sumen 100 %.`,
+        true,
+      );
   };
   month.addEventListener("input", renderSummary);
   month.addEventListener("change", renderSummary);
@@ -2981,6 +3002,14 @@ function emission(ctx) {
       `Se crearán ${batch.rows.length} ${batch.rows.length === 1 ? "recibo" : "recibos"} con vencimiento el ${date(batch.dueDate)}. Revisa el importe de cada inmueble antes de confirmar.`,
     );
     batch.warnings.forEach((w) => info(output, w, true));
+    const confirmDebt = batch.requiresConfirmation
+      ? field(
+          output,
+          "Confirmo la emisión aunque hay deuda pendiente de los titulares anteriores.",
+          "checkbox",
+          false,
+        )
+      : null;
     output.append(
       table(
         ["Inmueble", "Titulares", "Coeficiente", "Importe"],
@@ -3002,9 +3031,12 @@ function emission(ctx) {
             output.replaceChildren();
             throw new Error("El periodo cambió. Vuelve a calcular la vista previa.");
           }
+          if (confirmDebt && !confirmDebt.checked)
+            throw new Error("Marca la confirmación de la deuda pendiente antes de emitir.");
           await api.fees(`/communities/${ctx.id}/issue`, "POST", {
             period: batch.period,
             token: batch.token,
+            confirmWarnings: !!batch.requiresConfirmation,
           });
           dialog.close();
           await reloadAll();

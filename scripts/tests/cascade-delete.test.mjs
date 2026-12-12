@@ -635,6 +635,24 @@ test("comunidad: el borrado normal no deja socios del censo huérfanos", async (
   assert.equal(get("owners", member).communityId, communityId);
 });
 
+test("comunidad: el borrado normal avisa si hay un administrador de comunidad asignado", async () => {
+  const communityId = `com-${crypto.randomUUID()}`,
+    userId = crypto.randomUUID();
+  insert("users", { id: userId, usuario: userId, rol: "community_admin", activo: 1 });
+  insert("communities", {
+    id: communityId,
+    name: communityId,
+    nif: communityId,
+    currency: "EUR",
+    adminUserId: userId,
+  });
+  const r = await request(`/communities/${communityId}`, "DELETE");
+  assert.equal(r.status, 409, JSON.stringify(r.data));
+  assert.match(r.data.error, /administrador de comunidad/i);
+  assert.ok(get("communities", communityId));
+  assert.equal(get("communities", communityId).adminUserId, userId);
+});
+
 test("inmueble: el borrado normal limpia los datos del inmueble en el titular", async () => {
   const f = fixture(),
     owner = `${f.owner}-normal-property`,

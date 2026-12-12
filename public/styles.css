@@ -850,6 +850,25 @@ h1 {
   background: var(--brand-dark);
 }
 
+.primary-button:disabled,
+.secondary-button:disabled,
+.danger-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.primary-button:disabled:hover {
+  background: var(--brand);
+}
+
+.secondary-button:disabled:hover {
+  background: #edf1f4;
+}
+
+.danger-button:disabled:hover {
+  background: var(--danger);
+}
+
 .secondary-button {
   background: #edf1f4;
   color: #334155;
@@ -7620,16 +7639,32 @@ dialog.is-readonly .doc-file-actions .btn-delete {
   grid-column: 1 / -1;
 }
 
-#login-activar-privacy-block {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  margin: 4px 0 2px;
+/* Consentimiento de privacidad: una sola tarjeta agrupa la casilla y el enlace
+   para que se lean como una unidad, no como controles sueltos. */
+.privacy-consent {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5df;
+  border-radius: 8px;
+  background: #fff;
 }
 
-#login-activar-privacy-block .checkbox-line {
+.privacy-consent .checkbox-line {
   margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.privacy-consent-link {
+  justify-self: start;
+  /* Alinea el enlace con el texto: 18 px de casilla + 10 px de separación. */
+  margin-left: 28px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 @media (max-width: 520px) {
@@ -9394,6 +9429,53 @@ input.table-engine-search {
   }
 }
 
+/* Aviso flotante de refresco: no sustituye el contenido de la pantalla, así
+   que las tablas y formularios conservan su estado mientras llegan los datos. */
+.app-refresh {
+  position: fixed;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  pointer-events: none;
+}
+.app-refresh[hidden] {
+  display: none;
+}
+.app-refresh-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: app-refresh-spin 0.8s linear infinite;
+}
+@keyframes app-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-refresh-spinner {
+    animation: none;
+  }
+}
+@media (max-width: 520px) {
+  .app-refresh {
+    top: 68px;
+  }
+}
+
 /* ==========================================================================
    TOAST — mejoras de accesibilidad (aria-live por tipo)
    ========================================================================== */
@@ -10208,4 +10290,27 @@ input[type="reset"],
   .invitation-requirements .checkbox-line {
     flex-basis: 100%;
   }
+}
+
+.owner-membership-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid #dbe2ea;
+  border-radius: 12px;
+}
+.owner-membership-row .form-grid {
+  grid-column: 1;
+  margin: 0;
+}
+/* Quitar a la altura del último campo de la fila (Baja). */
+.owner-membership-remove {
+  grid-column: 2;
+  align-self: end;
+}
+.owner-memberships-actions {
+  display: flex;
+  justify-content: flex-end;
 }

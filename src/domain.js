@@ -1,4 +1,5 @@
 import { db, normalizePropertyResidency } from "./db.js";
+import { isTenantContractActive } from "../public/js/permissions.js";
 import {
   hasCommunityCommunications,
   normalizeNotificationPreference,
@@ -87,9 +88,33 @@ export function applyOwnerPropertyLink(ownerId, linkedPropertyId) {
 
   const ownerIds = propertyOwnerIds(linked);
   if (!ownerIds.includes(ownerId)) {
-    ownerIds.push(ownerId);
-    db.prepare("UPDATE properties SET ownerIds = ? WHERE id = ?").run(
-      JSON.stringify(ownerIds),
+    const percentages = JSON.parse(linked.ownerPercentages || "{}");
+    const next = [...ownerIds, ownerId];
+    const known = ownerIds.every((id) => Number(percentages[id]) > 0);
+    const savedTotal = ownerIds.reduce((sum, id) => sum + Number(percentages[id] || 0), 0);
+    const remaining = Math.round((100 - savedTotal) * 10000) / 10000;
+
+    if (!ownerIds.length) {
+      // Primer titular del inmueble: se queda con la titularidad completa.
+      percentages[ownerId] = 100;
+    } else if (known && remaining > 0) {
+      // Los titulares actuales ya tienen porcentaje: el nuevo recibe el resto.
+      percentages[ownerId] = remaining;
+    } else {
+      // Sin hueco libre (o ficha heredada sin porcentajes) se reparte en
+      // partes iguales: nunca quedan dos titulares al 100% del inmueble.
+      const base = Math.round(10000 / next.length) / 100;
+      next.forEach((id, index) => {
+        percentages[id] =
+          index === next.length - 1
+            ? Math.round((100 - base * (next.length - 1)) * 10000) / 10000
+            : base;
+      });
+    }
+
+    db.prepare("UPDATE properties SET ownerIds = ?, ownerPercentages = ? WHERE id = ?").run(
+      JSON.stringify(next),
+      JSON.stringify(percentages),
       linkedPropertyId,
     );
   }
@@ -347,6 +372,50 @@ export function syncPropertyTenantReferences(tenantId) {
   for (const propertyId of touched) if (propertyId) normalizeStoredResidency(propertyId);
 }
 
+function tenantConflict(message) {
+  return Object.assign(new Error(message), { status: 409 });
+}
+
+/**
+ * Reglas compartidas por el alta directa y la invitación: una ficha no se
+ * duplica en el mismo inmueble y un contrato vigente no convive con otro
+ * vigente de la misma persona en un inmueble distinto.
+ */
+function assertTenantUniqueness(payload, tenantId, userId) {
+  const documentId = String(payload.documentId || "")
+    .trim()
+    .toUpperCase();
+  const others = db.prepare("SELECT * FROM tenants WHERE id <> ?").all(tenantId || "");
+  if (documentId) {
+    const duplicate = others.find(
+      (tenant) =>
+        tenant.propertyId === payload.propertyId &&
+        String(tenant.documentId || "")
+          .trim()
+          .toUpperCase() === documentId,
+    );
+    if (duplicate)
+      throw tenantConflict(
+        `Ya existe una ficha de inquilino con el documento ${documentId} en este inmueble. Edita esa ficha en lugar de crear otra.`,
+      );
+  }
+  if (!isTenantContractActive(payload)) return;
+  const elsewhere = others.find(
+    (tenant) =>
+      tenant.propertyId !== payload.propertyId &&
+      isTenantContractActive(tenant) &&
+      ((userId && tenant.userId === userId) ||
+        (documentId &&
+          String(tenant.documentId || "")
+            .trim()
+            .toUpperCase() === documentId)),
+  );
+  if (elsewhere)
+    throw tenantConflict(
+      "Ese documento ya tiene un contrato de inquilino activo en otro inmueble. Finaliza el contrato anterior antes de guardar.",
+    );
+}
+
 /**
  * Guarda o actualiza un inquilino. El propietario se conserva explícitamente
  * (modelo multi-inquilino por inmueble) y se sincronizan las referencias.
@@ -360,6 +429,7 @@ export function upsertTenant(payload, tenantId) {
 
   const existing = tenantId ? db.prepare("SELECT * FROM tenants WHERE id = ?").get(tenantId) : null;
   const userId = payload.userId !== undefined ? payload.userId : existing?.userId || "";
+  assertTenantUniqueness(payload, tenantId, userId);
   const notificationPreference = hasCommunityCommunications(payload.authorizations)
     ? normalizeNotificationPreference(
         payload.notificationPreference ?? existing?.notificationPreference ?? "email",

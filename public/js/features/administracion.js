@@ -5,6 +5,7 @@ import {
   refreshState,
   hasPermission,
   requirePermission,
+  getCurrentUserRole,
   DEFAULT_TENANT_AUTHORIZATIONS,
 } from "../state.js";
 import {
@@ -339,6 +340,9 @@ function renderUsers() {
           render: (u) => {
             const wrap = document.createElement("div");
             wrap.className = "row-actions";
+            // Las cuentas de superadministrador solo las gestiona otra cuenta
+            // de superadministrador; el servidor lo comprueba igualmente.
+            if (u.rol === "super_admin" && getCurrentUserRole() !== "super_admin") return wrap;
             const btnEdit = iconBtn("btn-edit", "Editar", `Editar ${u.usuario}`, ICON_EDIT);
             btnEdit.addEventListener("click", () => openUserEditor(u.id));
             const btnDelete = iconBtn(
@@ -1095,14 +1099,19 @@ makeSelectSearchable(userLinkedTenantSelect, "Buscar inquilino…");
 
 function openUserEditor(id = null) {
   if (!requirePermission("admin:users")) return;
+  const puedeSuper = getCurrentUserRole() === "super_admin";
   editingUserId = id;
   userForm.reset();
   userError.textContent = "";
-  const roles = state.roles;
+  const roles = state.roles.filter((r) => puedeSuper || r.nombre !== "super_admin");
   const rolSelect = userForm.elements.rol;
   rolSelect.replaceChildren();
   roles.forEach((r) => rolSelect.add(new Option(r.nombre, r.nombre)));
   const u = state.users.find((item) => item.id === id);
+  if (u?.rol === "super_admin" && !puedeSuper) {
+    toast("Solo el superadministrador puede modificar una cuenta de superadministrador.");
+    return;
+  }
   document.querySelector("#user-dialog-title").textContent = u
     ? `Editar usuario: ${u.usuario}`
     : "Nuevo usuario";
@@ -1251,6 +1260,13 @@ userForm?.addEventListener("submit", async (event) => {
 
 async function deleteUser(id, usuario) {
   if (!requirePermission("admin:users")) return;
+  if (
+    state.users.find((user) => user.id === id)?.rol === "super_admin" &&
+    getCurrentUserRole() !== "super_admin"
+  ) {
+    toast("Solo el superadministrador puede eliminar una cuenta de superadministrador.");
+    return;
+  }
   const profiles = [
     state.owners.some((owner) => owner.userId === id) ? "propietario" : "",
     state.tenants.some((tenant) => tenant.userId === id) ? "inquilino" : "",
@@ -1471,9 +1487,12 @@ let rolesTable = null;
 
 function renderRoles() {
   if (!puedeAdministrar()) return;
+  const puedeSuper = getCurrentUserRole() === "super_admin";
+  const newRole = document.querySelector("#new-role");
+  if (newRole) newRole.hidden = !puedeSuper;
   if (!rolesTable) {
     rolesTable = createDataTable({
-      addButton: document.querySelector("#new-role"),
+      addButton: puedeSuper ? newRole : null,
       mount: document.querySelector("#roles-table"),
       searchInput: document.querySelector("#search-roles"),
       entitySingular: "rol",
@@ -1538,6 +1557,7 @@ function renderRoles() {
           render: (r) => {
             const wrap = document.createElement("div");
             wrap.className = "row-actions";
+            if (getCurrentUserRole() !== "super_admin") return wrap;
             const btnEdit = iconBtn("btn-edit", "Editar rol", `Editar rol ${r.nombre}`, ICON_EDIT);
             btnEdit.addEventListener("click", () => openRoleEditor(r.id));
             wrap.append(btnEdit);
@@ -1610,6 +1630,10 @@ function renderRolePermissions(selected = []) {
 
 function openRoleEditor(id = null) {
   if (!requirePermission("admin:roles")) return;
+  if (getCurrentUserRole() !== "super_admin") {
+    toast("Solo el superadministrador puede modificar roles.");
+    return;
+  }
   editingRoleId = id;
   const role = state.roles.find((item) => item.id === id);
   editingRoleOriginalPermissions = role ? [...role.permisos] : [];
@@ -1672,6 +1696,10 @@ roleForm?.addEventListener("submit", async (event) => {
 
 async function deleteRole(id, nombre) {
   if (!requirePermission("admin:roles")) return;
+  if (getCurrentUserRole() !== "super_admin") {
+    toast("Solo el superadministrador puede eliminar roles.");
+    return;
+  }
   if (!confirm(`¿Eliminar el rol "${nombre}"?`)) return;
   try {
     await api.deleteRole(id);
@@ -2501,6 +2529,8 @@ function renderSettings() {
   settingsForm.elements.serviceEmail.checked = s.serviceEmail === true;
   settingsForm.elements.documentosMaxSizeMb.value = s.documentosMaxSizeMb ?? 15;
   settingsForm.elements.documentosMaxArchivos.value = s.documentosMaxArchivos ?? 20;
+  settingsForm.elements.retencionArchivosBorradoMeses.value =
+    s.retencionArchivosBorradoMeses ?? 72;
   const tipos = Array.isArray(s.documentosTiposPermitidos)
     ? s.documentosTiposPermitidos
     : TIPOS_DOCUMENTO;
@@ -2669,6 +2699,12 @@ settingsForm?.addEventListener("submit", async (event) => {
         tenantAuthorizations: tenantAuthorizationsPayload(),
         documentosMaxSizeMb: numericValue(settingsForm.elements.documentosMaxSizeMb, 15, 1, 50),
         documentosMaxArchivos: numericValue(settingsForm.elements.documentosMaxArchivos, 20, 1, 50),
+        retencionArchivosBorradoMeses: numericValue(
+          settingsForm.elements.retencionArchivosBorradoMeses,
+          72,
+          12,
+          120,
+        ),
         documentosTiposPermitidos: [
           ...settingsForm.querySelectorAll('input[name="documentosTiposPermitidos"]:checked'),
         ].map((checkbox) => checkbox.value),

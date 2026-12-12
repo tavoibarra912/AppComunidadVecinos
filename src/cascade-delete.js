@@ -1316,12 +1316,15 @@ function apply(g, plan, req) {
       "DELETE FROM user_invitation_mail WHERE invitationId IN (SELECT id FROM user_invitations WHERE ownerId=?)",
     ).run(id);
     db.prepare("DELETE FROM user_invitations WHERE ownerId=?").run(id);
+    db.prepare("DELETE FROM owner_memberships WHERE ownerId=?").run(id);
     db.prepare("DELETE FROM owners WHERE id=?").run(id);
   }
   for (const id of deletedProperties) db.prepare("DELETE FROM properties WHERE id=?").run(id);
   cleanupOrphanParcels();
-  if (g.collection === "communities")
+  if (g.collection === "communities") {
+    db.prepare("DELETE FROM owner_memberships WHERE communityId=?").run(g.root.id);
     db.prepare("DELETE FROM communities WHERE id=?").run(g.root.id);
+  }
   // Update only the links participating in this plan. Do not run global repairs
   // while executing a scoped delete.
   if (g.collection === "communities")

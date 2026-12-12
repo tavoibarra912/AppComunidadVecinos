@@ -239,6 +239,7 @@ test(
     ({ db } = await import("../../src/db.js"));
     const { default: router } = await import("../../src/routes/index.js");
     const { processRecoveryMail } = await import("../../src/password-recovery.js");
+    const { processSignupMail } = await import("../../src/signup-verification.js");
     const { saveProviders } = await import("../../src/delivery-providers.js");
     saveProviders({
       smtp: {
@@ -279,9 +280,25 @@ test(
     const signup = await request("/auth/signup", {
       body: { usuario, email: EMAIL, password, aceptaPrivacidad: true },
     });
-    assert.equal(signup.status, 201);
-    assert.ok(signup.cookie);
-    assert.equal((await request("/auth/me", { cookie: signup.cookie })).status, 200);
+    assert.equal(signup.status, 202);
+    assert.equal(signup.cookie, undefined);
+    assert.match(signup.data.mensaje, /correo/i);
+    assert.equal((await request("/auth/me")).status, 401);
+
+    await processSignupMail();
+    assert.equal(messages.length, 1);
+    const verification = resetLink(messages[0].mime);
+    const verifyToken = /^#verificar=([a-f0-9]{64})$/.exec(verification.hash);
+    assert.ok(verifyToken, "El correo no contiene un token de verificación válido");
+    assert.equal(
+      (await request("/auth/signup/verify", { body: { token: verifyToken[1] } })).status,
+      200,
+    );
+    const signin = await request("/auth/signin", { body: { usuario, password } });
+    assert.equal(signin.status, 200);
+    assert.ok(signin.cookie);
+    assert.equal((await request("/auth/me", { cookie: signin.cookie })).status, 200);
+    messages.length = 0;
 
     const forgot = (email) => request("/auth/forgot-password", { body: { email } });
     const known = await forgot(EMAIL);
@@ -297,7 +314,7 @@ test(
     assert.equal(messages.length, 1);
     const delivery = db
       .prepare("SELECT outcome FROM access_audit WHERE action = ? AND resourceId = ?")
-      .get("password-recovery.mail", signup.data.id);
+      .get("password-recovery.mail", signin.data.id);
     assert.equal(delivery?.outcome, "accepted");
     assert.equal(messages[0].from, FROM);
     assert.equal(messages[0].to, EMAIL);
@@ -315,12 +332,12 @@ test(
     assert.equal(changed.status, 200);
     assert.deepEqual(changed.data, { ok: true });
     assert.equal((await resetPassword()).status, 400);
-    assert.equal((await request("/auth/me", { cookie: signup.cookie })).status, 401);
-    const signin = (password) => request("/auth/signin", { body: { usuario, password } });
-    assert.equal((await signin(password)).status, 401);
-    const session = await signin(newPassword);
+    assert.equal((await request("/auth/me", { cookie: signin.cookie })).status, 401);
+    const signinAgain = (password) => request("/auth/signin", { body: { usuario, password } });
+    assert.equal((await signinAgain(password)).status, 401);
+    const session = await signinAgain(newPassword);
     assert.equal(session.status, 200);
-    assert.equal(session.data.id, signup.data.id);
+    assert.equal(session.data.id, signin.data.id);
     assert.ok(session.cookie);
 
     const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");

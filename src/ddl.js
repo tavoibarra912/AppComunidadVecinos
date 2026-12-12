@@ -218,6 +218,24 @@ CREATE INDEX IF NOT EXISTS privacy_notice_acceptances_version
     state TEXT NOT NULL DEFAULT 'pending', createdAt INTEGER NOT NULL
   );
 
+  -- Registro abierto: la cuenta nace inactiva y solo se activa al confirmar el
+  -- email. El token se guarda hasheado y la cola evita esperar al SMTP en la
+  -- petición pública.
+  CREATE TABLE IF NOT EXISTS signup_verifications (
+    id TEXT PRIMARY KEY, userId TEXT NOT NULL, tokenHash TEXT NOT NULL,
+    email TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending'
+      CHECK(state IN ('pending','used','expired')),
+    mailState TEXT NOT NULL DEFAULT 'pending'
+      CHECK(mailState IN ('pending','sending','sent','failed')),
+    payload TEXT NOT NULL DEFAULT '', expiresAt INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL, sentAt TEXT NOT NULL DEFAULT '',
+    usedAt TEXT NOT NULL DEFAULT ''
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS signup_verifications_token
+    ON signup_verifications(tokenHash);
+  CREATE INDEX IF NOT EXISTS signup_verifications_user
+    ON signup_verifications(userId, createdAt);
+
   -- Invitaciones de activación: el token solo se guarda hasheado (SHA-256).
   -- No hay contraseñas: la persona define la suya al activar la cuenta.
   CREATE TABLE IF NOT EXISTS user_invitations (
@@ -405,6 +423,7 @@ CREATE TABLE IF NOT EXISTS meeting_election_elections (
   censusAt TEXT NOT NULL, weightUnit TEXT NOT NULL CHECK(weightUnit IN ('account','coefficient')),
   status TEXT NOT NULL CHECK(status IN ('nominations','voting','runoff_pending','closed')),
   round INTEGER NOT NULL CHECK(round BETWEEN 1 AND 2),
+  manualClose INTEGER NOT NULL DEFAULT 0,
   result TEXT, createdAt TEXT NOT NULL, closedAt TEXT,
   UNIQUE(postId, roleId),
   CHECK(termStart < termEnd AND (method <> 'absolute' OR seats = 1))

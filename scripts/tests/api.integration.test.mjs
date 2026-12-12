@@ -41,9 +41,10 @@ function client() {
 }
 before(async () => {
   const app = express();
+  app.use("/api/auth", express.json({ limit: "1mb" }));
   app.use(express.json({ limit: "60mb" }));
   app.use("/api", router);
-  app.use((error, _req, res, _next) => res.status(500).json({ error: error.message }));
+  app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: error.message }));
   server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   base = `http://127.0.0.1:${server.address().port}/api`;
@@ -98,6 +99,15 @@ test("login: cookie HttpOnly, contraseña incorrecta y origen ajeno", async () =
     (await request("/admin/settings", "PUT", {}, { Origin: "https://example.invalid" })).status,
     403,
   );
+});
+test("login: un cuerpo de más de 1 MB se rechaza antes de autenticar", async () => {
+  const request = client();
+  const response = await request("/auth/signin", "POST", {
+    usuario: "super_admin",
+    password: "incorrecta",
+    relleno: "a".repeat(1024 * 1024),
+  });
+  assert.equal(response.status, 413);
 });
 test("bootstrap: propietario e inquilino solo reciben datos de sus perfiles", async () => {
   const own = await owner("/bootstrap");
@@ -253,6 +263,87 @@ test("socios: la comunidad es obligatoria para asociados", async () => {
   assert.equal(created.status, 400, JSON.stringify(created.data));
   assert.match(created.data.error, /comunidad es obligatoria/i);
 });
+test("membresías: una persona pertenece a varias comunidades sin duplicar el DNI", async () => {
+  const dni = "22222222J";
+  db.prepare(
+    "DELETE FROM owner_memberships WHERE ownerId IN (SELECT id FROM owners WHERE dni=?)",
+  ).run(dni);
+  db.prepare("DELETE FROM owners WHERE dni=?").run(dni);
+  let id = "";
+  try {
+    const created = await admin("/owners", "POST", {
+      name: "Membresía",
+      surname: "Múltiple",
+      dni,
+      phone: "600123123",
+      email: "membresia.multiple@example.test",
+      address: "Calle de las Membresías 1",
+      city: "Madrid",
+      isMember: true,
+      communityId: "com-seed-1",
+      memberships: [
+        {
+          communityId: "com-seed-1",
+          role: "president",
+          status: "active",
+          joinedAt: "2024-01-01",
+        },
+        {
+          communityId: "com-seed-2",
+          role: "treasurer",
+          status: "inactive",
+          joinedAt: "2023-01-01",
+          leftAt: "2024-12-31",
+        },
+      ],
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    id = created.data.id;
+    assert.equal(created.data.memberships.length, 2);
+    const second = created.data.memberships.find((item) => item.communityId === "com-seed-2");
+    assert.equal(second.role, "treasurer");
+    assert.equal(second.status, "inactive");
+    assert.equal(second.leftAt, "2024-12-31");
+
+    const duplicate = await admin("/owners", "POST", {
+      name: "Otra",
+      surname: "Ficha",
+      dni,
+      phone: "600123124",
+      email: "membresia.duplicada@example.test",
+      address: "Calle Duplicada 2",
+      city: "Madrid",
+      isMember: true,
+      communityId: "com-seed-1",
+    });
+    assert.equal(duplicate.status, 409);
+
+    const updated = await admin(`/owners/${id}`, "PUT", {
+      ...created.data,
+      memberships: [created.data.memberships.find((item) => item.communityId === "com-seed-1")],
+    });
+    assert.equal(updated.status, 200, JSON.stringify(updated.data));
+    assert.equal(updated.data.memberships.length, 1);
+    const boot = await admin("/bootstrap");
+    assert.equal(
+      boot.data.owners.find((owner) => owner.id === id).memberships.length,
+      1,
+      "el bootstrap entrega las membresías guardadas",
+    );
+
+    const repeated = await admin(`/owners/${id}`, "PUT", {
+      ...updated.data,
+      memberships: [
+        { communityId: "com-seed-1", role: "member" },
+        { communityId: "com-seed-1", role: "treasurer" },
+      ],
+    });
+    assert.equal(repeated.status, 400);
+  } finally {
+    if (id) db.prepare("DELETE FROM owner_memberships WHERE ownerId=?").run(id);
+    db.prepare("DELETE FROM owners WHERE dni=?").run(dni);
+  }
+});
 test("inquilinos: varios contratos no se sobrescriben y se conserva userId", async () => {
   const payload = {
     ownerId: "own-seed-1",
@@ -265,8 +356,11 @@ test("inquilinos: varios contratos no se sobrescriben y se conserva userId", asy
     contractStart: "2020-01-01",
     contractEnd: "",
   };
-  for (const id of ["api-tenant-1", "api-tenant-2"])
-    assert.equal((await admin("/tenants", "POST", { ...payload, id })).status, 201);
+  for (const [id, documentId] of [
+    ["api-tenant-1", "11111111H"],
+    ["api-tenant-2", "77777777B"],
+  ])
+    assert.equal((await admin("/tenants", "POST", { ...payload, id, documentId })).status, 201);
   let property = (await admin("/properties/prop-seed-1")).data;
   assert.ok(property.tenantIds.includes("api-tenant-1"));
   assert.ok(property.tenantIds.includes("api-tenant-2"));
@@ -288,6 +382,34 @@ test("inquilinos: varios contratos no se sobrescriben y se conserva userId", asy
   property = (await admin("/properties/prop-seed-1")).data;
   assert.ok(!property.tenantIds.includes("api-tenant-2"));
   assert.ok(property.tenantIds.includes("api-tenant-1"));
+});
+test("inquilinos: el alta directa rechaza documento repetido y contrato vigente en otro inmueble", async () => {
+  const duplicate = await admin("/tenants", "POST", {
+    ownerId: "own-seed-1",
+    propertyId: "prop-seed-1",
+    name: "Duplicado",
+    surname: "Mismo Inmueble",
+    documentId: "11111111H",
+    phone: "600000002",
+    email: "duplicado.mismo@example.test",
+    contractStart: "2026-01-01",
+  });
+  assert.equal(duplicate.status, 409, JSON.stringify(duplicate.data));
+  assert.match(duplicate.data.error, /documento 11111111H/i);
+
+  const otherProperty = (await admin("/properties/prop-seed-2")).data;
+  const elsewhere = await admin("/tenants", "POST", {
+    ownerId: otherProperty.ownerIds[0],
+    propertyId: "prop-seed-2",
+    name: "Duplicado",
+    surname: "Otro Inmueble",
+    documentId: "11111111H",
+    phone: "600000003",
+    email: "duplicado.otro@example.test",
+    contractStart: "2026-01-01",
+  });
+  assert.equal(elsewhere.status, 409, JSON.stringify(elsewhere.data));
+  assert.match(elsewhere.data.error, /otro inmueble/i);
 });
 test("inmuebles: coeficiente obligatorio y referencia catastral única", async () => {
   const property = (await admin("/properties/prop-seed-2")).data;
@@ -393,6 +515,37 @@ test("inmuebles: el guardado ajusta el residuo de redondeo de los coeficientes",
     for (const communityId of ["com-coef-adjust", "com-coef-gap"])
       db.prepare("DELETE FROM properties WHERE communityId = ?").run(communityId);
     db.prepare("DELETE FROM communities WHERE id IN ('com-coef-adjust','com-coef-gap')").run();
+  }
+});
+test("inmuebles: el censo de una LPH no admite una suma superior al 100 %", async () => {
+  db.prepare(
+    "INSERT INTO communities(id,name,nif) VALUES('com-coef-over','Comunidad Exceso','H00000003')",
+  ).run();
+  db.prepare(
+    "INSERT INTO owners(id,name,surname,documentType,dni,communityId) VALUES('own-coef-over','Ana','Exceso','DNI','00000000T','com-coef-over')",
+  ).run();
+  db.prepare(
+    "INSERT INTO properties(id,communityId,communityName,plot,propertyType,address,city,ownerIds,ownerPercentages,participationCoef) VALUES('prop-over-a','com-coef-over','Comunidad Exceso','A','vivienda','Calle A 1','Madrid','[\"own-coef-over\"]','{\"own-coef-over\":100}','50.0000'),('prop-over-b','com-coef-over','Comunidad Exceso','B','vivienda','Calle B 1','Madrid','[\"own-coef-over\"]','{\"own-coef-over\":100}','50.0000')",
+  ).run();
+  try {
+    // Un censo incompleto se puede seguir guardando (carga incremental).
+    const property = (await admin("/properties/prop-over-a")).data;
+    const lowered = await admin("/properties/prop-over-a", "PUT", {
+      ...property,
+      participationCoef: "40",
+    });
+    assert.equal(lowered.status, 200, JSON.stringify(lowered.data));
+    // Pasar de 50 % + 50 % a 70 % + 50 % (120 %) se rechaza.
+    const excess = await admin("/properties/prop-over-a", "PUT", {
+      ...lowered.data,
+      participationCoef: "70",
+    });
+    assert.equal(excess.status, 400, JSON.stringify(excess.data));
+    assert.match(excess.data.error, /superar 100 %/);
+  } finally {
+    db.prepare("DELETE FROM properties WHERE communityId='com-coef-over'").run();
+    db.prepare("DELETE FROM owners WHERE id='own-coef-over'").run();
+    db.prepare("DELETE FROM communities WHERE id='com-coef-over'").run();
   }
 });
 test("inmuebles: titularidad N:M y contratos dentro de su comunidad", async () => {
@@ -1589,7 +1742,7 @@ test("la API rechaza perfiles inexistentes, listas inválidas y aprobaciones sin
   assert.equal((await admin("/owners/own-seed-1", "PUT", { ...payload, documents })).status, 400);
 });
 
-test("registro nuevo: sesión propia sin perfiles ni comunidades de otra cuenta", async () => {
+test("registro nuevo: cuenta inactiva hasta verificar y sesión propia sin perfiles ajenos", async () => {
   const request = client();
   const created = await request("/auth/signup", "POST", {
     nombre: "Usuario",
@@ -1599,15 +1752,44 @@ test("registro nuevo: sesión propia sin perfiles ni comunidades de otra cuenta"
     password: "initial-password",
     aceptaPrivacidad: true,
   });
-  assert.equal(created.status, 201);
+  assert.equal(created.status, 202);
+  assert.equal(created.cookie, null);
+  const pending = db
+    .prepare("SELECT * FROM users WHERE LOWER(email)='fresh-account@example.test'")
+    .get();
+  assert.equal(pending.activo, 0);
+  assert.equal(pending.emailVerified, 0);
+  assert.equal(
+    (
+      await request("/auth/signin", "POST", {
+        usuario: "fresh-account",
+        password: "initial-password",
+      })
+    ).status,
+    401,
+  );
+
+  const { unseal } = await import("../../src/delivery-providers.js");
+  const { verifySignup } = await import("../../src/signup-verification.js");
+  const verification = db
+    .prepare("SELECT * FROM signup_verifications WHERE userId=? ORDER BY createdAt DESC")
+    .get(pending.id);
+  const payload = JSON.parse(unseal(verification.payload));
+  const token = /#verificar=([a-f0-9]{64})/.exec(payload.url)[1];
+  verifySignup({ token, req: {} });
+  const signed = await request("/auth/signin", "POST", {
+    usuario: "fresh-account",
+    password: "initial-password",
+  });
+  assert.equal(signed.status, 200);
   const bootstrap = (await request("/bootstrap")).data;
-  assert.equal(bootstrap.currentUser.id, created.data.id);
+  assert.equal(bootstrap.currentUser.id, signed.data.id);
   assert.deepEqual(bootstrap.owners, []);
   assert.deepEqual(bootstrap.tenants, []);
   assert.deepEqual(bootstrap.communities, []);
   assert.deepEqual(
     bootstrap.users.map((user) => user.id),
-    [created.data.id],
+    [signed.data.id],
   );
 });
 
@@ -1669,6 +1851,8 @@ test("configuración: valida rangos y tipos antes de guardar", async () => {
   for (const [payload, pattern] of [
     [{ documentosMaxSizeMb: 0 }, /1 y 50 MB/],
     [{ documentosMaxArchivos: 51 }, /máximo de archivos/],
+    [{ retencionArchivosBorradoMeses: 11 }, /12 y 120 meses/],
+    [{ retencionArchivosBorradoMeses: 121 }, /12 y 120 meses/],
     [{ duracionSesionHoras: 0 }, /duración de la sesión/],
     [{ otpExpiraMinutos: 0 }, /expiración del código OTP/],
     [{ filasPorPagina: 7 }, /5, 10, 25 o 50/],
@@ -1684,6 +1868,7 @@ test("configuración: valida rangos y tipos antes de guardar", async () => {
   }
   const settings = await admin("/admin/settings");
   assert.equal(settings.data.documentosMaxArchivos, 20);
+  assert.equal(settings.data.retencionArchivosBorradoMeses, 72);
   assert.equal(settings.data.duracionSesionHoras, 8);
   assert.equal(settings.data.nombreAsociacion, "Asociación de Propietarios");
 });
@@ -2103,12 +2288,24 @@ test("biblioteca documental: carpetas, duplicados, mudanza y borrado en cascada"
   // El documento que quedó en la raíz se elimina aparte.
   assert.equal((await admin(`/documents/${rootDocument.data[0].id}`, "DELETE")).status, 200);
   assert.deepEqual(readdirSync(UPLOADS_DIR).sort(), before);
-  assert.equal(
+    assert.equal(
     (await admin("/documents?entityType=community&entityId=com-seed-1")).data.documents.length,
     0,
   );
 });
 
+test("biblioteca documental: una carpeta vacía se borra sin confirmación", async () => {
+  const folder = await admin("/documents/folders", "POST", {
+    entityType: "community",
+    entityId: "com-seed-1",
+    name: "Vacía sin confirmación",
+  });
+  assert.equal(folder.status, 201, JSON.stringify(folder.data));
+  const deleted = await admin(`/documents/folders/${folder.data.id}`, "DELETE");
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.data));
+  assert.equal(deleted.data.deletedFolders, 1);
+  assert.equal(deleted.data.deletedDocuments, 0);
+});
 test("biblioteca documental: cinco niveles como máximo", async () => {
   const target = { entityType: "property", entityId: "prop-seed-1" };
   let parentId = "";
@@ -2437,7 +2634,7 @@ test("F03 · inquilino: contrato finalizado o futuro no da acceso a la comunidad
       propertyId: "prop-seed-4",
       name: "Inquilino",
       surname: "Segundo Vigente",
-      documentId: "12345678Z",
+      documentId: "87654321X",
       phone: "600000000",
       email: "segundo.vigente@example.test",
       contractStart: "2026-01-01",
@@ -2596,7 +2793,7 @@ test("F06 · editar un propietario en una comunidad no altera sus vínculos en o
       propertyId: "prop-seed-6",
       name: "Inquilino",
       surname: "Comunidad B",
-      documentId: "12345678Z",
+      documentId: "12344321Z",
       phone: "600000001",
       email: "inquilino.b@example.test",
       contractStart: "2026-01-01",
@@ -3222,7 +3419,9 @@ test("parcelas: un fallo a mitad del traslado revierte comunidad, referencia y p
     });
     assert.equal(failed.status, 500, JSON.stringify(failed.data));
     const after = db
-      .prepare("SELECT communityId,cadastralRef,parcelId FROM properties WHERE id='prop-parcel-rollback'")
+      .prepare(
+        "SELECT communityId,cadastralRef,parcelId FROM properties WHERE id='prop-parcel-rollback'",
+      )
       .get();
     assert.equal(after.communityId, "com-parcel-rollback");
     assert.equal(after.cadastralRef, "06011A012002450000QE");
@@ -3230,7 +3429,9 @@ test("parcelas: un fallo a mitad del traslado revierte comunidad, referencia y p
     assert.ok(db.prepare("SELECT 1 FROM parcels WHERE id=?").get(located.data.parcelId));
     assert.equal(
       db
-        .prepare("SELECT COUNT(*) AS n FROM parcels WHERE communityId='com-seed-2' AND cadastralRef=?")
+        .prepare(
+          "SELECT COUNT(*) AS n FROM parcels WHERE communityId='com-seed-2' AND cadastralRef=?",
+        )
         .get("06011A012002450000QE").n,
       0,
       "el fallo no deja una parcela en la comunidad destino",

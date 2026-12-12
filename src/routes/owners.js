@@ -27,6 +27,7 @@ import { avisarCambioOwner } from "../avisos-cambios.js";
 import { normalizeNotificationPreference } from "../../public/js/notification-channels.js";
 import { registerCascadeRoutes } from "../cascade-delete.js";
 import { removeEntityFiles } from "./documents.js";
+import { listOwnerMemberships, prepareOwnerMemberships } from "../owner-memberships.js";
 
 const router = Router();
 registerCascadeRoutes(router, "owners");
@@ -68,7 +69,7 @@ function validateOwnerData(data) {
 
 function findOwner(id) {
   const row = db.prepare("SELECT * FROM owners WHERE id = ?").get(id);
-  return row ? ownerFromRow(row) : null;
+  return row ? { ...ownerFromRow(row), memberships: listOwnerMemberships(id) } : null;
 }
 
 /** Campos LPH que no dependen del inmueble: se normalizan antes de guardar. */
@@ -92,7 +93,12 @@ function ownerLphFields(data, existing = {}) {
 }
 
 router.get("/", (req, res) => {
-  res.json(db.prepare("SELECT * FROM owners ORDER BY surname, name").all().map(ownerFromRow));
+  res.json(
+    db
+      .prepare("SELECT * FROM owners ORDER BY surname, name")
+      .all()
+      .map((row) => ({ ...ownerFromRow(row), memberships: listOwnerMemberships(row.id) })),
+  );
 });
 
 router.get("/:id", (req, res) => {
@@ -129,6 +135,7 @@ router.post("/", (req, res) => {
 
   db.exec("BEGIN");
   try {
+    const saveMemberships = prepareOwnerMemberships(data, id, req.user);
     const saveShares = prepareOwnerPropertyShares(data, id, req.user);
     db.prepare(
       `INSERT INTO owners (id, name, surname, documentType, dni, isMember, communityId, communityName,
@@ -171,6 +178,7 @@ router.post("/", (req, res) => {
         ? [data.propertyId]
         : [];
     propertyIds.forEach((propertyId) => applyOwnerPropertyLink(id, propertyId));
+    saveMemberships();
     saveShares();
     db.exec("COMMIT");
   } catch (error) {
@@ -218,6 +226,7 @@ router.put(
     const membership = ownerCommunityFor(data, existing);
     db.exec("SAVEPOINT entity_update");
     try {
+      const saveMemberships = prepareOwnerMemberships(data, existing.id, req.user);
       const saveShares = prepareOwnerPropertyShares(data, existing.id, req.user);
       db.prepare(
         `UPDATE owners SET name = ?, surname = ?, documentType = ?, dni = ?, isMember = ?,
@@ -263,6 +272,7 @@ router.put(
       if (propertyIds) {
         syncOwnerProperties(existing.id, propertyIds);
       }
+      saveMemberships();
       saveShares();
       db.exec("RELEASE entity_update");
     } catch (error) {
@@ -367,6 +377,7 @@ function deleteOwnerNormal(req, res) {
     db.prepare("DELETE FROM owner_notifications WHERE ownerId = ?").run(existing.id);
     db.prepare("DELETE FROM admin_emails WHERE ownerId = ?").run(existing.id);
     removeEntityFiles("owner", existing.id);
+    db.prepare("DELETE FROM owner_memberships WHERE ownerId = ?").run(existing.id);
     db.prepare("DELETE FROM owners WHERE id = ?").run(existing.id);
     db.exec("COMMIT");
   } catch (error) {

@@ -10,6 +10,7 @@ import {
   hideLoginScreen,
   showRecoveryFromLink,
   showActivationFromLink,
+  showVerificationFromLink,
 } from "./features/auth.js";
 import { applyRoleUI, handleRouting, renderUserSelector } from "./features/navigation.js";
 import { renderHomeDashboard } from "./features/home.js";
@@ -123,6 +124,7 @@ async function boot() {
   });
 
   if (showActivationFromLink()) return;
+  if (showVerificationFromLink()) return;
   if (showRecoveryFromLink()) return;
   showLoginView("signin");
   try {

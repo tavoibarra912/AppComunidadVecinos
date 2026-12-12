@@ -1,5 +1,5 @@
 import { refreshExportControls } from "../export-client.js";
-import { state, ROLE_LABELS, getCurrentUser, hasPermission } from "../state.js";
+import { state, ROLE_LABELS, getCurrentUser, hasPermission, refreshState } from "../state.js";
 
 import { accountView } from "../account-view.js";
 import { renderHomeDashboard } from "./home.js";
@@ -9,6 +9,31 @@ import { feeNavigation } from "./fees.js";
 import { updateOwnerInboxBadge } from "./notificaciones.js";
 import "./auth.js";
 import { effectiveBrand, readInjectedBrand } from "../brand.js";
+
+// Aviso de refresco: sustituir el contenido de la pantalla rompía las tablas
+// (el motor conserva sus nodos y quedaban desconectados con «Cargando…»).
+// Ahora el aviso es flotante y el contenido se repinta cuando llegan los datos.
+const refreshIndicator = document.querySelector("#app-refresh");
+let routeRefresh = null;
+let lastRenderedRoute = null;
+
+function setRefreshIndicator(active) {
+  if (refreshIndicator) refreshIndicator.hidden = !active;
+}
+
+function refreshRouteData() {
+  if (routeRefresh) return routeRefresh;
+  setRefreshIndicator(true);
+  routeRefresh = refreshState()
+    .catch((error) =>
+      console.error("[navigation] No se pudieron refrescar los datos:", error?.message || error),
+    )
+    .finally(() => {
+      routeRefresh = null;
+      setRefreshIndicator(false);
+    });
+  return routeRefresh;
+}
 
 // ==========================================
 // CODE-SPLITTING — lazy load por ruta
@@ -477,6 +502,12 @@ export async function handleRouting({ refreshHelp = false, focusHelp = false } =
   const route = getRouteFromPath(path);
   const isOwner = state.activeRole === "owner";
   const commSection = communicationSection();
+
+  // Al abrir una pantalla distinta se refrescan los datos compartidos. El
+  // arranque ya acaba de cargarlos, así que no se repite dentro de 2 segundos.
+  const routeChanged = route !== lastRenderedRoute;
+  lastRenderedRoute = route;
+  if (routeChanged && Date.now() - Date.parse(state.loadedAt || "") > 2000) refreshRouteData();
 
   if (route === "ayuda" && hasHelpSession()) {
     const section = getSec("ayuda");

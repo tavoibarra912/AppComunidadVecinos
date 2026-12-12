@@ -2,11 +2,28 @@ import { db, getSettings } from "./db.js";
 import { materialize, postById, canRead, phase, getPreferences } from "./communication-store.js";
 import { sendMessage, destination } from "./delivery-providers.js";
 import { processRecoveryMail, recoverInterruptedMail } from "./password-recovery.js";
+import { processSignupMail, recoverInterruptedSignupMail } from "./signup-verification.js";
 import { textosActuales, aplicarPlantilla, nombrePlataforma } from "./textos-envio.js";
 import { processFeeNotifications, recoverFeeMail } from "./fee-worker.js";
 import { processInvitationMail, recoverInterruptedInvitations } from "./invitations.js";
+import { purgeExpiredCascadeArchives } from "./archive-retention.js";
 
 let running = false;
+let archiveRetentionDay = "";
+
+function runArchiveRetention() {
+  if (process.env.NODE_ENV === "test") return;
+  const day = new Date().toISOString().slice(0, 10);
+  if (day === archiveRetentionDay) return;
+  archiveRetentionDay = day;
+  try {
+    const result = purgeExpiredCascadeArchives();
+    if (result.purged)
+      console.log(`[archive-retention] ${result.purged} archivo(s) de borrado purgado(s).`);
+  } catch (error) {
+    console.error("[archive-retention]", error.message);
+  }
+}
 export async function processCommunications(send = sendMessage) {
   if (running) return;
   running = true;
@@ -105,12 +122,15 @@ export function startCommunicationWorker() {
   recoverFeeMail();
   recoverInterruptedMail();
   recoverInterruptedInvitations();
+  recoverInterruptedSignupMail();
   // Un envío interrumpido puede haber sido aceptado: no se reenvía automáticamente.
   db.prepare(
     "UPDATE communication_outbox SET state='uncertain',error='El servidor se reinició durante el envío. Revisa el proveedor antes de reintentar.' WHERE state='sending'",
   ).run();
-  const tick = () =>
-    processRecoveryMail()
+  const tick = () => {
+    runArchiveRetention();
+    return processRecoveryMail()
+      .then(() => processSignupMail())
       .then(() => processInvitationMail())
       .then(() => processCommunications())
       .then(() => processFeeNotifications())
@@ -120,6 +140,7 @@ export function startCommunicationWorker() {
           error.status ? error.message : "No se pudo procesar la cola de comunicaciones.",
         ),
       );
+  };
   tick();
   const timer = setInterval(tick, 30000);
   timer.unref();

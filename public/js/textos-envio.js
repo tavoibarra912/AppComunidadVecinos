@@ -17,6 +17,9 @@ export const TEXTOS_DEFECTO = {
   emailInvitacionAsunto: "Activá tu cuenta en {{plataforma}}",
   emailInvitacionTexto:
     "Hola {{nombre}}:\n\nTe invitaron a activar tu cuenta de {{perfil}} en {{plataforma}}{{comunidad}}.\n\nTu usuario es: {{usuario}}\n\nDefine tu propia contraseña y completa tus datos desde este enlace (válido durante {{horas}} horas y para un solo uso):\n\n{{enlace}}\n\nEste mensaje no contiene ninguna contraseña.\n\nSoporte: {{soporte}}\n\nSi no esperabas esta invitación, ignora este correo.",
+  emailVerificacionAsunto: "Verifica tu cuenta en {{plataforma}}",
+  emailVerificacionTexto:
+    "Hola {{nombre}}:\n\nHas creado una cuenta en {{plataforma}} con el usuario {{usuario}}. Para activarla, abre este enlace (válido durante {{horas}} horas y para un solo uso):\n\n{{enlace}}\n\nSi no creaste esta cuenta, ignora este correo y no se activará.",
   smsInvitacion:
     "{{plataforma}}: activa tu cuenta (usuario {{usuario}}) en {{enlace}} — caduca en {{horas}} h. Soporte: {{soporte}}",
   whatsappInvitacion:
