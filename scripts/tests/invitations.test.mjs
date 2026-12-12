@@ -646,6 +646,112 @@ test("cuenta activa: la invitación actualiza sus datos sin crear un enlace", ()
   );
 });
 
+test("apropiación de cuenta: user:invite no cambia el email ni el usuario de una cuenta activa", async () => {
+  const persona = person();
+  const created = invite({ actor: ca1, property: propertyA, data: { persona } });
+  const userId = created.invitation.userId;
+  const original = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  const token = tokenFor(latestInvitation(userId));
+  await emailCode(token);
+  activateInvitation({ token, data: activationData(persona), req: {} });
+
+  // El administrador de comunidad solo tiene user:invite. Aunque conozca el
+  // documento y el email de la cuenta, la invitación no puede tocar la cuenta.
+  const attackerEmail = `intento-apropiacion-${Date.now()}@example.test`;
+  const changed = invite({
+    actor: ca1,
+    property: propertyA,
+    data: {
+      persona: { ...persona, nombre: "Nombre de la ficha", email: attackerEmail },
+    },
+  });
+  assert.equal(changed.actualizado, true);
+  assert.equal(changed.cuentaActualizada, false);
+  assert.equal(changed.invitation, null);
+  const account = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  assert.equal(account.email, persona.email, "el email de la cuenta no cambia");
+  assert.equal(account.usuario, original.usuario, "el usuario de la cuenta no cambia");
+  assert.equal(account.nombre, original.nombre, "el nombre de la cuenta no cambia");
+  assert.equal(account.phone, original.phone, "el teléfono de la cuenta no cambia");
+  const owner = db.prepare("SELECT * FROM owners WHERE id=?").get(created.invitation.ownerId);
+  assert.equal(owner.email, attackerEmail, "la ficha sí se actualiza");
+  assert.equal(owner.name, "Nombre de la ficha");
+  assert.equal(owner.userId, userId);
+
+  // Con admin:users la misma invitación sí puede corregir los datos de la cuenta.
+  const adminEmail = `cuenta-corregida-${Date.now()}@example.test`;
+  const byAdmin = invite({
+    actor: superAdmin,
+    data: { persona: { ...persona, nombre: "Nombre de la cuenta", email: adminEmail } },
+  });
+  assert.equal(byAdmin.cuentaActualizada, true);
+  const corrected = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  assert.equal(corrected.email, adminEmail);
+  assert.equal(corrected.nombre, "Nombre de la cuenta");
+});
+
+test("flujos completos: alta nueva con perfil propietario, inquilino y ambos", async (t) => {
+  for (const profile of ["propietario", "inquilino", "ambos"]) {
+    await t.test(`perfil ${profile}`, async () => {
+      const persona = person();
+      const created = invite({ profile, property: propertyA, data: { persona } });
+      const user = userByEmail(persona.email);
+      assert.ok(user, "la invitación crea la cuenta");
+      assert.equal(user.passwordHash, "", "la cuenta nace sin contraseña");
+      assert.equal(created.invitation.perfil, profile);
+      assert.equal(created.invitation.state, "pending");
+
+      const ownerCount = () =>
+        db.prepare("SELECT COUNT(*) AS total FROM owners WHERE userId=?").get(user.id).total;
+      const tenantCount = () =>
+        db.prepare("SELECT COUNT(*) AS total FROM tenants WHERE userId=?").get(user.id).total;
+      assert.equal(ownerCount(), profile === "inquilino" ? 0 : 1);
+      assert.equal(tenantCount(), profile === "propietario" ? 0 : 1);
+
+      const token = tokenFor(latestInvitation(user.id));
+      await emailCode(token);
+      const { user: activated } = activateInvitation({
+        token,
+        data: activationData(persona),
+        req: {},
+      });
+      assert.equal(activated.id, user.id);
+      assert.equal(verifyPassword("clave-segura-123", activated.passwordHash), true);
+      assert.equal(
+        db.prepare("SELECT state FROM user_invitations WHERE id=?").get(created.invitation.id)
+          .state,
+        "used",
+      );
+      assert.equal(
+        db.prepare("SELECT COUNT(*) AS total FROM users WHERE LOWER(email)=?").get(persona.email)
+          .total,
+        1,
+        "una sola cuenta por email",
+      );
+      assert.equal(ownerCount(), profile === "inquilino" ? 0 : 1);
+      assert.equal(tenantCount(), profile === "propietario" ? 0 : 1);
+      assert.equal(
+        db
+          .prepare("SELECT COUNT(*) AS total FROM owners WHERE UPPER(dni)=UPPER(?)")
+          .get(persona.documento).total,
+        profile === "inquilino" ? 0 : 1,
+        "una sola ficha de propietario por documento",
+      );
+      assert.equal(
+        db
+          .prepare("SELECT COUNT(*) AS total FROM tenants WHERE UPPER(documentId)=UPPER(?)")
+          .get(persona.documento).total,
+        profile === "propietario" ? 0 : 1,
+        "una sola ficha de inquilino por documento",
+      );
+      for (const row of db.prepare("SELECT userId FROM owners WHERE userId=?").all(user.id))
+        assert.equal(row.userId, user.id);
+      for (const row of db.prepare("SELECT userId FROM tenants WHERE userId=?").all(user.id))
+        assert.equal(row.userId, user.id);
+    });
+  }
+});
+
 test("un usuario no puede quedar vinculado a dos inquilinos", () => {
   const persona = person();
   const first = invite({ profile: "inquilino", property: propertyA, data: { persona } });

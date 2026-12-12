@@ -402,7 +402,15 @@ function assertContactNotTaken(person, existingUser = null) {
     throw fail("Ese teléfono móvil ya está asociado a otra persona.", 409);
 }
 
-function updateInvitedUser(existing, person) {
+// Una cuenta con contraseña ya es la identidad de la persona. Con user:invite
+// solo se actualizan sus fichas: cambiar el email, el usuario u otro dato de la
+// cuenta exige admin:users y evita que una invitación se apropie de otra cuenta.
+function canUpdateAccount(actor, user) {
+  return !user?.passwordHash || allowed(actor, "admin:users", user.id);
+}
+
+function updateInvitedUser(existing, person, actor = null) {
+  if (!canUpdateAccount(actor, existing)) return existing;
   if (person.email && uniqueValue("email")) {
     const other = db
       .prepare("SELECT id FROM users WHERE LOWER(email)=? AND id<>?")
@@ -438,7 +446,7 @@ function updateInvitedUser(existing, person) {
   );
 }
 
-function findOrCreateInvitedUser(person) {
+function findOrCreateInvitedUser(person, actor = null) {
   const existing = findInvitedUser(person);
   if (existing) {
     if (!existing.activo) throw fail("La cuenta asociada a ese email está desactivada.", 409);
@@ -447,7 +455,7 @@ function findOrCreateInvitedUser(person) {
     if (existing.rol !== "user")
       throw fail("Ese email pertenece a una cuenta de administración.", 409);
     assertFichaLinks(existing, person.documento);
-    updateInvitedUser(existing, person);
+    updateInvitedUser(existing, person, actor);
     return db.prepare("SELECT * FROM users WHERE id=?").get(existing.id);
   }
   const id = crypto.randomUUID();
@@ -1083,7 +1091,7 @@ export function createInvitation({ actor, data = {}, req }) {
   let user = null;
   db.exec("BEGIN IMMEDIATE");
   try {
-    user = findOrCreateInvitedUser(person);
+    user = findOrCreateInvitedUser(person, actor);
     const owner =
       profile === "propietario" || profile === "ambos"
         ? findOrCreateOwner(
@@ -1164,20 +1172,23 @@ export function createInvitation({ actor, data = {}, req }) {
     throw error;
   }
   if (accountActive) {
+    const cuentaActualizada = canUpdateAccount(actor, user);
     recordAudit({
       actor,
       action: "invitation.person-updated",
       resourceType: "user",
       resourceId: user.id,
       req,
-      details: { perfil: profile, userId: user.id, communityId },
+      details: { perfil: profile, userId: user.id, communityId, cuentaActualizada },
     });
     return {
       actualizado: true,
+      cuentaActualizada,
       invitation: null,
       userId: user.id,
-      mensaje:
-        "La persona ya tiene una cuenta activa. Se actualizaron sus datos y sus fichas; no se envió una invitación. Si olvidó su contraseña, puede usar la recuperación.",
+      mensaje: cuentaActualizada
+        ? "La persona ya tiene una cuenta activa. Se actualizaron sus datos y sus fichas; no se envió una invitación. Si olvidó su contraseña, puede usar la recuperación."
+        : "La persona ya tiene una cuenta activa. Se actualizaron sus fichas; la cuenta no cambió porque modificar sus datos de acceso exige admin:users. Si olvidó su contraseña, puede usar la recuperación.",
     };
   }
   recordAudit({
