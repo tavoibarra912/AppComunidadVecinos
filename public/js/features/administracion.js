@@ -2498,6 +2498,10 @@ function renderSettings() {
   settingsForm.elements.telefonoContacto.value = s.telefonoContacto || "";
   settingsForm.elements.permitirRegistro.checked = s.permitirRegistro !== false;
   settingsForm.elements.permitirRecuperacion.checked = s.permitirRecuperacion !== false;
+  const unicos = Array.isArray(s.valoresUnicos) ? s.valoresUnicos : ["email", "dni", "usuario"];
+  settingsForm.elements.valorUnicoEmail.checked = unicos.includes("email");
+  settingsForm.elements.valorUnicoDni.checked = unicos.includes("dni");
+  settingsForm.elements.valorUnicoUsuario.checked = unicos.includes("usuario");
   settingsForm.elements.duracionSesionHoras.value = s.duracionSesionHoras ?? 8;
   settingsForm.elements.otpExpiraMinutos.value = s.otpExpiraMinutos ?? 10;
   settingsForm.elements.otpReenvioSegundos.value = s.otpReenvioSegundos ?? 60;
@@ -2659,6 +2663,13 @@ settingsForm?.addEventListener("submit", async (event) => {
         telefonoContacto: settingsForm.elements.telefonoContacto.value.trim(),
         permitirRegistro: settingsForm.elements.permitirRegistro.checked,
         permitirRecuperacion: settingsForm.elements.permitirRecuperacion.checked,
+        valoresUnicos: [
+          ["email", settingsForm.elements.valorUnicoEmail.checked],
+          ["dni", settingsForm.elements.valorUnicoDni.checked],
+          ["usuario", settingsForm.elements.valorUnicoUsuario.checked],
+        ]
+          .filter(([, checked]) => checked)
+          .map(([field]) => field),
         duracionSesionHoras: numericValue(settingsForm.elements.duracionSesionHoras, 8, 1, 720),
         otpExpiraMinutos: numericValue(settingsForm.elements.otpExpiraMinutos, 10, 1, 60),
         otpReenvioSegundos: numericValue(settingsForm.elements.otpReenvioSegundos, 60, 10, 600),

@@ -11,6 +11,7 @@ import {
   normalizeInvitationProfile,
 } from "./invitations.js";
 import { detectDocumentType } from "../public/js/utils.js";
+import { uniqueValue } from "./identity.js";
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const text = (value, max = 300) =>
@@ -342,7 +343,9 @@ function mergeDuplicates(rows) {
   const groups = new Map();
   const output = [];
   for (const row of rows) {
-    const key = row.documento.toUpperCase();
+    // Con el DNI configurado como no único, dos personas pueden compartirlo:
+    // no se fusionan filas distintas por documento.
+    const key = uniqueValue("dni") ? row.documento.toUpperCase() : "";
     if (!key) {
       output.push(row);
       continue;
@@ -387,7 +390,10 @@ function mergeDuplicates(rows) {
       );
     if (group.perfil === "inquilino" && !tenantPropertyId)
       errors.push("Indicá el inmueble del inquilino.");
-    if ((group.perfil === "propietario" || group.perfil === "ambos") && !group.ownerPropertyIds.length)
+    if (
+      (group.perfil === "propietario" || group.perfil === "ambos") &&
+      !group.ownerPropertyIds.length
+    )
       errors.push("Indicá al menos un inmueble del propietario.");
     return {
       ...group,
@@ -401,21 +407,27 @@ function mergeDuplicates(rows) {
 }
 
 function assertUniqueAccounts(rows) {
-  const byEmail = new Map();
-  const byDocument = new Map();
+  const byEmail = uniqueValue("email") ? new Map() : null;
+  const byDocument = uniqueValue("dni") ? new Map() : null;
   for (const row of rows) {
-    if (!row.email) continue;
-    const key = lower(row.email);
-    const previous = byEmail.get(key);
-    if (previous && previous.documento.toUpperCase() !== row.documento.toUpperCase()) {
-      const message = "El mismo email aparece con documentos distintos en el archivo.";
-      previous.errors.push(message);
-      row.errors.push(message);
-    } else byEmail.set(key, row);
+    if (byEmail && row.email) {
+      const key = lower(row.email);
+      const previous = byEmail.get(key);
+      if (previous && previous.documento.toUpperCase() !== row.documento.toUpperCase()) {
+        const message = "El mismo email aparece con documentos distintos en el archivo.";
+        previous.errors.push(message);
+        row.errors.push(message);
+      } else byEmail.set(key, row);
+    }
     const document = row.documento.toUpperCase();
-    if (!document) continue;
+    if (!byDocument || !document) continue;
     const other = byDocument.get(document);
-    if (other && lower(other.email) && lower(row.email) && lower(other.email) !== lower(row.email)) {
+    if (
+      other &&
+      lower(other.email) &&
+      lower(row.email) &&
+      lower(other.email) !== lower(row.email)
+    ) {
       const message = "El mismo documento aparece con emails distintos en el archivo.";
       other.errors.push(message);
       row.errors.push(message);
@@ -442,9 +454,9 @@ function classify(actor, row) {
       return row;
     }
     if (user.passwordHash) {
-      row.accion = "error";
+      row.accion = "vincular";
       row.detalle =
-        "Ya existe una cuenta activa con ese email. Usá «Olvidé mi contraseña» o vinculá la ficha desde Admin → Usuarios.";
+        "La cuenta está activa: se actualizan sus datos y sus fichas; no se crea una invitación.";
       return row;
     }
     if (user.rol !== "user") {
@@ -458,8 +470,8 @@ function classify(actor, row) {
       )
       .get(user.id);
     if (pending) {
-      row.accion = "omitir";
-      row.detalle = "La cuenta ya tiene una invitación pendiente. Reenviala desde la pestaña Invitaciones.";
+      row.accion = "vincular";
+      row.detalle = "Se actualizan los datos y se reemplaza la invitación pendiente por una nueva.";
       return row;
     }
   }
@@ -575,9 +587,12 @@ export async function confirmImport({ actor, batchId, req }) {
         req,
       });
       results.push(
-        outcome(row, "creada", "Invitación creada y encolada.", {
-          invitationId: created.invitation.id,
-        }),
+        outcome(
+          row,
+          created.actualizado ? "actualizada" : "creada",
+          created.actualizado ? created.mensaje : "Invitación creada y encolada.",
+          created.invitation ? { invitationId: created.invitation.id } : {},
+        ),
       );
     } catch (error) {
       results.push(outcome(row, "error", error.message || "No se pudo crear la invitación."));
@@ -586,6 +601,7 @@ export async function confirmImport({ actor, batchId, req }) {
   const summary = {
     total: results.length,
     creadas: results.filter((row) => row.estado === "creada").length,
+    actualizadas: results.filter((row) => row.estado === "actualizada").length,
     fallidas: results.filter((row) => row.estado === "error").length,
     omitidas: results.filter((row) => row.estado === "omitida").length,
   };

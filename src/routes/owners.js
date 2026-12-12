@@ -10,6 +10,7 @@ import {
   listRoles,
   ownerFromRow,
 } from "../db.js";
+import { uniqueValue } from "../identity.js";
 import { missingRequiredDocuments } from "../document-requirements.js";
 import {
   applyOwnerPropertyLink,
@@ -124,7 +125,10 @@ router.post("/", (req, res) => {
     return res
       .status(400)
       .json({ error: `Faltan documentos obligatorios: ${missingDocs.join(", ")}.` });
-  if (db.prepare("SELECT id FROM owners WHERE UPPER(dni) = UPPER(?)").get(String(data.dni))) {
+  if (
+    uniqueValue("dni") &&
+    db.prepare("SELECT id FROM owners WHERE UPPER(dni) = UPPER(?)").get(String(data.dni))
+  ) {
     return res
       .status(409)
       .json({ error: "Ya existe otro propietario registrado con ese documento." });
@@ -213,9 +217,11 @@ router.put(
       return res
         .status(400)
         .json({ error: `Faltan documentos obligatorios: ${missingDocs.join(", ")}.` });
-    const dniOwner = db
-      .prepare("SELECT id FROM owners WHERE UPPER(dni) = UPPER(?) AND id <> ?")
-      .get(String(data.dni), existing.id);
+    const dniOwner = uniqueValue("dni")
+      ? db
+          .prepare("SELECT id FROM owners WHERE UPPER(dni) = UPPER(?) AND id <> ?")
+          .get(String(data.dni), existing.id)
+      : null;
     if (dniOwner) {
       return res
         .status(409)

@@ -180,12 +180,16 @@ router.post("/signin", (req, res) => {
   const { usuario, password } = req.body || {};
   if (typeof usuario !== "string" || typeof password !== "string" || password.length > 128)
     return res.status(400).json({ error: "Indica usuario y contraseña." });
-  const user = db
+  // Con identificadores repetidos (ajuste de unicidad desactivado), la
+  // contraseña decide qué cuenta inicia sesión. Nunca se elige a ciegas.
+  const candidates = db
     .prepare("SELECT * FROM users WHERE LOWER(usuario) = LOWER(?) OR LOWER(email) = LOWER(?)")
-    .get(usuario.trim(), usuario.trim());
+    .all(usuario.trim(), usuario.trim());
+  const user = candidates.find(
+    (candidate) => candidate.activo && verifyPassword(password, candidate.passwordHash),
+  );
   req.auditTarget = user?.id || "";
-  if (!user?.activo || !verifyPassword(password, user.passwordHash))
-    return res.status(401).json({ error: "Credenciales incorrectas." });
+  if (!user) return res.status(401).json({ error: "Credenciales incorrectas." });
   if (!user.passwordHash.startsWith("scrypt:")) setPassword(user.id, password);
   createSession(user, res);
   req.user = user;

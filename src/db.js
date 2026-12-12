@@ -1736,6 +1736,7 @@ export function listRoles() {
 }
 
 export const DOCUMENT_TYPES = Object.freeze(["pdf", "jpg", "jpeg", "png", "webp", "doc", "docx"]);
+export const UNIQUE_FIELDS = Object.freeze(["email", "dni", "usuario"]);
 
 export function normalizeDocumentTypes(value) {
   const list = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
@@ -1761,6 +1762,7 @@ export function getSettings() {
     otpExpiraMinutos: 10,
     otpReenvioSegundos: 60,
     invitacionExpiraHoras: 72,
+    valoresUnicos: [...UNIQUE_FIELDS],
     notificacionesEmail: true,
     feeBeforeDays: 3,
     feeAfterDays: 7,
@@ -1800,6 +1802,9 @@ export function getSettings() {
     ? { ...defaults, ...saved, marca: { ...DEFAULT_BRAND, ...(saved.marca || {}) } }
     : { ...defaults, marca: { ...DEFAULT_BRAND } };
   settings.documentosTiposPermitidos = normalizeDocumentTypes(settings.documentosTiposPermitidos);
+  settings.valoresUnicos = Array.isArray(settings.valoresUnicos)
+    ? [...new Set(settings.valoresUnicos.filter((value) => UNIQUE_FIELDS.includes(value)))]
+    : [...UNIQUE_FIELDS];
   return settings;
 }
 

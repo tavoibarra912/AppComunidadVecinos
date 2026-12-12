@@ -1,6 +1,7 @@
 import { Router } from "express";
 import crypto from "node:crypto";
-import { db, listUsers, listRoles, getSettings, DOCUMENT_TYPES } from "../db.js";
+import { db, listUsers, listRoles, getSettings, DOCUMENT_TYPES, UNIQUE_FIELDS } from "../db.js";
+import { uniqueValue } from "../identity.js";
 import { publicUser } from "../security.js";
 import { passwordRecord, setPassword } from "../auth.js";
 import { passwordError, validEmail } from "../validation.js";
@@ -62,12 +63,14 @@ function userError(data, id) {
   )
     return "Los datos de usuario deben ser texto.";
   if (
+    uniqueValue("usuario") &&
     db
       .prepare("SELECT id FROM users WHERE LOWER(usuario) = LOWER(?) AND id <> ?")
       .get(data.usuario.trim(), id || "")
   )
     return "Ya existe otro usuario con ese nombre.";
   if (
+    uniqueValue("email") &&
     data.email &&
     db
       .prepare("SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?")
@@ -439,6 +442,18 @@ router.put("/settings", (req, res) => {
   ])
     if (data[key] !== undefined && typeof data[key] !== "boolean")
       return res.status(400).json({ error: "La configuración booleana no es válida." });
+  if (data.valoresUnicos !== undefined) {
+    if (!Array.isArray(data.valoresUnicos))
+      return res.status(400).json({ error: "Los valores únicos no son válidos." });
+    const valores = [
+      ...new Set(data.valoresUnicos.map((value) => String(value).trim().toLowerCase())),
+    ];
+    if (valores.some((value) => !UNIQUE_FIELDS.includes(value)))
+      return res.status(400).json({
+        error: "Los valores únicos deben ser email, DNI/NIE/CIF o nombre de usuario.",
+      });
+    data.valoresUnicos = valores;
+  }
   if (data.documentosTiposPermitidos !== undefined) {
     if (!Array.isArray(data.documentosTiposPermitidos))
       return res.status(400).json({ error: "Los tipos de archivo permitidos no son válidos." });

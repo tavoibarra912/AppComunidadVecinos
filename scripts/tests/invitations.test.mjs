@@ -1,5 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,12 +11,12 @@ process.env.APP_UPLOADS_DIR = path.join(directory, "uploads");
 process.env.NODE_ENV = "test";
 process.env.APP_PUBLIC_URL = "http://localhost:3000";
 process.env.APP_INVITATIONS_MAIL_MANUAL = "1";
-const { db } = await import("../../src/db.js");
+const { db, getSettings } = await import("../../src/db.js");
 const { seedIfEmpty } = await import("../../src/seed.js");
 seedIfEmpty();
 const { DDL_APP } = await import("../../src/ddl.js");
 const { saveProviders, unseal } = await import("../../src/delivery-providers.js");
-const { verifyPassword } = await import("../../src/auth.js");
+const { verifyPassword, passwordRecord } = await import("../../src/auth.js");
 const { allowed } = await import("../../src/security.js");
 const {
   createInvitation,
@@ -150,6 +151,12 @@ function tokenFor(invitation) {
 
 function userByEmail(email) {
   return db.prepare("SELECT * FROM users WHERE LOWER(email)=?").get(email.toLowerCase());
+}
+
+function setSettings(patch) {
+  db.prepare(
+    "INSERT INTO settings (id,data) VALUES ('general',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+  ).run(JSON.stringify({ ...getSettings(), ...patch }));
 }
 
 async function emailCode(token) {
@@ -576,42 +583,67 @@ test("permisos y ámbito: user:invite con comunidad, admin:users global y user s
   assert.equal(canInvite(ca1), true, "conserva user:invite con ámbito");
 });
 
-test("duplicados: DNI repetido, email activo y usuario ocupado se rechazan", () => {
+test("reinvitar actualiza la ficha y la cuenta existentes", () => {
   const persona = person();
   invite({ data: { persona } });
-  assert.throws(
-    () => invite({ data: { persona, propertyIds: [propertyB.id] } }),
-    /Ya existe un propietario con ese DNI/,
-    "un DNI repetido se invita desde la ficha existente, no desde el alta",
-  );
+  const user = userByEmail(persona.email);
+  const updated = { ...persona, nombre: "Nombre Corregido", telefono: "699998888" };
+  const second = invite({ data: { persona: updated, propertyIds: [propertyB.id] } });
   const owners = db
     .prepare("SELECT * FROM owners WHERE UPPER(dni)=UPPER(?)")
     .all(persona.documento);
   assert.equal(owners.length, 1, "un propietario es una sola ficha");
+  assert.equal(owners[0].name, "Nombre Corregido");
+  assert.equal(owners[0].phone, "699998888");
+  assert.ok(JSON.parse(owners[0].propertyIds).includes(propertyB.id));
+  assert.equal(second.invitation.userId, user.id);
   assert.equal(
     db
       .prepare(
         "SELECT COUNT(*) AS total FROM user_invitations WHERE userId=? AND state IN ('pending','sending','sent')",
       )
-      .get(owners[0].userId).total,
+      .get(user.id).total,
     1,
     "solo queda una invitación vigente por cuenta",
   );
 
   const otherDocument = person({ email: persona.email });
-  assert.throws(() => invite({ data: { persona: otherDocument } }), /otro documento|ya existe/);
-
-  const active = db.prepare("SELECT * FROM users WHERE usuario='urucp1'").get();
-  assert.throws(
-    () => invite({ data: { persona: person({ email: active.email }) } }),
-    /cuenta activa|contraseña/,
-  );
-
-  assert.throws(
-    () => invite({ data: { persona: person({ usuario: "urucp1" }) } }),
-    /usuario ya existe/,
-  );
+  assert.throws(() => invite({ data: { persona: otherDocument } }), /otro documento/);
   assert.notEqual(suggestUsername({ email: "urucp1@example.test" }), "urucp1");
+});
+
+test("cuenta activa: la invitación actualiza sus datos sin crear un enlace", () => {
+  const email = `activa-${Date.now()}@example.test`;
+  const userId = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO users (id,nombre,apellido,usuario,email,phone,rol,activo,passwordHash)
+     VALUES (?,?,?,?,?,?,'user',1,?)`,
+  ).run(
+    userId,
+    "Cuenta",
+    "Activa",
+    `activa_${Date.now()}`,
+    email,
+    "600111222",
+    passwordRecord("clave-segura-123"),
+  );
+  const persona = person({ email, nombre: "Nombre Nuevo" });
+  const result = invite({ data: { persona } });
+  assert.equal(result.actualizado, true);
+  assert.equal(result.invitation, null);
+  const cuenta = db.prepare("SELECT * FROM users WHERE id=?").get(userId);
+  assert.equal(cuenta.nombre, "Nombre Nuevo");
+  assert.equal(cuenta.phone, persona.telefono);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS total FROM user_invitations WHERE userId=?").get(userId).total,
+    0,
+    "una cuenta activa no recibe otra invitación",
+  );
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS total FROM owners WHERE userId=?").get(userId).total,
+    1,
+    "la ficha nueva queda vinculada a la cuenta existente",
+  );
 });
 
 test("un usuario no puede quedar vinculado a dos inquilinos", () => {
@@ -1033,28 +1065,20 @@ test("lista, reenvío con cooldown y auditoría sin secretos", async () => {
   for (const entry of audit) assert.equal(String(entry.details).includes(secondToken), false);
 });
 
-test("alta individual: rechaza DNI, email, usuario y teléfono que ya existen", () => {
+test("alta individual: reutiliza el DNI y rechaza el contacto de otra persona", () => {
   const persona = person();
   invite({ data: { persona } });
 
-  assert.throws(
-    () => invite({ data: { persona: person({ documento: persona.documento }) } }),
-    /Ya existe un propietario con ese DNI/,
-  );
+  // El mismo DNI ya no se rechaza: se actualiza la ficha existente.
+  const again = invite({ data: { persona: { ...persona, telefono: "611000111" } } });
+  assert.equal(again.invitation.userId, userByEmail(persona.email).id);
   assert.throws(
     () => invite({ data: { persona: person({ email: persona.email }) } }),
-    /Ese email ya existe/,
+    /otro documento/,
   );
   assert.throws(
-    () => invite({ data: { persona: person({ telefono: persona.telefono }) } }),
+    () => invite({ data: { persona: person({ telefono: "611000111" }) } }),
     /teléfono móvil ya está asociado/,
-  );
-  assert.throws(
-    () =>
-      invite({
-        data: { persona: person({ usuario: userByEmail(persona.email).usuario }) },
-      }),
-    /nombre de usuario ya existe/,
   );
 });
 
@@ -1092,4 +1116,33 @@ test("requisito de verificación por SMS: exige el móvil aunque el canal sea em
   const info = publicInvitationInfo(tokenFor(row));
   assert.equal(info.requiereVerificacionTelefono, true);
   assert.equal(info.requiereTelefono, true);
+});
+
+test("valores únicos configurables: email y usuario se pueden repetir", () => {
+  const previous = getSettings().valoresUnicos;
+  try {
+    setSettings({ valoresUnicos: ["dni"] });
+    const sharedEmail = `compartido-${Date.now()}@example.test`;
+    invite({ data: { persona: person({ email: sharedEmail }) } });
+    invite({ data: { persona: person({ email: sharedEmail }) } });
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS total FROM users WHERE LOWER(email)=?").get(sharedEmail).total,
+      2,
+      "con el email no único se crean dos cuentas",
+    );
+
+    setSettings({ valoresUnicos: ["email", "dni"] });
+    const repeatedUsername = `repetido_${Date.now()}`;
+    invite({ data: { persona: person({ usuario: repeatedUsername }) } });
+    invite({ data: { persona: person({ usuario: repeatedUsername }) } });
+    assert.equal(
+      db
+        .prepare("SELECT COUNT(*) AS total FROM users WHERE LOWER(usuario)=LOWER(?)")
+        .get(repeatedUsername).total,
+      2,
+      "con el usuario no único se aceptan dos cuentas",
+    );
+  } finally {
+    setSettings({ valoresUnicos: previous });
+  }
 });

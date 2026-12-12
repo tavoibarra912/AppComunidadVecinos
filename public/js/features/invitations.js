@@ -683,6 +683,13 @@ async function submitInvitation(event) {
   submit.textContent = "Creando…";
   try {
     const result = await api.invitations("", "POST", payload);
+    if (result.actualizado) {
+      toast("Datos actualizados en la cuenta existente.");
+      invitationResult.hidden = false;
+      invitationResultText.textContent = result.mensaje;
+      await refreshInvitations({ silent: true });
+      return;
+    }
     toast("Invitación creada. El envío queda en cola.");
     invitationResult.hidden = false;
     invitationResultText.textContent = `Invitación para ${
@@ -823,7 +830,7 @@ function openImportDialog() {
 function renderImportPreview(result) {
   previewBatch = result.batchId;
   importSummary.hidden = false;
-  importSummaryText.textContent = `${result.summary.total} fichas: ${result.summary.aCrear} por crear, ${result.summary.aVincular} por vincular, ${result.summary.omitidas} omitidas y ${result.summary.conErrores} con errores. Las filas con errores no se crearán.`;
+  importSummaryText.textContent = `${result.summary.total} fichas: ${result.summary.aCrear} por crear, ${result.summary.aVincular} por vincular o actualizar, ${result.summary.omitidas} omitidas y ${result.summary.conErrores} con errores. Las filas con errores no se crearán.`;
   importPreview.hidden = false;
   importPreview.replaceChildren();
   const table = element("table", { className: "data-table" });
@@ -918,7 +925,7 @@ async function confirmImport() {
   try {
     const result = await api.invitations("/bulk/commit", "POST", { batchId: previewBatch });
     importResult.hidden = false;
-    importResultText.textContent = `${result.summary.creadas} invitaciones creadas, ${result.summary.fallidas} con error y ${result.summary.omitidas} omitidas.`;
+    importResultText.textContent = `${result.summary.creadas} invitaciones creadas, ${result.summary.actualizadas} cuentas actualizadas, ${result.summary.fallidas} con error y ${result.summary.omitidas} omitidas.`;
     const failed = result.results.filter((row) => row.estado === "error");
     if (failed.length) {
       importResultText.textContent += ` Revisa: ${failed

@@ -56,18 +56,21 @@ export function requestRecovery(email, req) {
     .prepare("SELECT requestedAt FROM password_recovery_requests WHERE emailHash=?")
     .get(emailHash);
   if (recent && now - recent.requestedAt < 60000) return { mensaje: RECOVERY_MESSAGE };
-  const token = crypto.randomBytes(32).toString("hex"),
-    tokenHash = digest(token);
-  url.hash = `reset-password=${token}`;
   // Never wait for SMTP in the public request, including for unknown accounts.
-  const payload = seal(JSON.stringify({ to: address, url: url.href }));
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare(
       "INSERT INTO password_recovery_requests VALUES (?,?) ON CONFLICT(emailHash) DO UPDATE SET requestedAt=excluded.requestedAt",
     ).run(emailHash, now);
-    const user = db.prepare("SELECT id FROM users WHERE LOWER(email)=? AND activo=1").get(address);
-    if (user) {
+    // Si el email no es único, cada cuenta recibe su propio enlace: el token
+    // identifica una sola cuenta y no se elige una al azar.
+    const users = db.prepare("SELECT id FROM users WHERE LOWER(email)=? AND activo=1").all(address);
+    for (const user of users) {
+      const token = crypto.randomBytes(32).toString("hex");
+      const tokenHash = digest(token);
+      const link = new URL(url.href);
+      link.hash = `reset-password=${token}`;
+      const payload = seal(JSON.stringify({ to: address, url: link.href }));
       db.prepare("UPDATE users SET resetToken=?,resetTokenExpira=? WHERE id=?").run(
         tokenHash,
         new Date(now + 30 * 60000).toISOString(),

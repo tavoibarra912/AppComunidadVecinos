@@ -4,6 +4,7 @@ import { allowed } from "./security.js";
 import { missingRequiredDocuments } from "./document-requirements.js";
 import { applyOwnerPropertyLink, upsertTenant } from "./domain.js";
 import { entityRequiredError } from "./entity-validation.js";
+import { uniqueValue } from "./identity.js";
 import {
   identityDocumentError,
   normalizeIdentityDocument,
@@ -210,7 +211,8 @@ function normalizeUsername(value) {
     throw fail(
       "El nombre de usuario debe tener entre 2 y 60 caracteres: letras, números, punto, guion o guion bajo.",
     );
-  if (usernameTaken(name)) throw fail("Ese nombre de usuario ya existe. Elegí otro.");
+  if (uniqueValue("usuario") && usernameTaken(name))
+    throw fail("Ese nombre de usuario ya existe. Elegí otro.");
   return name;
 }
 
@@ -342,109 +344,110 @@ function deferredFichaFields(requirements = {}, entity = "owner") {
   return fields;
 }
 
-// Una invitación nueva no puede duplicar datos de una persona ya registrada:
-// para reutilizar una ficha existente se invita con ownerId o tenantId.
-function assertNoDuplicatePerson(person, { profile, properties }) {
-  const document = text(person.documento, 20).toUpperCase();
-  const propertyIds = properties.map((property) => property.id);
-  if (document && (profile === "propietario" || profile === "ambos")) {
-    const owner = db.prepare("SELECT id FROM owners WHERE UPPER(dni)=?").get(document);
-    if (owner)
-      throw fail(
-        "Ya existe un propietario con ese DNI / NIE / CIF. Invitá la ficha existente en lugar de crear una nueva.",
-        409,
-      );
+// La invitación reutiliza a la persona que ya existe: se busca la cuenta por
+// los campos configurados como únicos y por la ficha vinculada al documento.
+function linkedUserForDocument(document) {
+  if (!document) return null;
+  for (const [table, column] of [
+    ["owners", "dni"],
+    ["tenants", "documentId"],
+  ]) {
+    const row = db
+      .prepare(`SELECT userId FROM ${table} WHERE UPPER(${column})=UPPER(?) AND userId<>''`)
+      .get(document);
+    if (!row) continue;
+    const user = db.prepare("SELECT * FROM users WHERE id=?").get(row.userId);
+    if (user) return user;
   }
-  if (document && (profile === "inquilino" || profile === "ambos") && propertyIds.length) {
-    const placeholders = propertyIds.map(() => "?").join(",");
-    const tenant = db
-      .prepare(
-        `SELECT id FROM tenants WHERE UPPER(documentId)=? AND propertyId IN (${placeholders})`,
-      )
-      .get(document, ...propertyIds);
-    if (tenant)
-      throw fail(
-        "Ya existe un inquilino con ese DNI / NIE / CIF en ese inmueble. Invitá la ficha existente en lugar de crear una nueva.",
-        409,
-      );
+  return null;
+}
+
+function findInvitedUser(person) {
+  if (uniqueValue("email")) {
+    const byEmail = db.prepare("SELECT * FROM users WHERE LOWER(email)=?").get(person.email);
+    if (byEmail) return byEmail;
   }
+  const byFicha = linkedUserForDocument(person.documento);
+  if (byFicha) return byFicha;
+  if (uniqueValue("usuario") && person.usuario)
+    return db.prepare("SELECT * FROM users WHERE LOWER(usuario)=LOWER(?)").get(person.usuario);
+  return null;
+}
+
+// El teléfono del mismo invitado no es un duplicado: se compara con la cuenta
+// y las fichas que la invitación va a actualizar.
+function assertContactNotTaken(person, existingUser = null) {
   const email = normalizarEmail(person.email);
-  const account = email
-    ? db.prepare("SELECT id,passwordHash FROM users WHERE LOWER(email)=?").get(email)
-    : null;
-  if (account?.passwordHash)
-    throw fail(
-      "Ya existe una cuenta activa con ese email. La persona puede usar «Olvidé mi contraseña».",
-      409,
-    );
-  if (
-    account &&
-    db
-      .prepare(
-        "SELECT id FROM user_invitations WHERE userId=? AND state IN ('pending','sending','sent') AND expiresAt>?",
-      )
-      .get(account.id, Date.now())
-  )
-    throw fail(
-      "Ese email ya existe con una invitación pendiente. Reenviala o revocala antes de crear otra.",
-      409,
-    );
-  if (
-    person.usuario &&
-    db.prepare("SELECT id FROM users WHERE LOWER(usuario)=LOWER(?)").get(person.usuario)
-  )
-    throw fail("Ese nombre de usuario ya existe. Elegí otro.", 409);
-  // El mismo teléfono del propio invitado no es un duplicado.
+  const document = text(person.documento, 20).toUpperCase();
   const phone = text(person.telefono, 30);
-  if (phone) {
-    const accountWithPhone = db.prepare("SELECT id,email FROM users WHERE phone=?").get(phone);
-    const ownerWithPhone = db.prepare("SELECT id,dni FROM owners WHERE phone=?").get(phone);
-    const tenantWithPhone = db
-      .prepare("SELECT id,documentId FROM tenants WHERE phone=?")
-      .get(phone);
-    const otherAccount = accountWithPhone && normalizarEmail(accountWithPhone.email) !== email;
-    const otherOwner = ownerWithPhone && text(ownerWithPhone.dni, 20).toUpperCase() !== document;
-    const otherTenant =
-      tenantWithPhone && text(tenantWithPhone.documentId, 20).toUpperCase() !== document;
-    if (otherAccount || otherOwner || otherTenant)
-      throw fail("Ese teléfono móvil ya está asociado a otra persona.", 409);
+  if (!phone) return;
+  const accountWithPhone = db.prepare("SELECT id,email FROM users WHERE phone=?").get(phone);
+  const ownerWithPhone = db.prepare("SELECT id,dni,userId FROM owners WHERE phone=?").get(phone);
+  const tenantWithPhone = db
+    .prepare("SELECT id,documentId,userId FROM tenants WHERE phone=?")
+    .get(phone);
+  const otherAccount =
+    accountWithPhone &&
+    accountWithPhone.id !== existingUser?.id &&
+    normalizarEmail(accountWithPhone.email) !== email;
+  const otherOwner =
+    ownerWithPhone &&
+    ownerWithPhone.userId !== existingUser?.id &&
+    text(ownerWithPhone.dni, 20).toUpperCase() !== document;
+  const otherTenant =
+    tenantWithPhone &&
+    tenantWithPhone.userId !== existingUser?.id &&
+    text(tenantWithPhone.documentId, 20).toUpperCase() !== document;
+  if (otherAccount || otherOwner || otherTenant)
+    throw fail("Ese teléfono móvil ya está asociado a otra persona.", 409);
+}
+
+function updateInvitedUser(existing, person) {
+  if (person.email && uniqueValue("email")) {
+    const other = db
+      .prepare("SELECT id FROM users WHERE LOWER(email)=? AND id<>?")
+      .get(person.email, existing.id);
+    if (other) throw fail("Ese email pertenece a otra cuenta. Elegí otro.", 409);
   }
+  const nextUsuario = text(existing.usuario, 60)
+    ? ""
+    : normalizeUsername(person.usuario) || suggestUsername(person);
+  db.prepare(
+    `UPDATE users SET
+       nombre = COALESCE(NULLIF(?, ''), nombre),
+       apellido = COALESCE(NULLIF(?, ''), apellido),
+       usuario = CASE WHEN TRIM(usuario)='' THEN ? ELSE usuario END,
+       email = COALESCE(NULLIF(?, ''), email),
+       phone = COALESCE(NULLIF(?, ''), phone),
+       address = COALESCE(NULLIF(?, ''), address),
+       province = COALESCE(NULLIF(?, ''), province),
+       city = COALESCE(NULLIF(?, ''), city),
+       postalCode = COALESCE(NULLIF(?, ''), postalCode)
+     WHERE id=?`,
+  ).run(
+    person.nombre,
+    person.apellido,
+    nextUsuario,
+    person.email,
+    person.telefono,
+    person.direccion,
+    person.provincia,
+    person.localidad,
+    person.codigoPostal,
+    existing.id,
+  );
 }
 
 function findOrCreateInvitedUser(person) {
-  const existing = db.prepare("SELECT * FROM users WHERE LOWER(email)=?").get(person.email);
+  const existing = findInvitedUser(person);
   if (existing) {
     if (!existing.activo) throw fail("La cuenta asociada a ese email está desactivada.", 409);
     if (existing.ssoProvider)
       throw fail("Ese email pertenece a una cuenta con acceso externo. No se puede invitar.", 409);
-    if (existing.passwordHash)
-      throw fail(
-        "Ya existe una cuenta activa con ese email. La persona puede usar «Olvidé mi contraseña».",
-        409,
-      );
     if (existing.rol !== "user")
       throw fail("Ese email pertenece a una cuenta de administración.", 409);
     assertFichaLinks(existing, person.documento);
-    db.prepare(
-      `UPDATE users SET
-         nombre = CASE WHEN TRIM(nombre)='' THEN ? ELSE nombre END,
-         apellido = CASE WHEN TRIM(apellido)='' THEN ? ELSE apellido END,
-         phone = CASE WHEN TRIM(phone)='' THEN ? ELSE phone END,
-         address = CASE WHEN TRIM(address)='' THEN ? ELSE address END,
-         province = CASE WHEN TRIM(province)='' THEN ? ELSE province END,
-         city = CASE WHEN TRIM(city)='' THEN ? ELSE city END,
-         postalCode = CASE WHEN TRIM(postalCode)='' THEN ? ELSE postalCode END
-       WHERE id=?`,
-    ).run(
-      person.nombre,
-      person.apellido,
-      person.telefono,
-      person.direccion,
-      person.provincia,
-      person.localidad,
-      person.codigoPostal,
-      existing.id,
-    );
+    updateInvitedUser(existing, person);
     return db.prepare("SELECT * FROM users WHERE id=?").get(existing.id);
   }
   const id = crypto.randomUUID();
@@ -517,17 +520,27 @@ function createOwnerRecord(actor, person, properties, user, requirements) {
   return db.prepare("SELECT * FROM owners WHERE id=?").get(id);
 }
 
-function fillOwnerContacts(owner, person) {
+// La invitación actualiza los datos de la ficha existente con los valores no
+// vacíos que envió la administración; nunca borra un dato por venir vacío.
+function updateOwnerFromPerson(owner, person) {
   db.prepare(
     `UPDATE owners SET
-       email = CASE WHEN TRIM(email)='' THEN ? ELSE email END,
-       phone = CASE WHEN TRIM(phone)='' THEN ? ELSE phone END,
-       address = CASE WHEN TRIM(address)='' THEN ? ELSE address END,
-       province = CASE WHEN TRIM(province)='' THEN ? ELSE province END,
-       city = CASE WHEN TRIM(city)='' THEN ? ELSE city END,
-       postalCode = CASE WHEN TRIM(postalCode)='' THEN ? ELSE postalCode END
+       name = COALESCE(NULLIF(?, ''), name),
+       surname = COALESCE(NULLIF(?, ''), surname),
+       documentType = CASE WHEN TRIM(dni)='' THEN ? ELSE documentType END,
+       dni = CASE WHEN TRIM(dni)='' THEN ? ELSE dni END,
+       email = COALESCE(NULLIF(?, ''), email),
+       phone = COALESCE(NULLIF(?, ''), phone),
+       address = COALESCE(NULLIF(?, ''), address),
+       province = COALESCE(NULLIF(?, ''), province),
+       city = COALESCE(NULLIF(?, ''), city),
+       postalCode = COALESCE(NULLIF(?, ''), postalCode)
      WHERE id=?`,
   ).run(
+    person.nombre,
+    person.apellido,
+    person.documentType,
+    text(person.documento, 20).toUpperCase(),
     person.email,
     person.telefono,
     person.direccion,
@@ -551,7 +564,11 @@ function claimOwner(owner, user) {
 // documento, se busca por la cuenta para no duplicar la ficha al reinvitar.
 function findOwnerForPerson(person, user) {
   const byDocument = person.documento
-    ? db.prepare("SELECT * FROM owners WHERE UPPER(dni)=UPPER(?)").get(person.documento)
+    ? db
+        .prepare(
+          "SELECT * FROM owners WHERE UPPER(dni)=UPPER(?) ORDER BY (userId=?) DESC, rowid LIMIT 1",
+        )
+        .get(person.documento, user.id)
     : null;
   if (byDocument) return byDocument;
   const blank = db.prepare("SELECT * FROM owners WHERE userId=? AND TRIM(dni)=''").get(user.id);
@@ -580,7 +597,7 @@ function findOrCreateOwner(actor, person, properties, user, requirements) {
       throw fail("No tienes permiso para añadir inmuebles a esa ficha de propietario.", 403);
     for (const property of newProperties) applyOwnerPropertyLink(owner.id, property.id);
   }
-  const updated = fillOwnerContacts(owner, person);
+  const updated = updateOwnerFromPerson(owner, person);
   return claimOwner(updated, user);
 }
 
@@ -632,8 +649,34 @@ function findOrCreateTenant(actor, person, property, user, contract = {}, requir
       throw fail("La ficha de inquilino ya está vinculada a otra cuenta.", 409);
     const elsewhere = activeTenantElsewhere(user, property.id, person.documento);
     if (elsewhere) throw fail(elsewhere, 409);
-    if (!existing.userId)
-      db.prepare("UPDATE tenants SET userId=? WHERE id=? AND userId=''").run(user.id, existing.id);
+    db.prepare(
+      `UPDATE tenants SET
+         name = COALESCE(NULLIF(?, ''), name),
+         surname = COALESCE(NULLIF(?, ''), surname),
+         documentType = CASE WHEN TRIM(documentId)='' THEN ? ELSE documentType END,
+         documentId = CASE WHEN TRIM(documentId)='' THEN ? ELSE documentId END,
+         email = COALESCE(NULLIF(?, ''), email),
+         phone = COALESCE(NULLIF(?, ''), phone),
+         address = COALESCE(NULLIF(?, ''), address),
+         province = COALESCE(NULLIF(?, ''), province),
+         city = COALESCE(NULLIF(?, ''), city),
+         postalCode = COALESCE(NULLIF(?, ''), postalCode),
+         userId = CASE WHEN TRIM(userId)='' THEN ? ELSE userId END
+       WHERE id=?`,
+    ).run(
+      person.nombre,
+      person.apellido,
+      person.documentType,
+      text(person.documento, 20).toUpperCase(),
+      person.email,
+      person.telefono,
+      person.direccion,
+      person.provincia,
+      person.localidad,
+      person.codigoPostal,
+      user.id,
+      existing.id,
+    );
     return db.prepare("SELECT * FROM tenants WHERE id=?").get(existing.id);
   }
   if (!allowed(actor, "tenant:create", property.id))
@@ -862,8 +905,8 @@ export function availableChannels() {
 }
 
 /**
- * Datos de la ficha existente. El payload solo puede completar contactos
- * vacíos: nunca reemplaza datos ya guardados.
+ * Datos de la ficha existente. Los valores no vacíos del formulario actualizan
+ * la ficha; el documento solo se completa si la ficha no lo tenía.
  */
 function personFromFicha({ owner, tenant, payload = {} }) {
   const source = owner
@@ -891,7 +934,7 @@ function personFromFicha({ owner, tenant, payload = {} }) {
         localidad: tenant.city,
         codigoPostal: tenant.postalCode,
       };
-  if (!source.documento)
+  if (!source.documento && !text(payload.documento || payload.dni || payload.documentId, 20))
     throw fail("La ficha no tiene documento de identidad. Completala antes de invitar.", 409);
   if (owner && tenant) {
     if (normalizeIdentityDocument(owner.dni) !== normalizeIdentityDocument(tenant.documentId))
@@ -907,12 +950,12 @@ function personFromFicha({ owner, tenant, payload = {} }) {
   for (const [key, value] of Object.entries(payload || {})) {
     const incoming = text(value, key === "direccion" ? 200 : 254);
     if (!incoming) continue;
-    if (!merged[key]) merged[key] = incoming;
-    else if (
-      ["nombre", "apellido", "email", "telefono"].includes(key) &&
-      String(merged[key]).trim().toLowerCase() !== incoming.toLowerCase()
-    )
-      throw fail("Los datos enviados no coinciden con la ficha invitada.", 409);
+    // El documento identifica la ficha: no se cambia por el de otra persona.
+    if (key === "documento") {
+      if (!merged.documento) merged.documento = incoming;
+      continue;
+    }
+    merged[key] = incoming;
   }
   return normalizePerson(merged, { requireAddress: false });
 }
@@ -983,20 +1026,25 @@ export function createInvitation({ actor, data = {}, req }) {
         requireDocument: !requirements.documento,
       });
   const properties = ficha ? ficha.properties : propertyRowsFor(actor, data, profile);
-  // La importación en lote resuelve sus propias fichas y avisos de duplicado.
-  if (!ficha && !data.batchId) assertNoDuplicatePerson(person, { profile, properties });
+  // La cuenta existente se actualiza con los datos de la invitación. Si ya
+  // tiene contraseña, no hace falta otro enlace de activación.
+  const invitedAccount = findInvitedUser(person);
+  if (!ficha) assertContactNotTaken(person, invitedAccount);
+  const accountActive = !!invitedAccount?.passwordHash;
   if (requirements.verificacionTelefono) requirements.telefono = true;
-  assertEmailVerificationReady(config);
-  assertChannelsReady(channels, config, person.email);
-  if (
-    channels.some((channel) => channel !== "email") &&
-    !normalizePhoneDestination(person.telefono)
-  )
-    throw fail(
-      `El canal ${CHANNEL_LABELS[channels.find((c) => c !== "email")]} requiere un teléfono móvil válido.`,
-    );
-  if (requirements.verificacionTelefono && !normalizePhoneDestination(person.telefono))
-    throw fail("Para exigir la verificación por SMS, indicá el teléfono móvil de la persona.");
+  if (!accountActive) {
+    assertEmailVerificationReady(config);
+    assertChannelsReady(channels, config, person.email);
+    if (
+      channels.some((channel) => channel !== "email") &&
+      !normalizePhoneDestination(person.telefono)
+    )
+      throw fail(
+        `El canal ${CHANNEL_LABELS[channels.find((c) => c !== "email")]} requiere un teléfono móvil válido.`,
+      );
+    if (requirements.verificacionTelefono && !normalizePhoneDestination(person.telefono))
+      throw fail("Para exigir la verificación por SMS, indicá el teléfono móvil de la persona.");
+  }
   const hours = invitationHours();
   const now = nowIso();
   const expiresAt = Date.now() + hours * 3600000;
@@ -1060,48 +1108,77 @@ export function createInvitation({ actor, data = {}, req }) {
             requirements,
           )
         : null;
-    revokeInvitationsForUser(user.id, "Se generó una invitación nueva.");
-    const issued = newInvitationToken();
-    token = issued.token;
-    invitationId = crypto.randomUUID();
-    db.prepare(
-      `INSERT INTO user_invitations
-        (id,userId,ownerId,tenantId,tokenHash,email,phone,channels,phoneRequired,state,expiresAt,createdAt,createdBy,communityId,batchId,requirements)
-       VALUES (?,?,?,?,?,?,?,?,?, 'pending',?,?,?,?,?,?)`,
-    ).run(
-      invitationId,
-      user.id,
-      owner?.id || "",
-      tenant?.id || "",
-      issued.tokenHash,
-      person.email,
-      person.telefono,
-      JSON.stringify(channels),
-      requirements.verificacionTelefono ? 1 : 0,
-      expiresAt,
-      now,
-      actor.id,
-      communityId,
-      text(data.batchId, 80),
-      JSON.stringify(requirements),
-    );
-    queueInvitationMail(invitationId, {
-      url: invitationLink(token),
-      email: person.email,
-      phone: person.telefono,
-      usuario: user.usuario,
-      channels,
-      nombre: person.nombre,
-      perfil: PROFILE_LABELS[profile],
-      comunidad: db.prepare("SELECT name FROM communities WHERE id=?").get(communityId)?.name || "",
-      inmueble:
-        (tenantProperty || properties[0])?.plot || (tenantProperty || properties[0])?.address || "",
-      horas: hours,
-    });
+    if (accountActive) {
+      // La persona ya puede entrar: se actualizan sus datos y fichas, pero no
+      // se crea un enlace que no podría activar.
+      revokeInvitationsForUser(
+        user.id,
+        "La persona ya tiene una cuenta activa; se actualizaron sus datos.",
+      );
+    } else {
+      revokeInvitationsForUser(user.id, "Se generó una invitación nueva.");
+      const issued = newInvitationToken();
+      token = issued.token;
+      invitationId = crypto.randomUUID();
+      db.prepare(
+        `INSERT INTO user_invitations
+          (id,userId,ownerId,tenantId,tokenHash,email,phone,channels,phoneRequired,state,expiresAt,createdAt,createdBy,communityId,batchId,requirements)
+         VALUES (?,?,?,?,?,?,?,?,?, 'pending',?,?,?,?,?,?)`,
+      ).run(
+        invitationId,
+        user.id,
+        owner?.id || "",
+        tenant?.id || "",
+        issued.tokenHash,
+        person.email,
+        person.telefono,
+        JSON.stringify(channels),
+        requirements.verificacionTelefono ? 1 : 0,
+        expiresAt,
+        now,
+        actor.id,
+        communityId,
+        text(data.batchId, 80),
+        JSON.stringify(requirements),
+      );
+      queueInvitationMail(invitationId, {
+        url: invitationLink(token),
+        email: person.email,
+        phone: person.telefono,
+        usuario: user.usuario,
+        channels,
+        nombre: person.nombre,
+        perfil: PROFILE_LABELS[profile],
+        comunidad:
+          db.prepare("SELECT name FROM communities WHERE id=?").get(communityId)?.name || "",
+        inmueble:
+          (tenantProperty || properties[0])?.plot ||
+          (tenantProperty || properties[0])?.address ||
+          "",
+        horas: hours,
+      });
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+  if (accountActive) {
+    recordAudit({
+      actor,
+      action: "invitation.person-updated",
+      resourceType: "user",
+      resourceId: user.id,
+      req,
+      details: { perfil: profile, userId: user.id, communityId },
+    });
+    return {
+      actualizado: true,
+      invitation: null,
+      userId: user.id,
+      mensaje:
+        "La persona ya tiene una cuenta activa. Se actualizaron sus datos y sus fichas; no se envió una invitación. Si olvidó su contraseña, puede usar la recuperación.",
+    };
   }
   recordAudit({
     actor,
@@ -1554,9 +1631,11 @@ export function activateInvitation({ token, data = {}, req }) {
         );
     }
   }
-  const duplicateEmail = db
-    .prepare("SELECT id FROM users WHERE LOWER(email)=? AND id<>?")
-    .get(email, invitation.userId);
+  const duplicateEmail = uniqueValue("email")
+    ? db
+        .prepare("SELECT id FROM users WHERE LOWER(email)=? AND id<>?")
+        .get(email, invitation.userId)
+    : null;
   // Mensaje genérico: no se revela si el email pertenece a otra cuenta.
   if (duplicateEmail)
     throw fail("No se pudo usar ese email. Probá con otro o continuá con el de la invitación.");

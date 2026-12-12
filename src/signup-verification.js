@@ -7,6 +7,7 @@ import { brandOf } from "./branding.js";
 import { publicAppUrl } from "./public-url.js";
 import { recordAudit } from "./audit.js";
 import { acceptNotice } from "./privacy-notice.js";
+import { uniqueValue } from "./identity.js";
 
 const digest = (value) => crypto.createHash("sha256").update(value).digest("hex");
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -52,11 +53,23 @@ function queueVerification(user, address) {
 export function requestSignupVerification({ nombre, apellido, usuario, email, password, req }) {
   const address = email.trim().toLowerCase();
   const login = usuario.trim();
-  const existing = db
-    .prepare(
-      "SELECT * FROM users WHERE LOWER(email)=? OR LOWER(usuario)=? ORDER BY id LIMIT 1",
-    )
-    .get(address, login);
+  // Solo se busca por los campos configurados como únicos: si el email puede
+  // repetirse, otra persona puede registrarse con su propio usuario.
+  const clauses = [];
+  const values = [];
+  if (uniqueValue("email")) {
+    clauses.push("LOWER(email)=?");
+    values.push(address);
+  }
+  if (uniqueValue("usuario")) {
+    clauses.push("LOWER(usuario)=?");
+    values.push(login);
+  }
+  const existing = clauses.length
+    ? db
+        .prepare(`SELECT * FROM users WHERE ${clauses.join(" OR ")} ORDER BY id LIMIT 1`)
+        .get(...values)
+    : null;
   if (existing) {
     const pending = db
       .prepare("SELECT id FROM signup_verifications WHERE userId=? AND state='pending'")
