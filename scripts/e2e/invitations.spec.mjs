@@ -103,13 +103,15 @@ test("invitación: abrir enlace, verificar contacto, completar y volver a inicia
   await page.goto(`/#activar=${fixture.token}`);
   const view = page.locator("#login-view-activar");
   await expect(view).toBeVisible();
-  await expect(view.locator("#login-activar-sub")).toContainText("Invitada E2E");
+  // Antes de verificar el email no se revela el nombre de la ficha.
+  await expect(view.locator("#login-activar-sub")).toContainText("Invitación de alta como");
   await expect(page).toHaveURL(/\/$/u);
   await expect(view.locator("#login-activar-form")).toBeHidden();
 
   await view.locator("#login-activar-email-code").fill("123456");
   await view.locator("#login-activar-email-confirm").click();
   await expect(view.locator("#login-activar-verified")).toBeVisible();
+  await expect(view.locator("#login-activar-sub")).toContainText("Invitada E2E");
   await expect(view.locator("#login-activar-form")).toBeVisible();
   await expect(view.locator("#login-activar-contacts-panel")).toBeHidden();
   await expect(view.locator("#login-activar-phone-block")).toBeHidden();
@@ -200,8 +202,9 @@ function adminFixture() {
       host: "127.0.0.1",
       port: 2525,
       secure: false,
-      user: "",
-      password: "",
+      // Relleno ficticio: el canal exige credenciales completas para ofrecerse.
+      user: "qa@example.test",
+      password: "qa-playwright",
       from: "qa@example.test",
       fromName: "QA Vecinos",
     },
@@ -215,9 +218,6 @@ function adminFixture() {
       contentSid: "",
     },
   };
-  db.prepare(
-    "INSERT INTO communication_providers(id,data) VALUES('global',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-  ).run(JSON.stringify(providers));
   restoreProviders = () => {
     const restore = new DatabaseSync(database);
     try {
@@ -233,7 +233,7 @@ function adminFixture() {
   };
   const owner = db
     .prepare(
-      "SELECT * FROM owners WHERE userId='' AND email<>'' AND phone<>'' AND propertyIds<>'[]' ORDER BY id LIMIT 1",
+      "SELECT * FROM owners WHERE userId='' AND email<>'' AND phone<>'' AND propertyIds<>'[]' AND TRIM(name)<>'' AND TRIM(surname)<>'' ORDER BY id LIMIT 1",
     )
     .get();
   expect(owner, "el fixture necesita una ficha de propietario sin cuenta").toBeTruthy();
@@ -281,7 +281,7 @@ function adminFixture() {
     ].join(";"),
   ].join("\n");
   db.close();
-  return { owner, property, persona, bulk, csv };
+  return { owner, property, persona, bulk, csv, providers };
 }
 
 function assertNoInvitationSecrets(payload) {
@@ -323,6 +323,12 @@ test("administración: invita fichas existentes, crea fichas e importa CSV sin e
     data: { usuario: "super_admin", password: "super_admin" },
   });
   expect(signin.status()).toBe(200);
+  // El canal se guarda por la API para que la contraseña quede cifrada con la
+  // clave del servidor; escribirla en claro en la base haría fallar el descifrado.
+  const savedProviders = await page.request.put("/api/communications/providers", {
+    data: fixture.providers,
+  });
+  expect(savedProviders.status(), await savedProviders.text()).toBe(200);
   await page.goto("/#administracion");
   await expect(page.locator("#administracion")).toBeVisible();
   const privacy = page.locator("#privacy-notice-dialog");
@@ -361,8 +367,9 @@ test("administración: invita fichas existentes, crea fichas e importa CSV sin e
   );
   await dialog.getByRole("button", { name: "Crear y enviar invitación" }).click();
   const existing = await existingResponse;
-  expect(existing.status()).toBe(201);
-  assertNoInvitationSecrets(await existing.json());
+  const existingBody = await existing.json();
+  expect(existing.status(), JSON.stringify(existingBody)).toBe(201);
+  assertNoInvitationSecrets(existingBody);
   await expect(dialog.locator("#invitation-result")).toBeVisible();
   await expect(dialog.locator("#invitation-result-text")).toContainText("Invitación para");
   await expectNoVisibleSecrets(dialog);

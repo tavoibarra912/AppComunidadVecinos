@@ -458,10 +458,12 @@ test("revisión P1: una transferencia entre respuestas no duplica el coeficiente
     weighted: true,
   });
   assert.equal(JSON.stringify(current).includes("ownerPercentages"), false);
-  assert.equal((await request(admin, `/communications/posts/${f.post.id}`, "DELETE")).status, 200);
-  assert.equal(
+  // Una consulta con votos no se borra: el censo y el histórico se conservan.
+  const blocked = await request(admin, `/communications/posts/${f.post.id}`, "DELETE");
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.data));
+  assert.match(blocked.data.error, /votos registrados/);
+  assert.ok(
     db.prepare("SELECT 1 FROM communication_voting_census WHERE postId=?").get(f.post.id),
-    undefined,
   );
 });
 
