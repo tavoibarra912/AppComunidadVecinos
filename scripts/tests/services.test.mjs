@@ -726,6 +726,56 @@ test("servicios: fotos de contadores se guardan por inmueble y sobreviven a la e
   assert.equal(detail(service.id).attachments.length, 0);
 });
 
+test("fotos de contadores: limita el tamaño y admite hasta seis por inmueble", async () => {
+  const { service, properties } = create();
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const upload = (propertyId, bytes = png) => {
+    const form = new FormData();
+    form.append("file", new Blob([bytes], { type: "image/png" }), "contador.png");
+    return staff(`/fees/services/${service.id}/reading-photos/${propertyId}`, "POST", form);
+  };
+  const oversized = await upload(properties[0], Buffer.alloc(10 * 1024 * 1024 + 1));
+  assert.equal(oversized.status, 400);
+  assert.match(oversized.data.error, /10 MB/);
+  assert.deepEqual(detail(service.id).attachments, []);
+
+  for (let index = 0; index < 6; index++) {
+    const photo = await upload(properties[0]);
+    assert.equal(photo.status, 201, JSON.stringify(photo.data));
+  }
+  const seventh = await upload(properties[0]);
+  assert.equal(seventh.status, 400);
+  assert.match(seventh.data.error, /6 fotos/);
+  const nextProperty = await upload(properties[1]);
+  assert.equal(nextProperty.status, 201, JSON.stringify(nextProperty.data));
+  const attachments = detail(service.id).attachments;
+  assert.equal(attachments.filter((photo) => photo.propertyId === properties[0]).length, 6);
+  assert.equal(attachments.filter((photo) => photo.propertyId === properties[1]).length, 1);
+});
+
+test("fotos de contadores: un gestor de otra comunidad no puede subir ni borrar fotos", async () => {
+  const { id, service, properties } = create();
+  const uploadPath = `/fees/services/${service.id}/reading-photos/${properties[0]}`;
+  const form = () => {
+    const data = new FormData();
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    data.append("file", new Blob([png], { type: "image/png" }), "contador.png");
+    return data;
+  };
+  const photo = await ok(staff, uploadPath, "POST", form(), 201);
+  const attachmentPath = `/fees/service-attachments/${photo.id}`;
+  db.prepare("UPDATE communities SET adminUserId='' WHERE id=?").run(id);
+  assert.equal((await staff(uploadPath, "POST", form())).status, 403);
+  assert.equal((await staff(attachmentPath, "DELETE")).status, 403);
+  assert.equal((await staff(`${attachmentPath}/download?preview=1`)).status, 403);
+  assert.deepEqual(
+    detail(service.id).attachments.map((item) => item.id),
+    [photo.id],
+  );
+  await ok(admin, attachmentPath, "DELETE");
+  assert.deepEqual(detail(service.id).attachments, []);
+});
+
 test("servicios: no permite borrar ni mover inmuebles incluidos en un reparto vigente", async () => {
   const c = create();
   const property = c.properties[0];

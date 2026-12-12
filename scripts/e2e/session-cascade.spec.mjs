@@ -604,11 +604,7 @@ function makeCascadeFixture(db, actorId) {
   };
 }
 
-test("6 · cancelar en el resumen de borrado conserva todas las dependencias y no emite DELETE", async ({
-  page,
-  context,
-  qaDb,
-}) => {
+async function communityDeletionFlow({ page, context, qaDb }, execute) {
   test.setTimeout(90_000);
   await page.goto("/");
   await signIn(page, ADMIN, "super_admin");
@@ -647,15 +643,16 @@ test("6 · cancelar en el resumen de borrado conserva todas las dependencias y n
   const deletes = [];
   // Observa cualquier DELETE de la SPA durante el caso y lo aborta si aparece,
   // de forma que el fallo no elimine ni siquiera el fixture del runner.
-  await context.route(
-    (url) => url.pathname.startsWith("/api/"),
-    (route) => {
-      const request = route.request();
-      if (request.method() !== "DELETE") return route.continue();
-      deletes.push(new URL(request.url()).pathname);
-      return route.abort();
-    },
-  );
+  if (!execute)
+    await context.route(
+      (url) => url.pathname.startsWith("/api/"),
+      (route) => {
+        const request = route.request();
+        if (request.method() !== "DELETE") return route.continue();
+        deletes.push(new URL(request.url()).pathname);
+        return route.abort();
+      },
+    );
 
   const previewPath = `/api/communities/${fixture.community}/cascade-preview`;
   try {
@@ -761,6 +758,46 @@ test("6 · cancelar en el resumen de borrado conserva todas las dependencias y n
     await expect(
       wizard.getByText(`Cuenta de acceso que se eliminará: ${fixture.account} (user)`),
     ).toBeVisible();
+    if (execute) {
+      for (const checkbox of await wizard.getByRole("checkbox").all()) await checkbox.check();
+      const path = `/api/communities/${fixture.community}`;
+      const [deletion] = await Promise.all([
+        responseFor(page, "DELETE", path),
+        wizard.getByRole("button", { name: "Ejecutar operación", exact: true }).click(),
+      ]);
+      expect(deletion.status(), await deletion.text()).toBe(200);
+      const { archiveId } = await deletion.json();
+      await expect(wizard.getByRole("heading", { name: "Operación completada" })).toBeVisible();
+      await expect(row).toHaveCount(0);
+      const [archive] = await Promise.all([
+        responseFor(page, "GET", `/api/cascade-archives/${archiveId}`),
+        wizard.getByRole("button", { name: "Consultar acta y documentos conservados" }).click(),
+      ]);
+      expect(archive.status()).toBe(200);
+      await expect(wizard.getByText(fixture.communityName, { exact: false }).first()).toBeVisible();
+
+      const stored = fixture.snapshot();
+      for (const table of [
+        "users",
+        "tenants",
+        "fee_receipts",
+        "fee_payments",
+        "fee_assessments",
+        "service_bills",
+        "communication_posts",
+        "communication_comments",
+        "documents",
+      ])
+        expect(stored[table], table).toEqual([]);
+      expect(stored.communities.map(({ id }) => id)).toEqual([fixture.external]);
+      expect(stored.properties).toEqual([
+        expect.objectContaining({ id: fixture.sibling, ownerIds: "[]" }),
+      ]);
+      expect(stored.owners.map(({ id }) => id)).toEqual([fixture.coowner]);
+      expect(stored.archives).toEqual([{ id: archiveId }]);
+      expect(stored.deletions).toHaveLength(1);
+      return;
+    }
     await wizard.getByRole("button", { name: "Cerrar", exact: true }).click();
     await expect(wizard).toHaveCount(0);
     await expect(row).toBeVisible();
@@ -770,10 +807,24 @@ test("6 · cancelar en el resumen de borrado conserva todas las dependencias y n
     expect(after.status()).toBe(200);
     expect(await after.json()).toEqual(preview);
   } finally {
-    for (const [table, records] of Object.entries(fixture.snapshot())) {
-      expect.soft(records, `${table}: estado tras cancelar`).toEqual(before[table]);
+    if (!execute) {
+      for (const [table, records] of Object.entries(fixture.snapshot())) {
+        expect.soft(records, `${table}: estado tras cancelar`).toEqual(before[table]);
+      }
+      await assertFile();
+      expect(deletes, "No se debe emitir ningún DELETE al cancelar").toEqual([]);
     }
-    await assertFile();
-    expect(deletes, "No se debe emitir ningún DELETE al cancelar").toEqual([]);
   }
-});
+}
+
+test("6 · cancelar en el resumen de borrado conserva todas las dependencias y no emite DELETE", ({
+  page,
+  context,
+  qaDb,
+}) => communityDeletionFlow({ page, context, qaDb }, false));
+
+test("6 · confirmar el borrado avanzado elimina las dependencias y permite consultar el acta", ({
+  page,
+  context,
+  qaDb,
+}) => communityDeletionFlow({ page, context, qaDb }, true));

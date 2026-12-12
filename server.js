@@ -14,6 +14,8 @@ import { renderIndex } from "./src/branding.js";
 import { getSettings } from "./src/db.js";
 import { seedDemoFees } from "./src/seed-fees.js";
 import { seedIfEmpty } from "./src/seed.js";
+import { db } from "./src/db.js";
+import { providers, saveProviders } from "./src/delivery-providers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -179,6 +181,65 @@ app.use((error, req, res, next) => {
           : "Error interno del servidor.",
   });
 });
+
+// Configuración automática de proveedores de comunicación (Brevo SMTP + SMS).
+// Se ejecuta al arrancar si no hay proveedores configurados y las variables
+// de entorno están presentes. Nunca sobrescribe credenciales existentes.
+async function autoConfigureProviders() {
+  try {
+    const current = providers(true);
+    const alreadyConfigured =
+      current.smtp.hasSecret || current.sms.hasSecret || current.whatsapp.hasSecret;
+    if (alreadyConfigured) return;
+
+    const smtpUser = process.env.BREVO_SMTP_USER;
+    const smtpPass = process.env.BREVO_SMTP_PASS;
+    const smsApiKey = process.env.BREVO_SMS_API_KEY;
+    if (!smtpUser || !smtpPass || !smsApiKey) return;
+
+    const config = {
+      smtp: {
+        enabled: true,
+        provider: "smtp",
+        host: "smtp-relay.brevo.com",
+        port: 587,
+        secure: false,
+        user: smtpUser,
+        from: process.env.BREVO_SMTP_FROM || "c21492001@smtp-brevo.com",
+        fromName: "Gestión de Comunidades",
+        password: smtpPass,
+      },
+      sms: {
+        enabled: true,
+        provider: "brevo",
+        accountSid: "",
+        from: process.env.BREVO_SMS_FROM || "COMUNIDAD",
+        token: smsApiKey,
+      },
+      whatsapp: {
+        enabled: false,
+        provider: "brevo",
+        accountSid: "",
+        from: "",
+        contentSid: "",
+        token: "",
+      },
+    };
+
+    const result = saveProviders(config);
+    console.log(
+      `[server] Proveedores configurados automáticamente: SMTP=${result.smtp.enabled}, SMS=${result.sms.enabled}`,
+    );
+  } catch (error) {
+    // No bloquear el arranque por problemas de configuración de proveedores
+    console.error(
+      "[server] No se pudieron configurar proveedores automáticamente:",
+      error.message,
+    );
+  }
+}
+
+autoConfigureProviders();
 
 export const httpServer = app.listen(PORT, HOST, () => {
   startCommunicationWorker();

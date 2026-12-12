@@ -2,6 +2,55 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
+async function setupExtraCharges(page, request) {
+  const suffix = randomUUID();
+  const community = { id: `charges-${suffix}`, name: `Repartos QA ${suffix}` };
+  const property = { id: `property-${suffix}`, plot: `Vivienda QA ${suffix}` };
+  const ownerId = `owner-${suffix}`;
+  const address = { address: "Calle de Pruebas 1", city: "Madrid" };
+  const ownerAccount = await demoSession(request, "urucp1");
+  await demoSession(request, "super_admin");
+  await demoSession(page.request, "super_admin");
+  await json(request, "POST", "/api/communities", 201, {
+    ...community,
+    ...address,
+    nif: demoDni(),
+    currency: "EUR",
+    legalConfig: { regimen: "lph" },
+  });
+  await json(request, "POST", "/api/owners", 201, {
+    ...address,
+    id: ownerId,
+    name: "Titular",
+    surname: "Repartos QA",
+    dni: demoDni(),
+    email: `${ownerId}@example.test`,
+    phone: "600000001",
+    userId: ownerAccount.id,
+  });
+  await json(request, "POST", "/api/properties", 201, {
+    ...address,
+    ...property,
+    communityId: community.id,
+    propertyType: "Vivienda",
+    participationCoef: "100",
+    ownerIds: [ownerId],
+    ownerPercentages: { [ownerId]: 100 },
+  });
+  await openFees(page, community.id);
+  return { community, property, feePath: `/api/fees/communities/${community.id}` };
+}
+
+async function openFees(page, communityId) {
+  const notice = page.getByRole("dialog", { name: "Aviso de privacidad" });
+  await page.addLocatorHandler(notice, () =>
+    notice.getByRole("button", { name: "Cerrar aviso de privacidad" }).click(),
+  );
+  await page.goto(
+    communityId ? `/cuotas?${new URLSearchParams({ comunidad: communityId })}` : "/cuotas",
+  );
+}
+
 const period = "2025-03";
 const dueDate = `${period}-05`;
 const receiptAmount = 3125;
@@ -53,6 +102,286 @@ async function downloadFile(page, button, method, path) {
   const body = await readFile(await download.path());
   return { response, download, body };
 }
+
+test("derramas: crea dos plazos, cobra el primero y bloquea la anulación", async ({
+  page,
+  request,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  const { feePath, property } = await setupExtraCharges(page, request);
+  const name = "Reparación de fachada QA";
+  await page.getByRole("tab", { name: "Derramas", exact: true }).click();
+  await page.getByRole("button", { name: "Nueva derrama", exact: true }).click();
+  const form = page.getByRole("form", { name: "Formulario de derrama" });
+  await form.getByLabel(/Nombre de la derrama/).fill(name);
+  await form.getByLabel(/Acuerdo de Junta que la aprueba/).fill("Acuerdo QA 1");
+  await form.getByLabel(/Importe total de la derrama/).fill("200");
+  await form.getByRole("tab", { name: "Inmuebles", exact: true }).click();
+  await form.getByRole("button", { name: "Agregar todos", exact: true }).click();
+  await form.getByRole("tab", { name: "Plazos", exact: true }).click();
+  await form.getByRole("button", { name: "Agregar plazo", exact: true }).click();
+  const installment = form.locator(".fee-installment-row");
+  await installment.nth(0).locator("input[data-money]").fill("80");
+  await installment.nth(0).locator('input[type="date"]').fill("2035-01-15");
+  await installment.nth(1).locator("input[data-money]").fill("120");
+  await installment.nth(1).locator('input[type="date"]').fill("2035-02-15");
+  const [created] = await Promise.all([
+    expectResponse(page, "POST", `${feePath}/assessments`, 201),
+    form.getByRole("button", { name: "Crear derrama", exact: true }).click(),
+  ]);
+  const { id } = await created.json();
+  const path = `/api/fees/assessments/${id}`;
+  const dialog = page.getByRole("dialog", { name, exact: true });
+  await dialog.getByRole("tab", { name: "Plazos", exact: true }).click();
+  await dialog.getByRole("button", { name: "Emitir plazo 1", exact: true }).click();
+  await Promise.all([
+    expectResponse(page, "POST", `${path}/issue`, 201),
+    page.getByRole("button", { name: "Confirmar emisión del plazo", exact: true }).click(),
+  ]);
+  const issued = await json(page.request, "GET", path, 200);
+  expect(issued.receipts).toHaveLength(1);
+  const [receipt] = issued.receipts;
+  expect(receipt).toMatchObject({ propertyId: property.id, installment: 1, amount: 8000 });
+
+  const ownerContext = await browser.newContext({ baseURL });
+  try {
+    const owner = await ownerContext.newPage();
+    await demoSession(owner.request, "urucp1");
+    await openFees(owner);
+    await owner.getByRole("tab", { name: "Derramas", exact: true }).click();
+    const row = owner.getByRole("row").filter({ hasText: property.plot });
+    await expect(row).toContainText(name);
+    await expect(row).toContainText(euros(8000));
+    await expect(row.getByRole("button", { name: "Registrar Cobro" })).toHaveCount(0);
+  } finally {
+    await ownerContext.close();
+  }
+
+  await dialog.getByRole("tab", { name: "Recibos", exact: true }).click();
+  await dialog.getByRole("button", { name: "Ver recibo", exact: true }).click();
+  await page.getByRole("button", { name: "Registrar Cobro", exact: true }).click();
+  const payment = page.getByRole("dialog", { name: "Registrar cobro o anticipo" });
+  await payment.getByLabel(/Importe recibido/).fill("80");
+  await Promise.all([
+    expectResponse(page, "POST", `${feePath}/payments`, 201),
+    payment.getByRole("button", { name: "Guardar cobro" }).click(),
+  ]);
+  const paid = await json(page.request, "GET", path, 200);
+  expect(paid.receipts).toEqual([expect.objectContaining({ id: receipt.id, paid: 8000 })]);
+  const cancelled = await page.request.post(`${path}/cancel`, {
+    data: { installment: 1, reason: "Intento mientras hay un cobro aplicado" },
+  });
+  expect(cancelled.status()).toBe(409);
+  const final = await json(page.request, "GET", path, 200);
+  expect(final.receipts).toEqual([expect.objectContaining({ id: receipt.id, paid: 8000 })]);
+  expect(final.installments[1].status).toBe("pending");
+});
+
+for (const informative of [false, true]) {
+  const title = informative
+    ? "servicios: publica un reparto informativo sin crear deuda"
+    : "servicios: emite con lecturas, factura y foto y permite borrar la foto tras recargar";
+  test(title, async ({ page, request, browser, baseURL }) => {
+    test.setTimeout(180_000);
+    const { community, feePath, property } = await setupExtraCharges(page, request);
+    const photo = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLfsAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const tab = (surface, name) => surface.getByRole("tab", { name, exact: true });
+    const button = (surface, name) => surface.getByRole("button", { name, exact: true });
+    await tab(page, "Servicios").click();
+    await button(page, "Nuevo servicio").click();
+    const form = page.getByRole("form", { name: "Formulario de servicio" });
+    await form.getByLabel(/Proveedor/).fill("Suministro QA");
+    await form.getByLabel(/Periodo de la factura/).fill("2035-01");
+    await form.getByLabel(/Fecha de la factura/).fill("2035-01-15");
+    await form.getByLabel(/Vencimiento del recibo/).fill("2035-02-15");
+    await form.getByLabel(/Importe total de la factura/).fill("75");
+    await form.getByLabel(/Base legal o acuerdo/).fill("Acuerdo QA 2");
+    await tab(form, "Reparto").click();
+    await form.getByLabel(/Criterio de reparto/).selectOption("reading");
+    if (informative) await form.getByLabel(/Modo de facturación/).selectOption("informative");
+    const addAll = button(form, "Agregar todos");
+    if (await addAll.isEnabled()) await addAll.click();
+    await tab(form, "Lecturas").click();
+    const meter = form.locator(".fee-reading-row").filter({ hasText: property.plot });
+    await meter.locator('[data-reading="previous"]').fill("100");
+    await meter.locator('[data-reading="current"]').fill("125");
+    if (!informative) {
+      await meter.locator('input[type="file"]').setInputFiles({
+        name: "contador-qa.png",
+        mimeType: "image/png",
+        buffer: photo,
+      });
+    }
+    const [created] = await Promise.all([
+      expectResponse(page, "POST", `${feePath}/services`, 201),
+      button(form, "Crear servicio").click(),
+    ]);
+    const { id } = await created.json();
+    const path = `/api/fees/services/${id}`;
+    const dialog = page.getByRole("dialog", { name: /Servicio de Agua/ });
+    if (!informative) {
+      await tab(dialog, "Adjuntos").click();
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name: "factura-qa.png",
+        mimeType: "image/png",
+        buffer: photo,
+      });
+      await Promise.all([
+        expectResponse(page, "POST", `${path}/attachments`, 201),
+        button(dialog, "Subir adjunto").click(),
+      ]);
+      await expect(dialog.getByRole("link", { name: "factura-qa.png" })).toBeVisible();
+      await tab(dialog, "Resumen").click();
+    }
+    await button(dialog, "Revisar y emitir").click();
+    await Promise.all([
+      expectResponse(page, "POST", `${path}/issue`, 201),
+      button(
+        page,
+        informative ? "Confirmar reparto informativo" : "Confirmar emisión de recibos",
+      ).click(),
+    ]);
+    const issued = await json(page.request, "GET", path, 200);
+    expect(issued.receipts).toHaveLength(informative ? 0 : 1);
+    if (!informative) {
+      expect(issued.receipts[0]).toMatchObject({ propertyId: property.id, amount: 7500 });
+      expect(issued.attachments).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "reading", propertyId: property.id }),
+          expect.objectContaining({ fileName: "factura-qa.png" }),
+        ]),
+      );
+    }
+
+    const ownerContext = await browser.newContext({ baseURL });
+    try {
+      const owner = await ownerContext.newPage();
+      await demoSession(owner.request, "urucp1");
+      await openFees(owner);
+      await tab(owner, "Servicios").click();
+      const row = owner.getByRole("row").filter({ hasText: property.plot });
+      await expect(row).toContainText(euros(7500));
+      if (informative) {
+        await button(row, "Ver reparto").click();
+        await expect(owner.getByRole("dialog")).toContainText(
+          "Este reparto no genera recibos ni deuda.",
+        );
+      } else {
+        await button(row, "Ver recibo").click();
+        await expect(
+          owner.getByRole("dialog").getByRole("link", { name: "factura-qa.png" }),
+        ).toBeVisible();
+      }
+    } finally {
+      await ownerContext.close();
+    }
+
+    if (!informative) {
+      await page.goto(`/cuotas?${new URLSearchParams({ comunidad: community.id })}`);
+      await tab(page, "Contadores").click();
+      const row = page.getByRole("row").filter({ hasText: property.plot });
+      await button(row, "Adjuntar fotos del contador").click();
+      const gallery = page.getByRole("dialog", { name: /Fotos del contador/ });
+      const original = gallery.getByRole("img", { name: "Vista ampliada: contador-qa.png" });
+      await expect(original).toBeVisible();
+      await expect.poll(() => original.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+      const savedPhoto = issued.attachments.find((attachment) => attachment.kind === "reading");
+      await button(gallery, "Eliminar contador-qa.png").click();
+      await Promise.all([
+        expectResponse(page, "DELETE", `/api/fees/service-attachments/${savedPhoto.id}`, 200),
+        button(gallery, "Eliminar foto").click(),
+      ]);
+      await expect(gallery).toContainText("Esta lectura todavía no tiene fotos");
+      const after = await json(page.request, "GET", path, 200);
+      expect(after.attachments.map(({ fileName }) => fileName)).toEqual(["factura-qa.png"]);
+    }
+  });
+}
+
+test("cuotas ordinarias: revisa el justificante y rectifica el recibo sin registrar un cobro", async ({
+  page,
+  request,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(25_000);
+  const { feePath, property, community } = await setupExtraCharges(page, request);
+  await json(page.request, "POST", `${feePath}/plans`, 201, {
+    annualAmount: "1200",
+    months: 1,
+    effectiveFrom: `${period}-01`,
+    dueDay: 5,
+    mode: "coefficient",
+    agreement: "Cuota para revisar un justificante",
+  });
+  const preview = await json(page.request, "POST", `${feePath}/preview`, 200, { period });
+  await json(page.request, "POST", `${feePath}/issue`, 201, { period, token: preview.token });
+  const { receipts } = await json(page.request, "GET", feePath, 200);
+  expect(receipts).toHaveLength(1);
+  const [{ id, outstanding }] = receipts;
+  const path = `/api/fees/receipts/${id}`;
+  const viewReceipt = (page) =>
+    page
+      .getByRole("row")
+      .filter({ hasText: property.plot })
+      .getByRole("button", { name: "Ver recibo" })
+      .click();
+
+  const ownerContext = await browser.newContext({ baseURL });
+  try {
+    const owner = await ownerContext.newPage();
+    await demoSession(owner.request, "urucp1");
+    await openFees(owner);
+    await viewReceipt(owner);
+    const receipt = owner.getByRole("dialog", { name: "Recibo de cuota ordinaria" });
+    await receipt.locator('input[type="file"]').setInputFiles({
+      name: "justificante-qa.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\nComprobante QA\n%%EOF"),
+    });
+    await Promise.all([
+      expectResponse(owner, "POST", `${path}/proofs`, 201),
+      receipt.getByRole("button", { name: "Enviar justificante para revisión" }).click(),
+    ]);
+    await expect(receipt.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
+  } finally {
+    await ownerContext.close();
+  }
+
+  await page.goto(`/cuotas?${new URLSearchParams({ comunidad: community.id })}`);
+  await viewReceipt(page);
+  const receipt = page.getByRole("dialog", { name: "Recibo de cuota ordinaria" });
+  await receipt.getByRole("button", { name: "Aceptar justificante", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Aceptar justificante" });
+  await review.getByLabel("Motivo").fill("Recibido para cotejo bancario");
+  await review.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await expect(receipt.getByText("Aceptado para comprobación bancaria")).toBeVisible();
+  expect(await json(page.request, "GET", path, 200)).toMatchObject({ paid: 0, outstanding });
+
+  await receipt.getByRole("button", { name: "Anular recibo" }).click();
+  const cancel = page.getByRole("dialog", { name: "Anular recibo" });
+  await cancel.getByLabel("Motivo").fill("Importe corregido por acuerdo QA");
+  await cancel.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await receipt.getByRole("button", { name: "Rectificar recibo anulado" }).click();
+  const rectification = page.getByRole("dialog", { name: "Rectificar recibo anulado" });
+  await rectification.getByLabel("Importe (€)").fill("90");
+  await rectification.getByLabel("Motivo de la rectificación").fill("Corrección del importe");
+  await rectification.getByRole("button", { name: "Revisar rectificación" }).click();
+  const [replaced] = await Promise.all([
+    expectResponse(page, "POST", `${path}/rectify`, 201),
+    rectification.getByRole("button", { name: "Emitir recibo rectificado" }).click(),
+  ]);
+  expect(await replaced.json()).toMatchObject({ amount: 9000, paid: 0 });
+  const original = await json(page.request, "GET", path, 200);
+  expect(original.cancelledAt).toBeTruthy();
+  expect(original.proofs).toEqual([expect.objectContaining({ status: "accepted" })]);
+});
 
 async function financialFlow({ baseURL, page, request }) {
   expect(
@@ -109,22 +438,28 @@ async function financialFlow({ baseURL, page, request }) {
       });
     }
 
-    await json(staff, "POST", `${feePath}/plans`, 201, {
-      annualAmount: "1200",
+    await openFees(page, community.id);
+    await page.getByRole("button", { name: /Configurar acuerdo/ }).click();
+    await page.getByRole("button", { name: "Nuevo acuerdo", exact: true }).click();
+    const agreement = page.getByRole("dialog", { name: "Nuevo acuerdo de cuotas" });
+    await agreement.getByLabel("Importe anual a recaudar (€)").fill("1200");
+    await agreement.getByLabel("Aplicar desde (mes)").fill(period);
+    await agreement.getByLabel("Referencia del acuerdo de Junta").fill("Acuerdo mensual de prueba");
+    const [saved] = await Promise.all([
+      expectResponse(page, "POST", `${feePath}/plans`, 201),
+      agreement.getByRole("button", { name: "Guardar acuerdo", exact: true }).click(),
+    ]);
+    expect(await saved.json()).toMatchObject({
+      annualAmount: 120000,
       months: 1,
       effectiveFrom: `${period}-01`,
       dueDay: 5,
       mode: "coefficient",
-      agreement: "Acuerdo mensual de prueba",
-      reminders: { internal: false, email: false },
     });
-
-    // El aviso pertenece a la cuenta demo; cerrarlo no cambia su aceptación.
-    const notice = page.getByRole("dialog", { name: "Aviso de privacidad" });
-    await page.addLocatorHandler(notice, () =>
-      notice.getByRole("button", { name: "Cerrar aviso de privacidad" }).click(),
-    );
-    await page.goto(`/cuotas?${new URLSearchParams({ comunidad: community.id })}`);
+    await page
+      .getByRole("dialog", { name: "Acuerdos de cuotas ordinarias" })
+      .getByRole("button", { name: "Cerrar", exact: true })
+      .click();
   });
 
   const panel = page.getByRole("region", { name: "Cuotas de comunidad" });
@@ -228,7 +563,25 @@ async function financialFlow({ baseURL, page, request }) {
       return saved.id;
     });
 
-  await test.step("Devolver el cobro, reabrir el saldo y conservar el historial", async () => {
+  await test.step("Aplicar el saldo a favor al segundo recibo", async () => {
+    await panel.getByRole("button", { name: "Aplicar a recibos", exact: true }).click();
+    const allocation = page.getByRole("dialog", { name: /Aplicar saldo a favor/ });
+    await expect(
+      allocation.getByRole("checkbox", { name: new RegExp(secondary.plot) }),
+    ).toBeChecked();
+    await Promise.all([
+      expectResponse(page, "POST", `/api/fees/payments/${paymentId}/allocate`, 200),
+      allocation.getByRole("button", { name: "Aplicar saldo", exact: true }).click(),
+    ]);
+    const data = await fees();
+    expect(data.receipts.find(({ propertyId }) => propertyId === secondary.id)).toMatchObject({
+      paid: credit,
+      outstanding: otherAmount - credit,
+    });
+    expect(data.totals.credit).toBe(0);
+  });
+
+  await test.step("Devolver el cobro, reabrir ambos saldos y conservar el historial", async () => {
     const history = panel
       .locator("summary")
       .filter({ hasText: "Historial de cobros y devoluciones" });
@@ -260,6 +613,10 @@ async function financialFlow({ baseURL, page, request }) {
     });
     const data = await fees();
     expect(data.totals).toEqual({ issued: 10000, paid: 0, pending: 10000, credit: 0 });
+    expect(data.receipts.find(({ propertyId }) => propertyId === secondary.id)).toMatchObject({
+      paid: 0,
+      outstanding: otherAmount,
+    });
     expect(data.payments).toMatchObject([
       { id: paymentId, credit: 0, reversedAt: expect.stringMatching(/\d{4}-\d{2}-\d{2}/) },
     ]);
@@ -346,7 +703,7 @@ test("cuotas ordinarias: emisión, cobro con sobrante, devolución, certificado 
   page,
   request,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   await financialFlow({ baseURL, page, request });
 });
 
@@ -355,7 +712,7 @@ test("cuotas ordinarias: mismo recorrido financiero a 360 px", async ({
   page,
   request,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   await page.setViewportSize({ width: 360, height: 800 });
   await financialFlow({ baseURL, page, request });
 });

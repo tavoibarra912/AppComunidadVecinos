@@ -533,6 +533,7 @@ export function buildServiceEditor(ctx, service, ui) {
           "fee-field-hint",
         ),
       );
+      card.append(title);
       const previous = field(card, "Lectura anterior (m³) *", "text", value.previous);
       previous.inputMode = "decimal";
       previous.maxLength = 12;

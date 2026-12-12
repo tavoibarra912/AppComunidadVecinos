@@ -223,9 +223,10 @@ export async function sendMessage(channel, to, message, config = providers(false
     throw problem("Canal o teléfono de destino no válido.");
   if (!s.provider) s.provider = "twilio";
   if (s.provider === "brevo" && channel === "whatsapp") {
+    // Brevo quiere el número sin '+' ni espacios (solo dígitos con código país)
     const payload = {
       senderNumber: s.from,
-      contactNumbers: [to],
+      contactNumbers: [to.replace(/^\+/, "")],
       text: message.slice(0, 1000),
     };
     if (/^\d+$/.test(s.contentSid || "")) payload.templateId = Number(s.contentSid);
@@ -246,7 +247,7 @@ export async function sendMessage(channel, to, message, config = providers(false
     return result.messageId || "brevo-accepted";
   }
   if (s.provider === "brevo") {
-    const response = await fetch("https://api.brevo.com/v3/transactionalSMS/sms", {
+    const response = await fetch("https://api.brevo.com/v3/transactionalSMS/send", {
       method: "POST",
       headers: {
         "api-key": s.token,
@@ -254,10 +255,10 @@ export async function sendMessage(channel, to, message, config = providers(false
         accept: "application/json",
       },
       body: JSON.stringify({
-        type: "transactional",
         recipient: to,
         sender: s.from,
         content: message.slice(0, 1200),
+        type: "transactional",
       }),
       signal: AbortSignal.timeout(15000),
       redirect: "error",
@@ -265,7 +266,7 @@ export async function sendMessage(channel, to, message, config = providers(false
     const result = await response.json().catch(() => ({}));
     if (!response.ok)
       throw problem(`Brevo rechazó el envío${result.message ? `: ${result.message}` : "."}`, 502);
-    return result.messageId || result.reference || "brevo-accepted";
+    return result.messageId || "brevo-accepted";
   }
   const body = new URLSearchParams({
     To: channel === "whatsapp" ? `whatsapp:${to}` : to,
