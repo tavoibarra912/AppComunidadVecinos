@@ -5,25 +5,33 @@ repositorio en un grafo de conocimiento consultable. La skill permite que los ag
 pregunten por la estructura del proyecto (`graphify query`, `graphify path`,
 `graphify callers`, etc.) antes de leer archivos a ciegas.
 
+Índice general de la documentación: [`README.md`](README.md).
+
 ## Estado
 
 - CLI instalado con `uv` (paquete `graphifyy[pdf,sql]`, comando `graphify`).
 - Versión registrada en cada skill: `.graphify_version`.
+- `skills-lock.json` no incluye Graphify: ese lock registra skills de GitHub; Graphify
+  se instala desde PyPI con `uv`.
 - La copia canónica de la skill está en `.agents/skills/graphify/` y usa la variante
   **Windows/PowerShell**. Las demás carpetas son copias sincronizadas de esa fuente.
-- El grafo local ya está construido en `graphify-out/` (3905 nodos y 157
-  comunidades al 2026-12-12) y no se versiona; está en `.gitignore`.
+- El grafo local está en `graphify-out/` (3921 nodos y 164 comunidades al 2026-12-12)
+  y no se versiona; está en `.gitignore`.
+- `.graphifyignore` excluye datos locales, adjuntos, evidencias y artefactos del
+  índice; se aplica junto con `.gitignore`.
+- Los hooks de Git están instalados en `.git/hooks/` (local, no versionado) y el
+  merge driver `graphify` está declarado en `.gitattributes`.
 
 ## Dónde lee cada herramienta
 
 | Herramienta | Archivos versionados | Cómo se activa |
 | --- | --- | --- |
 | OpenCode | `.opencode/skills/graphify/`, `.opencode/plugins/graphify.js`, `AGENTS.md` | La skill se carga sola y el plugin recuerda consultar el grafo antes del primer comando de shell. |
-| Kilo Code | `.kilo/skills/graphify/` | Skill de proyecto; Kilo también lee `.agents/skills/` como compatibilidad. |
-| Cline | `.cline/skills/graphify/` | Skill de proyecto; Cline también lee `.claude/skills/`. |
-| FreeBuff | `.agents/skills/graphify/` | FreeBuff lee `.agents/skills/` (y `.claude/skills/`). |
+| Kilo Code | `.kilo/skills/graphify/`, `.kilo/rules/graphify.md` | Skill de proyecto + regla always-on en `.kilo/rules/graphify.md`; Kilo también lee `.agents/skills/` como compatibilidad. |
+| Cline | `.cline/skills/graphify/`, `.cline/rules/graphify.md`, `.clinerules/graphify.md` | Skill de proyecto + regla always-on en `.cline/rules/graphify.md`; Cline también lee `.claude/skills/`. |
+| FreeBuff | `.agents/skills/graphify/`, `.freebuff/rules/graphify.md` | Skill de proyecto + regla always-on en `.freebuff/rules/graphify.md`; FreeBuff lee `.agents/skills/` (y `.claude/skills/`). |
 | Cursor | `.cursor/skills/graphify/`, `.cursor/rules/graphify.mdc`, `.agents/skills/graphify/` | La regla `alwaysApply` pide consultar el grafo; Cursor también descubre `.agents/skills/`. |
-| Kimchi | `.kimchi/skills/graphify/` | Kimchi descubre `.kimchi/skills/` cuando el proyecto está marcado como confiable. |
+| Kimchi | `.kimchi/skills/graphify/`, `.kimchi/rules/graphify.md` | Skill de proyecto + regla always-on en `.kimchi/rules/graphify.md`; Kimchi descubre `.kimchi/skills/` cuando el proyecto está marcado como confiable. |
 | Antigravity IDE | `.agents/skills/graphify/`, `.agents/rules/graphify.md`, `.agents/workflows/graphify.md` | Skill + regla always-on + workflow nativo. |
 | ChatGPT | No hay archivo local | Usa el plugin oficial de Graphify sobre el MCP alojado (ver abajo). |
 
@@ -59,6 +67,66 @@ Salidas:
 El código se analiza localmente con tree-sitter (sin LLM). La extracción semántica de
 documentos, PDFs, imágenes o vídeos puede usar el modelo del agente o una clave
 `GEMINI_API_KEY`/`GOOGLE_API_KEY`; un corpus solo de código no necesita ninguna clave.
+
+## Cómo lo usa la IA
+
+- **Automático**: OpenCode, Cursor, Antigravity, Kilo, Cline, FreeBuff y Kimchi tienen
+  una regla always-on y consultan `graphify-out/graph.json` antes de explorar código.
+  OpenCode además inyecta un recordatorio antes del primer comando de shell de cada
+  sesión.
+- **ChatGPT**: no lee el grafo local; usa el plugin y el MCP alojado.
+
+Reiniciá la sesión después de instalar o actualizar una skill para que el agente la
+descubra.
+
+## Flujo recomendado para agentes
+
+1. Pregunta amplia → `graphify query "<pregunta>"`.
+2. Símbolo concreto → `graphify def NAME`, `graphify callers NAME`,
+   `graphify callees NAME` u `graphify outline FILE`.
+3. Relación entre dos cosas → `graphify path "A" "B"` o `graphify chain A B`.
+4. Impacto de un cambio → `graphify affected NAME --depth 2`.
+5. Leer solo las líneas que devolvió el grafo; abrir el archivo completo solo si hace falta.
+6. Después de cambiar código → `graphify update .`.
+
+`graphify callers` cruza con `rg` y muestra `graph-miss` cuando encuentra llamadas que
+el grafo no tiene como arista. Es normal en tests, rutas inline o llamadas dinámicas;
+no significa que el grafo esté roto.
+
+## Verificar que funciona
+
+```powershell
+graphify def verifyPassword
+graphify callers verifyPassword
+graphify query "¿cómo se valida el login?"
+```
+
+`def` debe devolver `src/auth.js:14`; `callers` debe listar `src/routes/auth.js` y los
+tests. Si no devuelve nada, confirmá que estás en la raíz del repo y que existe
+`graphify-out/graph.json`.
+
+## Limitaciones
+
+- El grafo se actualiza cuando se ejecuta `graphify update .`; no es tiempo real.
+- Las aristas de llamadas pueden faltar en tests, rutas inline o llamadas dinámicas;
+  `callers` lo compensa con `rg`.
+- Sin un backend LLM, las comunidades usan nombres genéricos. `graphify label` las
+  mejora si hay un backend configurado.
+- La extracción semántica de docs, PDFs, imágenes y vídeos necesita un backend LLM o la
+  skill; `graphify update .` solo reextrae código.
+- El grafo local no se comparte con ChatGPT; para eso está el plugin/MCP.
+
+## Qué se edita y qué se regenera
+
+| Archivo | Origen | ¿Editar a mano? |
+| --- | --- | --- |
+| `.agents/skills/graphify/SKILL.md` y `references/` | Paquete `graphifyy` (variante Windows) | No: es la copia canónica; se refresca desde el paquete. |
+| `.opencode/skills/`, `.kilo/skills/`, `.cline/skills/`, `.kimchi/skills/`, `.cursor/skills/` | `scripts/sync-graphify-skill.mjs` | No: el próximo sync las pisa. |
+| `.cursor/rules/graphify.mdc` | `graphify cursor install` | No: la regenera el instalador. |
+| `.agents/rules/graphify.md` y `.agents/workflows/graphify.md` | `graphify install --platform antigravity --project` | No: los regenera el instalador. |
+| Bloque `## graphify` de `AGENTS.md` | Instalador de Graphify | No: se reemplaza al actualizar. Las reglas propias van fuera de ese bloque. |
+| `docs/graphify.md` | Manual | Sí. |
+| `scripts/sync-graphify-skill.mjs` | Manual | Sí. |
 
 ## Requisitos en Windows
 
@@ -97,6 +165,11 @@ ChatGPT no puede leer la skill local del repositorio. Para usar Graphify desde C
 El plugin usa el MCP alojado `https://api.graphify.com/mcp`; no usa el
 `graphify-out/graph.json` local. Para el grafo local usá OpenCode, Kilo, Cline, FreeBuff,
 Cursor, Kimchi o Antigravity.
+
+Prompt sugerido para el Proyecto de ChatGPT:
+
+> Para preguntas sobre este repositorio, usá Graphify y citá `archivo:línea`.
+> Si el grafo no tiene el dato, decilo y no inventes.
 
 ## Actualizar la skill
 

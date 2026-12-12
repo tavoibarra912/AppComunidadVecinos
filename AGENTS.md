@@ -22,6 +22,15 @@
 - Si una publicación queda PENDIENTE, informar el id y `sharedctx approve <id>` (o `sharedctx approve all`). No se comparte hasta aprobarla.
 - Nunca cambiar el modo de consentimiento; lo hace el usuario con `sharedctx mode`.
 
+## Documentación de AI y skills
+
+- Guía del grafo y de las skills: `docs/graphify.md`.
+- La skill canónica está en `.agents/skills/graphify/`. Las copias de OpenCode, Kilo,
+  Cline, Kimchi y Cursor se sincronizan con `node scripts/sync-graphify-skill.mjs`;
+  no editar esas copias a mano.
+- Al actualizar Graphify, seguir `docs/graphify.md` y ejecutar
+  `node scripts/sync-graphify-skill.mjs --check`.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

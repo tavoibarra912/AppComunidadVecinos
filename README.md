@@ -8,6 +8,12 @@ Aplicación web para la gestión de comunidades de vecinos, propietarios/asociad
 - **Frontend**: vanilla JavaScript en módulos ES (sin build step), servido por el propio backend. Persistencia íntegra en base de datos — ya no se usa `localStorage`.
 - **Datos demo**: fuera de producción, el arranque llama a `seedIfEmpty()` y `seedDemoFees()` y carga censo y cuotas de ejemplo **solo si faltan**; `APP_DEMO_DATA=false` lo desactiva también en local y una base que arrancó en producción nunca recibe demo. Los cambios persisten entre reinicios.
 
+## Documentación para agentes de AI
+
+- Reglas permanentes: [AGENTS.md](AGENTS.md)
+- Grafo de conocimiento y skills: [docs/graphify.md](docs/graphify.md)
+- Skills canónicas: `.agents/skills/`
+
 ## Cuotas ordinarias
 
 La gestión está en el menú **Cuotas**, con selector de comunidad y permisos por
