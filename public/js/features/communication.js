@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { state, hasPermission } from "../state.js";
 import { escapeHtml as h, sanitizeHtml } from "../html.js";
 import { createRichText } from "../rich-text.js";
+import { coefficientCensus, coefficientCensusText } from "../coefficient-census.js";
 import { toast, fieldLabel, mensajeDeValidez, validateDocumentFiles } from "../utils.js";
 import { mountMeetingElections } from "./meeting-elections.js";
 import { noticeDate, NOTICE_TIME_ZONE } from "./meeting-notice-rules.js";
@@ -53,6 +54,18 @@ const UPLOAD_ICON =
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
 const TRASH_ICON =
   '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+const PLUS_ICON =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+const CASCADE_BACK_ICON =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"/></svg>';
+const CASCADE_NEXT_ICON =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>';
+const SEND_ICON =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>';
+const CLOSE_ICON =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+const REPORT_BUILDER_ICON =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>';
 let metadata = null,
   posts = [],
   view = "board",
@@ -250,7 +263,7 @@ function draw() {
   if (view === "agreements") {
     $("#comm-status").textContent = "";
     if (!content.querySelector("[data-agreement-catalogue]")) {
-      content.innerHTML = '<section data-agreement-catalogue>Cargando acuerdos…</section>';
+      content.innerHTML = "<section data-agreement-catalogue>Cargando acuerdos…</section>";
       const host = content.firstElementChild;
       const user = state.currentUserId;
       const generation = sessionGeneration;
@@ -263,7 +276,9 @@ function draw() {
             isCurrent,
           }),
         )
-        .catch((error) => { if (isCurrent()) host.textContent = error.message; });
+        .catch((error) => {
+          if (isCurrent()) host.textContent = error.message;
+        });
     }
     return;
   }
@@ -424,10 +439,10 @@ document.addEventListener("keydown", (e) => {
   buttons[next].focus();
 });
 
-function input(name, label, value = "", type = "text", extra = "") {
+function input(name, label, value = "", type = "text", extra = "", labelClass = "") {
   // Los campos sin «required» se anuncian como opcionales.
   const marcado = /\brequired\b/.test(extra) ? label : `${label} (opcional)`;
-  return `<label>${h(marcado)}<input name="${name}" type="${type}" value="${h(value)}" ${extra}></label>`;
+  return `<label${labelClass ? ` class="${labelClass}"` : ""}>${h(marcado)}<input name="${name}" type="${type}" value="${h(value)}" ${extra}></label>`;
 }
 function check(name, label, value = false) {
   return `<label class="comm-check"><input name="${name}" type="checkbox" ${value ? "checked" : ""}>${h(label)}</label>`;
@@ -441,7 +456,7 @@ function options(items, selected) {
     .join("");
 }
 function taskRow(t = {}) {
-  return `<div class="comm-task-row">${input("taskTitle", "Acuerdo o tarea", t.title || "", "text", 'maxlength="300"')}${input("taskResponsible", "Responsable", t.responsible || "", "text", 'maxlength="180"')}${input("taskDue", "Vencimiento", local(t.dueAt), "datetime-local")}${check("taskDone", "Realizada", t.done)}<button type="button" class="secondary-button" data-remove-task>Quitar</button></div>`;
+  return `<div class="comm-task-row">${input("taskTitle", "Acuerdo o tarea", t.title || "", "text", 'maxlength="300"')}${input("taskResponsible", "Responsable", t.responsible || "", "text", 'maxlength="180"')}${input("taskDue", "Vencimiento", local(t.dueAt), "datetime-local")}${check("taskDone", "Realizada", t.done)}<button type="button" class="icon-action-btn btn-delete" data-remove-task aria-label="Quitar acuerdo o tarea" title="Quitar acuerdo o tarea">${TRASH_ICON}</button></div>`;
 }
 function openEditor(post = null, defaults = null) {
   editorPost = post;
@@ -464,6 +479,7 @@ function openEditor(post = null, defaults = null) {
   const association =
     metadata.communities.find((c) => c.id === communityId)?.regimen === "asociacion";
   const notice = post?.meeting?.notice;
+  const initialKind = post?.meeting?.kind || (notice ? "junta" : "informativa");
   const ownerTerm = association ? "Socios" : "Propietarios";
   const audienceOptions = Object.entries(audienceLabels).map(([value, label]) => [
     value,
@@ -482,8 +498,14 @@ function openEditor(post = null, defaults = null) {
         ["urgent", "Urgente"],
       ],
       post?.priority || "normal",
-    )}</select></label></div><label>Contenido *<textarea name="body" required maxlength="20000" rows="5">${h(post?.body || "")}</textarea></label><div class="comm-form-grid">${input("publishAt", "Publicar a partir de *", local(post?.publishAt || new Date().toISOString()), "datetime-local", "required")}${input("startsAt", "Inicio del evento", local(post?.startsAt), "datetime-local")}${input("endsAt", "Fin del evento", local(post?.endsAt), "datetime-local")}${input("archiveAt", "Archivar a partir de", local(post?.archiveAt), "datetime-local")}${input("reminderMinutes", "Recordatorio: minutos antes del inicio", post?.reminderMinutes || 0, "number", 'min="0" max="43200"')}</div><p class="comm-muted">La fecha de publicación es independiente del horario del evento. Un aviso puede quedar vigente sin fecha de archivo.</p><div class="comm-actions">${check("pinned", "Fijar en el tablón", post?.pinned)}${check("commentsEnabled", "Permitir comentarios", post?.commentsEnabled ?? true)}${check("receiptRequired", "Solicitar confirmación de recepción", post?.receiptRequired)}</div>
-    <fieldset id="comm-meeting-fields"><legend>Datos de la reunión</legend><div class="comm-form-grid">${input("meetingLocation", "Lugar", post?.meeting?.location || "")}${input("meetingUrl", "Enlace de videollamada HTTPS", post?.meeting?.url || "", "url")}</div><label>Orden del día *<textarea name="meetingAgenda" rows="4" maxlength="10000">${h(post?.meeting?.agenda || "")}</textarea></label><div id="comm-meeting-notice-editor"></div><h3>Acuerdos y tareas</h3><div id="comm-tasks">${(post?.meeting?.tasks || []).map(taskRow).join("")}</div><button type="button" class="secondary-button" id="comm-add-task">Agregar acuerdo o tarea</button><p class="comm-muted">El acta y los adjuntos se suben desde el detalle después de guardar.</p></fieldset>
+    )}</select></label></div><label>Contenido *<textarea name="body" required maxlength="20000" rows="5">${h(post?.body || "")}</textarea></label><div class="comm-form-grid">${input("publishAt", "Publicar a partir de *", local(post?.publishAt || new Date().toISOString()), "datetime-local", "required")}${input("startsAt", "Inicio del evento o reunión", local(post?.startsAt), "datetime-local", "", "comm-event-field")}${input("endsAt", "Fin del evento o reunión", local(post?.endsAt), "datetime-local", "", "comm-event-field")}${input("archiveAt", "Archivar a partir de", local(post?.archiveAt), "datetime-local")}${input("reminderMinutes", "Recordatorio: minutos antes del inicio", post?.reminderMinutes || 0, "number", 'min="0" max="43200"', "comm-event-field")}</div><p class="comm-muted" id="comm-dates-hint"></p><div class="comm-actions">${check("pinned", "Fijar en el tablón", post?.pinned)}${check("commentsEnabled", "Permitir comentarios", post?.commentsEnabled ?? true)}${check("receiptRequired", "Solicitar confirmación de recepción", post?.receiptRequired)}</div>
+    <fieldset id="comm-meeting-fields"><legend>Datos de la reunión</legend><div class="comm-form-grid"><label class="full">Tipo de reunión<select name="meetingKind">${options(
+      [
+        ["informativa", "Reunión informativa (sin convocatoria formal)"],
+        ["junta", "Junta (convocatoria formal obligatoria)"],
+      ],
+      initialKind,
+    )}</select></label>${input("meetingLocation", "Lugar", post?.meeting?.location || "")}${input("meetingUrl", "Enlace de videollamada HTTPS", post?.meeting?.url || "", "url")}</div><label>Orden del día *<textarea name="meetingAgenda" rows="4" maxlength="10000">${h(post?.meeting?.agenda || "")}</textarea></label><div id="comm-meeting-notice-editor"></div>    <h3>Acuerdos y tareas</h3><div id="comm-tasks">${(post?.meeting?.tasks || []).map(taskRow).join("")}</div><button type="button" class="icon-action-btn btn-add btn-lg" id="comm-add-task" aria-label="Agregar acuerdo o tarea" title="Agregar acuerdo o tarea">${PLUS_ICON}</button><p class="comm-muted">El acta y los adjuntos se suben desde el detalle después de guardar.</p></fieldset>
     <fieldset><legend>Participación</legend>${check("hasPoll", "Incluir una encuesta o votación", !!post?.poll)}<div id="comm-poll-fields"><div class="comm-form-grid"><label>Tipo de consulta<select name="pollType">${options(
       [
         ["survey", "Encuesta"],
@@ -496,10 +518,10 @@ function openEditor(post = null, defaults = null) {
         ["owners", association ? "Solo socios destinatarios" : "Solo propietarios destinatarios"],
       ],
       post?.poll?.electorate || "recipients",
-    )}</select></label></div>${input("pollQuestion", "Pregunta *", post?.poll?.question || "", "text", 'required maxlength="500"')}<label>Opciones (una por línea, entre 2 y 12) *<textarea name="pollOptions" rows="4" required>${h(post?.poll?.options.join("\n") || "")}</textarea></label>${input("pollClosesAt", "Cierre de la consulta *", local(post?.poll?.closesAt), "datetime-local", "required")}<div class="comm-actions">${check("pollMultiple", "Permitir varias opciones", post?.poll?.multiple)}${check("pollResultsLive", "Mostrar resultados antes del cierre", post?.poll?.resultsLive)}${check("pollClosed", "Cerrar manualmente la consulta", post?.poll?.closed)}</div><p class="comm-muted">La regla de voto se congela al crear la consulta según el régimen de la comunidad; las encuestas informativas cuentan una respuesta por cuenta. Los resultados no muestran la identidad de quienes votaron. La pregunta, las opciones y la regla quedan fijadas al publicar. En asociaciones, «socios» se refiere al censo isMember y sus derechos estatutarios.</p></div></fieldset></div>
-    <div data-editor-step="1" hidden><label>Destinatarios<select name="audienceMode">${options(audienceOptions, initialAudience.mode)}</select></label><div id="comm-audience-selectors"></div><fieldset><legend>Canales de aviso</legend><p>El aviso dentro de la app siempre está incluido.</p><div class="comm-actions">${check("channelEmail", "Correo electrónico", post?.channels.includes("email"))}${check("channelSms", "SMS", post?.channels.includes("sms"))}${check("channelWhatsapp", "WhatsApp", post?.channels.includes("whatsapp"))}</div><p class="comm-muted">Los canales externos requieren proveedor habilitado y consentimiento del destinatario en «Mis canales».</p></fieldset></div>
+    )}</select></label></div>${input("pollQuestion", "Pregunta *", post?.poll?.question || "", "text", 'required maxlength="500"')}<label>Opciones (una por línea, entre 2 y 12) *<textarea name="pollOptions" rows="4" required>${h(post?.poll?.options.join("\n") || "")}</textarea></label>${input("pollClosesAt", "Cierre de la consulta *", local(post?.poll?.closesAt), "datetime-local", "required")}<div class="comm-actions">${check("pollMultiple", "Permitir varias opciones", post?.poll?.multiple)}${check("pollResultsLive", "Mostrar resultados antes del cierre", post?.poll?.resultsLive)}${check("pollClosed", "Cerrar manualmente la consulta", post?.poll?.closed)}</div><p class="comm-muted">La regla de voto se congela al crear la consulta según el régimen de la comunidad; las encuestas informativas cuentan una respuesta por cuenta. Los resultados no muestran la identidad de quienes votaron. La pregunta, las opciones y la regla quedan fijadas al publicar. En asociaciones, «socios» se refiere al censo isMember y sus derechos estatutarios.</p><p class="comm-warning" id="comm-poll-census-warning" role="status" hidden></p></div></fieldset></div>
+    <div data-editor-step="1" hidden><label>Destinatarios<select name="audienceMode">${options(audienceOptions, initialAudience.mode)}</select></label><div id="comm-audience-selectors"></div><fieldset><legend>Canales de aviso</legend><p>El aviso dentro de la app siempre está incluido.</p><div class="comm-actions" id="comm-channels"></div><p class="comm-muted">Los canales externos requieren proveedor habilitado y consentimiento del destinatario en «Mis canales».</p></fieldset></div>
     <div data-editor-step="2" hidden><div id="comm-preview" aria-live="polite"></div><p class="comm-warning" data-notice-timing-warning aria-live="polite" hidden></p><label>Estado al guardar<select name="status">${options([["draft", "Guardar borrador"], ["published", "Publicar o programar"], ...(post && post.status !== "draft" ? [["cancelled", "Cancelar publicación"]] : [])], post?.status || "draft")}</select></label><p class="comm-muted">Las fechas futuras quedan programadas. Los envíos se procesan mientras el servidor está encendido.</p></div>
-    <div class="comm-dialog-footer"><button type="button" class="secondary-button" id="comm-prev">Anterior</button><button type="button" class="primary-button" id="comm-next">Siguiente</button><button type="submit" class="primary-button" id="comm-save" hidden>Guardar publicación</button></div></form>`,
+    <div class="comm-dialog-footer"><button type="button" class="icon-action-btn btn-info btn-lg" id="comm-prev" aria-label="Anterior" title="Anterior">${CASCADE_BACK_ICON}</button><button type="button" class="icon-action-btn btn-save btn-lg" id="comm-next" aria-label="Siguiente" title="Siguiente">${CASCADE_NEXT_ICON}</button><button type="submit" class="primary-button" id="comm-save" hidden>Guardar publicación</button></div></form>`,
   );
   const form = $("#comm-editor");
   form.addEventListener("input", (event) => {
@@ -516,10 +538,13 @@ function openEditor(post = null, defaults = null) {
   form.elements.audienceMode.addEventListener("change", toggleEditorFields);
   for (const name of ["type", "hasPoll"])
     form.elements[name].addEventListener("change", toggleEditorFields);
+  form.elements.hasPoll.addEventListener("change", syncPollCensusWarning);
+  form.elements.pollElectorate.addEventListener("change", syncPollCensusWarning);
   form.elements.pollType.addEventListener("change", () => {
     if (!post)
       form.elements.pollElectorate.value =
         form.elements.pollType.value === "vote" ? "owners" : "recipients";
+    syncPollCensusWarning();
   });
   $("#comm-add-task").addEventListener("click", () =>
     $("#comm-tasks").insertAdjacentHTML("beforeend", taskRow()),
@@ -528,6 +553,11 @@ function openEditor(post = null, defaults = null) {
     e.target.closest("[data-remove-task]")?.closest(".comm-task-row").remove(),
   );
   audienceSelectors(initialAudience);
+  renderChannels(post?.channels || []);
+  $("#comm-audience-selectors").addEventListener("input", (event) => {
+    const search = event.target.closest?.("[data-audience-search]");
+    if (search) filterAudienceList(search);
+  });
   syncCommunityTerms();
   if (post?.distributed) {
     form.elements.status.querySelector('option[value="draft"]').remove();
@@ -562,6 +592,7 @@ function openEditor(post = null, defaults = null) {
         "pinned",
         "commentsEnabled",
         "receiptRequired",
+        "meetingKind",
         "meetingLocation",
         "meetingUrl",
         "meetingAgenda",
@@ -573,6 +604,7 @@ function openEditor(post = null, defaults = null) {
       if (post.status === "cancelled")
         form.elements.status.querySelector('option[value="published"]').remove();
     }
+    if (post?.distributed) form.elements.meetingKind.disabled = true;
   }
   const noticeEditor = $("#comm-meeting-notice-editor");
   const getNoticeCommunity = () =>
@@ -585,9 +617,12 @@ function openEditor(post = null, defaults = null) {
       issued: post?.distributed,
     });
     bindMeetingNoticeEditor(form, getNoticeCommunity, { notice, issued: post?.distributed });
+    syncMeetingKind();
   };
   form.elements.type.addEventListener("change", mountNoticeEditor);
+  form.elements.meetingKind?.addEventListener("change", syncMeetingKind);
   mountNoticeEditor();
+  syncMeetingKind();
   toggleEditorFields();
   showStep(0);
   $("#comm-prev").addEventListener("click", () => showStep(editorStep - 1));
@@ -622,9 +657,35 @@ function openEditor(post = null, defaults = null) {
   });
   editorSnapshot = JSON.stringify(editorData());
 }
+function syncPollCensusWarning() {
+  const form = $("#comm-editor");
+  const warning = $("#comm-poll-census-warning");
+  if (!form || !warning) return;
+  const communityId = form.elements.communityId.value;
+  const community = (state.communities || []).find((c) => c.id === communityId);
+  const regimen =
+    community?.legalConfig?.regimen ||
+    metadata?.communities?.find((c) => c.id === communityId)?.regimen;
+  const unit = community?.legalConfig?.votaciones?.unidad || "coeficiente";
+  const census = coefficientCensus(
+    (state.properties || []).filter((property) => property.communityId === communityId),
+  );
+  const applies =
+    form.elements.hasPoll.checked &&
+    form.elements.pollType.value === "vote" &&
+    form.elements.pollElectorate.value === "owners" &&
+    regimen !== "asociacion" &&
+    unit === "coeficiente" &&
+    !census.complete;
+  warning.hidden = !applies;
+  warning.textContent = applies
+    ? `${coefficientCensusText(census)}. La votación por coeficiente no se podrá crear hasta que los coeficientes sumen 100 %.`
+    : "";
+}
 function syncCommunityTerms() {
   const form = $("#comm-editor");
   if (!form) return;
+  syncPollCensusWarning();
   const association =
     metadata.communities.find((c) => c.id === form.elements.communityId.value)?.regimen ===
     "asociacion";
@@ -636,6 +697,20 @@ function syncCommunityTerms() {
   const audience = form.elements.audienceMode?.querySelector('option[value="owners"]');
   if (audience) audience.textContent = association ? "Socios" : "Propietarios";
 }
+function filterAudienceList(search) {
+  const fieldset = search.closest("fieldset");
+  if (!fieldset) return;
+  const term = search.value.trim().toLocaleLowerCase("es");
+  let visible = 0;
+  for (const option of fieldset.querySelectorAll(".comm-selector-list label")) {
+    const match = !term || option.textContent.toLocaleLowerCase("es").includes(term);
+    option.hidden = !match;
+    if (match) visible += 1;
+  }
+  const empty = fieldset.querySelector("[data-audience-empty]");
+  if (empty) empty.hidden = visible > 0;
+}
+
 function audienceSelectors(
   a = { ownerIds: [], tenantIds: [], propertyIds: [], includeResidents: false },
 ) {
@@ -656,12 +731,44 @@ function audienceSelectors(
   ]
     .map(
       ([key, label, rows]) =>
-        `<fieldset data-audience-list="${key}"><legend>${label}</legend><div class="comm-selector-list">${rows.length ? rows.map((r) => `<label class="comm-check"><input type="checkbox" value="${h(r.id)}" ${a[key]?.includes(r.id) ? "checked" : ""}>${h(r.name)}${r.linked === false ? " · Sin cuenta" : ""}</label>`).join("") : '<p class="comm-muted">No hay registros.</p>'}</div></fieldset>`,
+        `<fieldset data-audience-list="${key}"><legend>${label}</legend>${rows.length ? `<label class="comm-selector-search"><span class="sr-only">Buscar ${h(label.toLowerCase())}</span><input type="search" data-audience-search="${key}" placeholder="Buscar…" autocomplete="off"></label><div class="comm-selector-list">${rows.map((r) => `<label class="comm-check"><input type="checkbox" value="${h(r.id)}" ${a[key]?.includes(r.id) ? "checked" : ""}>${h(r.name)}${r.linked === false ? " · Sin cuenta" : ""}</label>`).join("")}</div><p class="comm-muted comm-selector-empty" data-audience-empty hidden>Sin coincidencias.</p>` : '<p class="comm-muted">No hay registros.</p>'}</fieldset>`,
     )
     .join(
       "",
     )}</div><label class="comm-check"><input type="checkbox" name="audienceIncludeResidents" ${a.includeResidents ? "checked" : ""}>Incluir también a los inquilinos residentes de los inmuebles seleccionados</label>`;
   toggleEditorFields();
+}
+function renderChannels(postChannels = []) {
+  const enabled = metadata?.enabledChannels || { email: false, sms: false, whatsapp: false };
+  const container = $("#comm-channels");
+  if (!container) return;
+  const channels = [
+    { name: "channelEmail", label: "Correo electrónico", key: "email" },
+    { name: "channelSms", label: "SMS", key: "sms" },
+    { name: "channelWhatsapp", label: "WhatsApp", key: "whatsapp" },
+  ];
+  container.innerHTML = channels
+    .filter((c) => enabled[c.key])
+    .map((c) => check(c.name, c.label, postChannels.includes(c.key)))
+    .join("");
+}
+function syncMeetingKind() {
+  const f = $("#comm-editor");
+  if (!f || !f.elements.meetingKind) return;
+  const junta = f.elements.meetingKind.value === "junta";
+  const editor = $("#comm-meeting-notice-editor");
+  if (editor) editor.hidden = !junta;
+  const formal = f.elements.formalNotice;
+  if (!formal) return;
+  if (junta) {
+    if (!formal.checked) formal.checked = true;
+    formal.disabled = true;
+    formal.dispatchEvent(new Event("change", { bubbles: true }));
+  } else {
+    formal.checked = false;
+    formal.disabled = false;
+    formal.dispatchEvent(new Event("change", { bubbles: true }));
+  }
 }
 function toggleEditorFields() {
   const f = $("#comm-editor");
@@ -669,13 +776,22 @@ function toggleEditorFields() {
   const meeting = f.elements.type.value === "meeting",
     event = f.elements.type.value !== "notice";
   $("#comm-meeting-fields").hidden = !meeting;
+  f.querySelectorAll(".comm-event-field").forEach((field) => {
+    field.hidden = !event;
+  });
   f.elements.startsAt.required = event;
   f.elements.endsAt.required = event;
   f.elements.meetingAgenda.required = meeting;
+  const datesHint = $("#comm-dates-hint");
+  if (datesHint)
+    datesHint.textContent = event
+      ? "La fecha de publicación es independiente del horario del evento. Un aviso puede quedar vigente sin fecha de archivo."
+      : "La fecha de publicación define cuándo aparece el aviso. Podés programar su archivo más adelante.";
   $("#comm-poll-fields").hidden = !f.elements.hasPoll.checked;
   for (const name of ["pollQuestion", "pollOptions", "pollClosesAt"])
     f.elements[name].required = f.elements.hasPoll.checked;
   $("#comm-audience-selectors").hidden = f.elements.audienceMode.value !== "selected";
+  syncMeetingKind();
 }
 function showStep(step) {
   clearEditorValidationMarks();
@@ -730,13 +846,110 @@ function validateEditorStep() {
     editorFieldFocusTarget(el)?.focus();
     return false;
   }
+  // Validaciones de coherencia de fechas (solo en paso 0)
+  if (editorStep === 0) {
+    const form = $("#comm-editor");
+    if (form) {
+      const now = new Date();
+      now.setSeconds(0, 0);
+      const nowLocal = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      const startsAt = form.elements.startsAt?.value;
+      const endsAt = form.elements.endsAt?.value;
+      const archiveAt = form.elements.archiveAt?.value;
+      const publishAt = form.elements.publishAt?.value;
+      // Publicar a partir de no puede ser en el pasado
+      if (publishAt && publishAt < nowLocal) {
+        const el = form.elements.publishAt;
+        const label = el.closest("label");
+        label?.classList.add("field-error");
+        el.setAttribute("aria-invalid", "true");
+        const campo = document.querySelector("#comm-error");
+        if (campo) campo.textContent = "Publicar a partir de: No puede ser una fecha pasada.";
+        editorFieldFocusTarget(el)?.focus();
+        return false;
+      }
+      // Inicio del evento no puede ser en el pasado
+      if (startsAt && startsAt < nowLocal) {
+        const el = form.elements.startsAt;
+        const label = el.closest("label");
+        label?.classList.add("field-error");
+        el.setAttribute("aria-invalid", "true");
+        const campo = document.querySelector("#comm-error");
+        if (campo)
+          campo.textContent = "Inicio del evento o reunión: No puede ser una fecha pasada.";
+        editorFieldFocusTarget(el)?.focus();
+        return false;
+      }
+      // Fin del evento no puede ser anterior al inicio
+      if (startsAt && endsAt && endsAt < startsAt) {
+        const el = form.elements.endsAt;
+        const label = el.closest("label");
+        label?.classList.add("field-error");
+        el.setAttribute("aria-invalid", "true");
+        const campo = document.querySelector("#comm-error");
+        if (campo)
+          campo.textContent =
+            "Fin del evento o reunión: No puede ser anterior a la fecha de inicio.";
+        editorFieldFocusTarget(el)?.focus();
+        return false;
+      }
+      // Archivar a partir de debe ser igual o posterior al fin del evento
+      if (endsAt && archiveAt && archiveAt < endsAt) {
+        const el = form.elements.archiveAt;
+        const label = el.closest("label");
+        label?.classList.add("field-error");
+        el.setAttribute("aria-invalid", "true");
+        const campo = document.querySelector("#comm-error");
+        if (campo)
+          campo.textContent = "Archivar a partir de: Debe ser igual o posterior a la fecha de fin.";
+        editorFieldFocusTarget(el)?.focus();
+        return false;
+      }
+      // Si no hay fin de evento pero hay archivado, el archivado no puede ser anterior al inicio
+      if (!endsAt && startsAt && archiveAt && archiveAt < startsAt) {
+        const el = form.elements.archiveAt;
+        const label = el.closest("label");
+        label?.classList.add("field-error");
+        el.setAttribute("aria-invalid", "true");
+        const campo = document.querySelector("#comm-error");
+        if (campo)
+          campo.textContent =
+            "Archivar a partir de: Debe ser igual o posterior a la fecha de inicio.";
+        editorFieldFocusTarget(el)?.focus();
+        return false;
+      }
+    }
+  }
+  // Validación de destinatarios (solo en paso 1)
+  if (editorStep === 1) {
+    const form = $("#comm-editor");
+    if (form) {
+      const audienceMode = form.elements.audienceMode?.value;
+      if (audienceMode === "selected") {
+        const hasOwner = form.querySelector('[data-audience-list="ownerIds"] input:checked');
+        const hasTenant = form.querySelector('[data-audience-list="tenantIds"] input:checked');
+        const hasProperty = form.querySelector('[data-audience-list="propertyIds"] input:checked');
+        if (!hasOwner && !hasTenant && !hasProperty) {
+          const campo = document.querySelector("#comm-error");
+          if (campo) campo.textContent = "Debe seleccionar al menos un destinatario.";
+          const firstSearch = form.querySelector("[data-audience-search]");
+          firstSearch?.focus();
+          return false;
+        }
+      }
+    }
+  }
   return true;
 }
 function editorData() {
   const f = $("#comm-editor");
   if (!f) return {};
   const value = (name) => f.elements[name].value,
-    checked = (name) => f.elements[name].checked;
+    checked = (name) => !!f.elements[name]?.checked;
+  // Un aviso no lleva horario: aunque los campos estén ocultos, no se envían.
+  const noticeType = value("type") === "notice";
   const tasks = () =>
     [...f.querySelectorAll(".comm-task-row")].map((row) => ({
       title: row.querySelector('[name="taskTitle"]').value,
@@ -749,14 +962,29 @@ function editorData() {
     // No reconstruimos desde campos bloqueados lo que ya fue emitido.
     const { meeting, poll } = editorPost;
     const issuedFields = [
-      "id", "version", "communityId", "type", "title", "body", "priority", "publishAt",
-      "startsAt", "endsAt", "archiveAt", "reminderMinutes", "pinned", "commentsEnabled",
-      "receiptRequired", "audience", "channels",
+      "id",
+      "version",
+      "communityId",
+      "type",
+      "title",
+      "body",
+      "priority",
+      "publishAt",
+      "startsAt",
+      "endsAt",
+      "archiveAt",
+      "reminderMinutes",
+      "pinned",
+      "commentsEnabled",
+      "receiptRequired",
+      "audience",
+      "channels",
     ];
     return {
       ...Object.fromEntries(issuedFields.map((field) => [field, editorPost[field]])),
       status: value("status"),
       meeting: {
+        kind: meeting.kind || "junta",
         location: meeting.location,
         url: meeting.url,
         agenda: meeting.agenda,
@@ -781,10 +1009,10 @@ function editorData() {
     priority: value("priority"),
     status: value("status"),
     publishAt: editorPost?.distributed ? editorPost.publishAt : iso(value("publishAt")),
-    startsAt: iso(value("startsAt")),
-    endsAt: iso(value("endsAt")),
+    startsAt: noticeType ? "" : iso(value("startsAt")),
+    endsAt: noticeType ? "" : iso(value("endsAt")),
     archiveAt: iso(value("archiveAt")),
-    reminderMinutes: Number(value("reminderMinutes")),
+    reminderMinutes: noticeType ? 0 : Number(value("reminderMinutes")),
     pinned: checked("pinned"),
     commentsEnabled: checked("commentsEnabled"),
     receiptRequired: checked("receiptRequired"),
@@ -799,6 +1027,7 @@ function editorData() {
     meeting:
       value("type") === "meeting"
         ? {
+            kind: value("meetingKind"),
             location: value("meetingLocation"),
             url: value("meetingUrl"),
             agenda: value("meetingAgenda"),
@@ -844,7 +1073,9 @@ function renderPreview(preview) {
         ([channel, c]) =>
           `<p>${h(channel)}: ${c.enabled ? `${c.optedIn} destinatarios lo habilitaron` : "proveedor desactivado; el envío externo quedará omitido"}.</p>`,
       )
-      .join("")}${preview.excluded ? `<p class="comm-warning">${preview.excluded} cuentas se opusieron a la comunicación externa («no contactar»): reciben el aviso dentro de la app, pero no por email, SMS ni WhatsApp.</p>` : ""}`;
+      .join(
+        "",
+      )}${preview.excluded ? `<p class="comm-warning">${preview.excluded} cuentas se opusieron a la comunicación externa («no contactar»): reciben el aviso dentro de la app, pero no por email, SMS ni WhatsApp.</p>` : ""}`;
 }
 
 async function openPost(id, tab = "publication") {
@@ -885,14 +1116,20 @@ async function openPost(id, tab = "publication") {
   if (p.meeting?.notice) bindMeetingNoticeCallout(dialog, request, h);
   if (p.canManage) {
     const panel = dialog.querySelector('[data-detail-panel="tracking"]');
-    for (const [tableId, label, ids] of [
+    for (const [tableId, label, ids, section] of [
       [
         "communication_receipts",
         "Exportar lecturas",
         p.recipients.map((r) => `${p.id}:${r.userId}`),
+        "receipts",
       ],
-      ["communication_deliveries", "Exportar envíos", p.deliveries.map((r) => r.id)],
-      ["communication_history", "Exportar historial", p.history.map((r, i) => `${p.id}:${i}`)],
+      ["communication_deliveries", "Exportar envíos", p.deliveries.map((r) => r.id), "deliveries"],
+      [
+        "communication_history",
+        "Exportar historial",
+        p.history.map((r, i) => `${p.id}:${i}`),
+        "history",
+      ],
     ]) {
       const control = createExportDropdown({
         tableId,
@@ -901,7 +1138,10 @@ async function openPost(id, tab = "publication") {
       });
       if (control) {
         control.querySelector("button").setAttribute("aria-label", label);
-        panel.append(control);
+        // Cada exportación va en la cabecera de su sección, alineada a la derecha.
+        const heading = panel.querySelector(`[data-tracking-head="${section}"]`);
+        if (heading) heading.append(control);
+        else panel.append(control);
       }
     }
   }
@@ -910,7 +1150,8 @@ async function openPost(id, tab = "publication") {
     if (!agreementsHost || agreementsHost.dataset.loaded) return;
     agreementsHost.dataset.loaded = "true";
     agreementsHost.textContent = "Cargando acuerdos…";
-    const isCurrent = () => dialog.open && state.currentUserId === userId && generation === sessionGeneration;
+    const isCurrent = () =>
+      dialog.open && state.currentUserId === userId && generation === sessionGeneration;
     void import("./meeting-agreements.js")
       .then(({ mountMeetingAgreements }) =>
         mountMeetingAgreements(agreementsHost, { request, postId: p.id, isCurrent }),
@@ -1188,8 +1429,22 @@ function bindGeneratedMinutes(post) {
   const sanitize = (html) =>
     sanitizeHtml(html, {
       ALLOWED_TAGS: [
-        "a", "b", "blockquote", "br", "div", "em", "h3", "h4", "i", "li", "ol", "p", "s", "strong",
-        "u", "ul",
+        "a",
+        "b",
+        "blockquote",
+        "br",
+        "div",
+        "em",
+        "h3",
+        "h4",
+        "i",
+        "li",
+        "ol",
+        "p",
+        "s",
+        "strong",
+        "u",
+        "ul",
       ],
       ALLOWED_ATTR: ["href", "rel", "target"],
       ALLOW_ARIA_ATTR: false,
@@ -1209,7 +1464,9 @@ function bindGeneratedMinutes(post) {
       <p class="comm-muted">${h(data.disclaimer)}</p>
       ${data.canDraft ? "" : '<p class="comm-muted">El acta requiere una reunión distribuida y finalizada, sin consultas abiertas.</p>'}
       ${data.canDraft ? `<button type="button" class="secondary-button" data-generate-minutes>${latest ? "Generar otro borrador desde los datos de la reunión" : "Generar borrador del acta"}</button>` : ""}
-      ${item ? `<form data-minutes-editor>
+      ${
+        item
+          ? `<form data-minutes-editor>
         <label>Versión del acta
           <select data-minutes-version>${data.versions.map((r) => `<option value="${r.version}"${r.version === item.version ? " selected" : ""}>${h(`Versión ${r.version} · ${r.fileId ? "Publicada" : r.version === latest.version ? "Borrador" : "Histórica"} · ${date(r.createdAt)}`)}</option>`).join("")}</select>
         </label>
@@ -1217,7 +1474,9 @@ function bindGeneratedMinutes(post) {
         <div class="rich-text-field">
           <span class="rich-text-label" id="comm-minutes-body-label">Texto del acta</span>
           <div class="rich-text-editor">
-            ${editable ? `<div class="rich-text-toolbar" role="group" aria-label="Formato del acta">
+            ${
+              editable
+                ? `<div class="rich-text-toolbar" role="group" aria-label="Formato del acta">
               <button type="button" data-rich-command="formatBlock" data-rich-value="p">Párrafo</button>
               <button type="button" data-rich-command="formatBlock" data-rich-value="h3">Título</button>
               <button type="button" data-rich-command="formatBlock" data-rich-value="h4">Subtítulo</button>
@@ -1225,7 +1484,9 @@ function bindGeneratedMinutes(post) {
               <button type="button" data-rich-command="italic">Cursiva</button>
               <button type="button" data-rich-command="insertUnorderedList">Viñetas</button>
               <button type="button" data-rich-command="insertOrderedList">Lista numerada</button>
-            </div>` : ""}
+            </div>`
+                : ""
+            }
             <div class="rich-text-content" role="textbox" aria-multiline="true"
               aria-labelledby="comm-minutes-body-label" tabindex="0"
               style="white-space: pre-wrap; overflow-wrap: anywhere"
@@ -1233,11 +1494,17 @@ function bindGeneratedMinutes(post) {
           </div>
           <input type="hidden" name="body">
         </div>
-        ${editable ? `<div class="comm-actions">
+        ${
+          editable
+            ? `<div class="comm-actions">
           <button type="submit" class="secondary-button">${item.fileId ? "Guardar corrección como nueva versión" : "Guardar como nueva versión"}</button>
           ${item.fileId ? "" : '<button type="button" class="primary-button" data-publish-generated-minutes>Publicar PDF y notificar</button>'}
-        </div>` : ""}
-      </form>` : ""}
+        </div>`
+            : ""
+        }
+      </form>`
+          : ""
+      }
     </section>`;
     const form = panel.querySelector("[data-minutes-editor]");
     const versions = panel.querySelector("[data-minutes-version]");
@@ -1315,7 +1582,11 @@ function bindGeneratedMinutes(post) {
         toast("Acta publicada.");
       }, e.currentTarget),
     );
-    (versions || panel.querySelector("[data-generate-minutes]") || panel.querySelector("h4"))?.focus();
+    (
+      versions ||
+      panel.querySelector("[data-generate-minutes]") ||
+      panel.querySelector("h4")
+    )?.focus();
   }
   launch.addEventListener("click", () => action(() => load(), launch));
 }
@@ -1328,7 +1599,8 @@ const attendanceModes = {
 };
 const meetingCalls = { first: "Primera convocatoria", second: "Segunda convocatoria" };
 const quorumNumber = new Intl.NumberFormat("es", { maximumFractionDigits: 4 });
-const quorumPercent = (amount) => (amount == null ? "No calculable" : `${quorumNumber.format(amount)} %`);
+const quorumPercent = (amount) =>
+  amount == null ? "No calculable" : `${quorumNumber.format(amount)} %`;
 
 function quorumCounts(totals) {
   if (!totals) return '<p class="comm-muted">No hay cómputo acreditable sin censo congelado.</p>';
@@ -1344,7 +1616,9 @@ function quorumCounts(totals) {
 function meetingAttendanceView(p, rsvp) {
   const report = p.attendance;
   if (!report)
-    return p.canModerate ? '<p class="comm-muted">El registro de asistencia no está disponible en esta comunidad.</p>' : "";
+    return p.canModerate
+      ? '<p class="comm-muted">El registro de asistencia no está disponible en esta comunidad.</p>'
+      : "";
   const { participants, censusStatus, regime, totals, recordedQuorum, secondCallAt } = report;
   const earlySecondCall = secondCallAt && !report.canRecordSecondCall;
   const names = new Map(participants.map((r) => [r.id, r.name]));
@@ -1360,11 +1634,29 @@ function meetingAttendanceView(p, rsvp) {
     const showRepresentative = r.mode === "represented";
     const current = r.mode ? attendanceModes[r.mode] : "Sin registrar";
     return `<li><div><strong>${h(r.name)}</strong><br><span>${h(participantKinds[r.kind])}${!r.userId ? " · Sin cuenta" : ""}${r.votingSuspended ? " · Voto suspendido al publicar" : ""}${r.invited ? ` · RSVP: ${h(rsvp[r.rsvp])}` : " · Sin RSVP en la app"}</span><br><span>${h(current)}${r.representation ? ` por ${h(names.get(r.representation.representativeId) || "")}${r.representation.reference ? ` · ${h(r.representation.reference)}` : ""}` : ""}</span></div>
-      ${p.canRecordAttendance && r.kind !== "shared_account" ? `<form data-attendance="${h(r.id)}">
-      <label>Modalidad de ${h(r.name)}<select name="mode" required><option value="" ${r.mode && r.mode !== "unspecified" ? "" : "selected"}>Elige una modalidad</option>${Object.entries(attendanceModes).filter(([mode]) => mode !== "unspecified").map(([mode, label]) => `<option value="${mode}" ${r.mode === mode ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-      <div data-representation ${showRepresentative ? "" : "hidden"}><label>Representante<select name="representativeId" required ${showRepresentative ? "" : "disabled"}><option value="">Elige una persona presente</option>${representatives.filter((candidate) => candidate.id !== r.id).map((candidate) => `<option value="${h(candidate.id)}" ${r.representation?.representativeId === candidate.id ? "selected" : ""}>${h(candidate.name)}</option>`).join("")}</select></label>
+      ${
+        p.canRecordAttendance && r.kind !== "shared_account"
+          ? `<form data-attendance="${h(r.id)}">
+      <label>Modalidad de ${h(r.name)}<select name="mode" required><option value="" ${r.mode && r.mode !== "unspecified" ? "" : "selected"}>Elige una modalidad</option>${Object.entries(
+        attendanceModes,
+      )
+        .filter(([mode]) => mode !== "unspecified")
+        .map(
+          ([mode, label]) =>
+            `<option value="${mode}" ${r.mode === mode ? "selected" : ""}>${label}</option>`,
+        )
+        .join("")}</select></label>
+      <div data-representation ${showRepresentative ? "" : "hidden"}><label>Representante<select name="representativeId" required ${showRepresentative ? "" : "disabled"}><option value="">Elige una persona presente</option>${representatives
+        .filter((candidate) => candidate.id !== r.id)
+        .map(
+          (candidate) =>
+            `<option value="${h(candidate.id)}" ${r.representation?.representativeId === candidate.id ? "selected" : ""}>${h(candidate.name)}</option>`,
+        )
+        .join("")}</select></label>
       <label>Referencia de representación (opcional)<input name="reference" maxlength="200" value="${h(r.representation?.reference || "")}" ${showRepresentative ? "" : "disabled"}></label></div>
-      <button type="submit" class="secondary-button">Guardar asistencia</button></form>` : ""}</li>`;
+      <button type="submit" class="secondary-button">Guardar asistencia</button></form>`
+          : ""
+      }</li>`;
   };
   const thresholds = (call) => {
     const rule = recordedQuorum?.thresholds[call];
@@ -1377,7 +1669,8 @@ function meetingAttendanceView(p, rsvp) {
     const format = (amount) => (amount == null ? "sin umbral" : `≥ ${quorumPercent(amount)}`);
     return `${meetingCalls[call]}: personas ${format(peoplePercent)}${regime !== "asociacion" ? ` · cuotas ${format(coefficientPercent)}` : ""}`;
   };
-  const comparison = (value) => (value == null ? "no evaluado" : value ? "alcanzado" : "no alcanzado");
+  const comparison = (value) =>
+    value == null ? "no evaluado" : value ? "alcanzado" : "no alcanzado";
   return `<h3>Participantes y asistencia real</h3>
     <p class="comm-muted">El RSVP no registra la asistencia real. Representar en este registro no delega el voto. ${p.canRecordAttendance ? "" : "La asistencia se habilita al comenzar una reunión publicada que no esté cancelada."}</p>
     ${censusStatus === "legacy_unavailable" ? '<p class="comm-callout">Esta reunión se publicó sin censo congelado. Se conserva la asistencia de las cuentas destinatarias, mostradas con su nombre actual si existe; no se reconstruye el censo ni se calcula quórum histórico.</p>' : ""}
@@ -1386,15 +1679,30 @@ function meetingAttendanceView(p, rsvp) {
     <h3>Quórum</h3><p class="comm-muted">${h(report.notice)}</p>
     ${participants.some((r) => r.votingSuspended) ? '<p class="comm-muted">Este recuento de asistencia incluye las fichas con voto suspendido.</p>' : ""}
     ${quorumCounts(totals)}
-    ${recordedQuorum ? `<h4>Constancia registrada</h4><p><strong>${meetingCalls[recordedQuorum.call]}</strong> · ${h(recordedQuorum.matter)} · ${h(date(recordedQuorum.recordedAt))}</p>
+    ${
+      recordedQuorum
+        ? `<h4>Constancia registrada</h4><p><strong>${meetingCalls[recordedQuorum.call]}</strong> · ${h(recordedQuorum.matter)} · ${h(date(recordedQuorum.recordedAt))}</p>
     <p>${savedThreshold("first")}<br>${savedThreshold("second")}</p>${quorumCounts(recordedQuorum.totals)}
-    <p>Comparación con los umbrales de esa convocatoria: personas, ${comparison(recordedQuorum.comparison.people)}${regime !== "asociacion" ? `; cuotas, ${comparison(recordedQuorum.comparison.coefficients)}` : ""}.</p>` : "<p>Todavía no hay una convocatoria registrada para el acta.</p>"}
-    ${p.canRecordAttendance ? `<form data-meeting-quorum><label>Convocatoria de constitución<select name="call" required><option value="">Selecciona la convocatoria</option>${Object.entries(meetingCalls).map(([call, label]) => `<option value="${call}" ${earlySecondCall && call === "second" ? "disabled" : ""} ${recordedQuorum?.call === call && !(earlySecondCall && call === "second") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+    <p>Comparación con los umbrales de esa convocatoria: personas, ${comparison(recordedQuorum.comparison.people)}${regime !== "asociacion" ? `; cuotas, ${comparison(recordedQuorum.comparison.coefficients)}` : ""}.</p>`
+        : "<p>Todavía no hay una convocatoria registrada para el acta.</p>"
+    }
+    ${
+      p.canRecordAttendance
+        ? `<form data-meeting-quorum><label>Convocatoria de constitución<select name="call" required><option value="">Selecciona la convocatoria</option>${Object.entries(
+            meetingCalls,
+          )
+            .map(
+              ([call, label]) =>
+                `<option value="${call}" ${earlySecondCall && call === "second" ? "disabled" : ""} ${recordedQuorum?.call === call && !(earlySecondCall && call === "second") ? "selected" : ""}>${label}</option>`,
+            )
+            .join("")}</select></label>
     ${earlySecondCall ? `<p class="comm-muted">El quórum de segunda convocatoria se habilita el ${h(noticeDate(secondCallAt))} (${NOTICE_TIME_ZONE}). Vuelve a abrir la reunión a partir de esa hora.</p>` : ""}
     <label>Asunto o criterio del quórum<input name="matter" required maxlength="200" value="${h(recordedQuorum?.matter || "")}"></label>
     <p class="comm-muted">Deja vacío cualquier umbral no configurado. Al guardar se conserva el recuento de ese momento para el acta.</p>
     <div class="comm-form-grid">${thresholds("first")}${thresholds("second")}</div>
-    <button type="submit" class="secondary-button">Registrar quórum</button></form>` : ""}`;
+    <button type="submit" class="secondary-button">Registrar quórum</button></form>`
+        : ""
+    }`;
 }
 
 function meetingView(p) {
@@ -1482,7 +1790,7 @@ function trackingView(p) {
     "attendance-updated": "Asistencia actualizada",
     "delivery-retry-requested": "Reintento de envío solicitado",
   };
-  return `<h3>Lectura y confirmaciones</h3><div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Primera lectura</th><th>Confirmación</th></tr></thead><tbody>${p.recipients.map((r) => `<tr><td>${h(r.name)}</td><td>${r.readAt ? h(date(r.readAt)) : "Pendiente"}</td><td>${r.receiptAt ? h(date(r.receiptAt)) : p.receiptRequired ? "Pendiente" : "No solicitada"}</td></tr>`).join("") || '<tr><td colspan="3">Todavía no se distribuyó a cuentas activas.</td></tr>'}</tbody></table></div><h3>Envíos externos</h3><p class="comm-muted">«Aceptado» significa que el proveedor recibió la solicitud; no confirma entrega ni lectura. Los avisos dentro de la app son independientes.</p>${p.deliveries.length ? `<div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Canal</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${p.deliveries.map((d) => `<tr><td>${h(d.name)}</td><td>${h(d.channel)}</td><td>${h(states[d.state] || d.state)}</td><td>${h(d.error)}</td></tr>`).join("")}</tbody></table></div>${p.deliveries.some((d) => ["failed", "skipped", "uncertain"].includes(d.state)) ? '<button type="button" class="secondary-button" data-retry-deliveries>Reintentar envíos</button>' : ""}` : '<p class="comm-muted">No se solicitaron envíos externos.</p>'}<h3>Historial de cambios</h3><ol class="comm-history">${p.history.map((a) => `<li><strong>${h(actions[a.action] || a.action)}</strong><span>${h(a.name)} · ${h(date(a.createdAt))}</span></li>`).join("")}</ol>`;
+  return `<div class="comm-tracking-head" data-tracking-head="receipts"><h3>Lectura y confirmaciones</h3></div><div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Primera lectura</th><th>Confirmación</th></tr></thead><tbody>${p.recipients.map((r) => `<tr><td>${h(r.name)}</td><td>${r.readAt ? h(date(r.readAt)) : "Pendiente"}</td><td>${r.receiptAt ? h(date(r.receiptAt)) : p.receiptRequired ? "Pendiente" : "No solicitada"}</td></tr>`).join("") || '<tr><td colspan="3">Todavía no se distribuyó a cuentas activas.</td></tr>'}</tbody></table></div><div class="comm-tracking-head" data-tracking-head="deliveries"><h3>Envíos externos</h3></div><p class="comm-muted">«Aceptado» significa que el proveedor recibió la solicitud; no confirma entrega ni lectura. Los avisos dentro de la app son independientes.</p>${p.deliveries.length ? `<div class="comm-table-wrap"><table><thead><tr><th>Destinatario</th><th>Canal</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${p.deliveries.map((d) => `<tr><td>${h(d.name)}</td><td>${h(d.channel)}</td><td>${h(states[d.state] || d.state)}</td><td>${h(d.error)}</td></tr>`).join("")}</tbody></table></div>${p.deliveries.some((d) => ["failed", "skipped", "uncertain"].includes(d.state)) ? '<button type="button" class="secondary-button" data-retry-deliveries>Reintentar envíos</button>' : ""}` : '<p class="comm-muted">No se solicitaron envíos externos.</p>'}<div class="comm-tracking-head" data-tracking-head="history"><h3>Historial de cambios</h3></div><ol class="comm-history">${p.history.map((a) => `<li><strong>${h(actions[a.action] || a.action)}</strong><span>${h(a.name)} · ${h(date(a.createdAt))}</span></li>`).join("")}</ol>`;
 }
 
 $("#comm-preferences").addEventListener("click", (e) =>
@@ -1590,7 +1898,7 @@ export async function renderProvidersPanel(container) {
     action(async () => {
       const f = e.target,
         value = (name) => f.elements[name].value,
-        checked = (name) => f.elements[name].checked;
+        checked = (name) => !!f.elements[name]?.checked;
       const payload = {
         smtp: {
           enabled: checked("smtpEnabled"),

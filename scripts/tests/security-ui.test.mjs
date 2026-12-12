@@ -10,6 +10,7 @@ function element(id = "") {
     disabled: false,
     textContent: "",
     style: {},
+    dataset: {},
     children: [],
     handlers: {},
     elements: {},

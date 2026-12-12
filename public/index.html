@@ -29,6 +29,10 @@
   </head>
 
   <body>
+    <div id="app-refresh" class="app-refresh" role="status" aria-live="polite" hidden>
+      <span class="app-refresh-spinner" aria-hidden="true"></span>
+      <span>Actualizando…</span>
+    </div>
     <header class="topbar">
       <a class="brand" href="#home" aria-label="Inicio de Gestión de Comunidades"
         ><img id="topbar-brand-logo" class="brand-logo" alt="" hidden />gestión de comunidades<span
@@ -321,14 +325,23 @@
               >Confirmar contraseña *
               <input name="password2" type="password" required autocomplete="new-password" />
             </label>
-            <label class="checkbox-line">
-              <input type="checkbox" name="aceptaPrivacidad" required />
-              <span class="checkbox-line-text">He leído y acepto el aviso de privacidad vigente.</span>
-            </label>
-            <button type="button" class="text-link-button" id="login-privacy-notice-btn">
-              Leer el aviso de privacidad
-            </button>
+            <div class="privacy-consent">
+              <label class="checkbox-line">
+                <input type="checkbox" name="aceptaPrivacidad" required />
+                <span class="checkbox-line-text"
+                  >He leído y acepto el aviso de privacidad vigente.</span
+                >
+              </label>
+              <button
+                type="button"
+                class="text-link-button privacy-consent-link"
+                id="login-privacy-notice-btn"
+              >
+                Leer el aviso de privacidad
+              </button>
+            </div>
             <p class="login-error" id="login-signup-error" role="alert"></p>
+            <p class="login-ok-msg" id="login-signup-ok" role="status" hidden></p>
             <button class="login-submit" type="submit">Crear cuenta</button>
           </form>
           <div class="login-links">
@@ -381,6 +394,188 @@
               <button class="login-submit" type="submit">Cambiar contraseña</button>
             </form>
           </div>
+          <div class="login-links">
+            <button type="button" class="text-link-button" data-login-view="signin">
+              Volver a iniciar sesión
+            </button>
+          </div>
+        </div>
+
+        <!-- Vista: Activación de una invitación -->
+        <div id="login-view-activar" class="login-view" hidden>
+          <h1>Activa tu cuenta</h1>
+          <p class="login-sub" id="login-activar-sub">Comprobando la invitación…</p>
+          <div id="login-activar-info" hidden>
+            <p class="form-intro" id="login-activar-datos"></p>
+            <section class="activation-panel" id="login-activar-contacts-panel">
+              <div class="activation-panel-head">
+                <span class="activation-step" aria-hidden="true">1</span>
+                <h2 class="form-section-title">Verifica tus contactos</h2>
+              </div>
+              <p class="activation-panel-hint">
+                Confirma tu email con el código que te enviamos antes de activar la cuenta.
+              </p>
+              <div class="activation-contact">
+                <div class="activation-contact-head">
+                  <span class="activation-contact-label">Email</span>
+                  <span class="activation-contact-value" id="login-activar-email-mask">Email</span>
+                  <button type="button" class="text-link-button" id="login-activar-email-send">
+                    Enviar código
+                  </button>
+                </div>
+                <div class="activation-code-row">
+                  <label for="login-activar-email-code"
+                    >Código recibido por email
+                    <input
+                      id="login-activar-email-code"
+                      inputmode="numeric"
+                      maxlength="6"
+                      autocomplete="one-time-code"
+                    />
+                  </label>
+                  <button type="button" class="secondary-button" id="login-activar-email-confirm">
+                    Verificar
+                  </button>
+                </div>
+              </div>
+              <div class="activation-contact" id="login-activar-phone-block" hidden>
+                <div class="activation-contact-head">
+                  <span class="activation-contact-label">Teléfono</span>
+                  <span class="activation-contact-value" id="login-activar-phone-mask"
+                    >Teléfono</span
+                  >
+                  <button type="button" class="text-link-button" id="login-activar-phone-send">
+                    Enviar código
+                  </button>
+                </div>
+                <div class="activation-code-row">
+                  <label for="login-activar-phone-code"
+                    >Código recibido por SMS
+                    <input
+                      id="login-activar-phone-code"
+                      inputmode="numeric"
+                      maxlength="6"
+                      autocomplete="one-time-code"
+                    />
+                  </label>
+                  <button type="button" class="secondary-button" id="login-activar-phone-confirm">
+                    Verificar
+                  </button>
+                </div>
+              </div>
+            </section>
+            <p class="field-hint" id="login-activar-verified" hidden>
+              Contactos verificados. Ya puedes completar tus datos.
+            </p>
+            <form id="login-activar-form" novalidate hidden>
+              <section class="activation-panel">
+                <div class="activation-panel-head">
+                  <span class="activation-step" aria-hidden="true">2</span>
+                  <h2 class="form-section-title">Completa tus datos</h2>
+                </div>
+                <div class="activation-form-grid">
+                  <label
+                    >Nombre *
+                    <input name="nombre" required maxlength="60" autocomplete="given-name" />
+                  </label>
+                  <label
+                    >Apellidos *
+                    <input name="apellido" required maxlength="80" autocomplete="family-name" />
+                  </label>
+                  <label id="login-activar-document-block"
+                    >Documento de identidad *
+                    <input
+                      name="documento"
+                      required
+                      maxlength="20"
+                      autocomplete="off"
+                      placeholder="DNI, NIE o CIF"
+                    />
+                    <span class="field-hint"
+                      >Debe coincidir con el documento de la invitación.</span
+                    >
+                  </label>
+                  <label id="login-activar-phone-input-block" hidden
+                    >Teléfono móvil<span data-activation-required="telefono"> *</span>
+                    <input
+                      name="telefono"
+                      maxlength="30"
+                      inputmode="tel"
+                      autocomplete="tel"
+                      placeholder="9 dígitos"
+                    />
+                    <span class="field-hint">Se guarda en tu ficha para contactarte.</span>
+                  </label>
+                  <label class="activation-field-wide"
+                    >Dirección<span data-activation-required="direccion"> *</span>
+                    <input
+                      name="direccion"
+                      required
+                      maxlength="200"
+                      autocomplete="street-address"
+                    />
+                  </label>
+                  <label
+                    >Provincia<span data-activation-required="localidad"> *</span>
+                    <select name="provincia" autocomplete="address-level1" disabled>
+                      <option value="">Cargando provincias.</option>
+                    </select>
+                  </label>
+                  <label
+                    >Municipio<span data-activation-required="localidad"> *</span>
+                    <select name="localidad" autocomplete="address-level2" disabled>
+                      <option value="">Cargando municipios.</option>
+                    </select>
+                  </label>
+                  <label
+                    >Código postal<span data-activation-required="localidad"> *</span>
+                    <select name="codigoPostal" autocomplete="postal-code" disabled>
+                      <option value="">Cargando códigos postales.</option>
+                    </select>
+                  </label>
+                </div>
+              </section>
+              <section class="activation-panel">
+                <div class="activation-panel-head">
+                  <span class="activation-step" aria-hidden="true">3</span>
+                  <h2 class="form-section-title">Define tu contraseña</h2>
+                </div>
+                <div class="activation-form-grid">
+                  <label
+                    >Contraseña * (mín. 8 caracteres)
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      minlength="8"
+                      autocomplete="new-password"
+                    />
+                  </label>
+                  <label
+                    >Repetir contraseña *
+                    <input name="password2" type="password" required autocomplete="new-password" />
+                  </label>
+                </div>
+                <div id="login-activar-privacy-block" class="privacy-consent">
+                  <label class="checkbox-line">
+                    <input type="checkbox" name="aceptaPrivacidad" required />
+                    <span class="checkbox-line-text"
+                      >He leído y acepto el aviso de privacidad vigente.</span
+                    >
+                  </label>
+                  <button
+                    type="button"
+                    class="text-link-button privacy-consent-link"
+                    id="login-activar-privacy"
+                  >
+                    Leer el aviso de privacidad
+                  </button>
+                </div>
+                <button class="login-submit" type="submit">Activar mi cuenta</button>
+              </section>
+            </form>
+          </div>
+          <p class="login-error" id="login-activar-error" role="alert"></p>
           <div class="login-links">
             <button type="button" class="text-link-button" data-login-view="signin">
               Volver a iniciar sesión
@@ -1042,6 +1237,14 @@
             <button
               class="community-editor-tab"
               type="button"
+              data-users-tab="invitaciones"
+              aria-selected="false"
+            >
+              Invitaciones
+            </button>
+            <button
+              class="community-editor-tab"
+              type="button"
               data-users-tab="privacidad"
               aria-selected="false"
             >
@@ -1049,204 +1252,337 @@
             </button>
           </nav>
           <div data-users-pane="cuentas">
-          <div class="heading-actions">
-            <button
-              class="icon-action-btn btn-add"
-              id="new-user"
-              type="button"
-              title="Nuevo usuario"
-              aria-label="Nuevo usuario"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+            <div class="heading-actions">
+              <button
+                class="icon-action-btn btn-add"
+                id="new-user"
+                type="button"
+                title="Nuevo usuario"
+                aria-label="Nuevo usuario"
               >
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-            </button>
-          </div>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </button>
+            </div>
           </div>
           <div data-users-pane="privacidad" hidden>
-          <section
-            class="deletion-requests privacy-notice-admin"
-            id="privacy-notice-panel"
-            aria-labelledby="privacy-notice-admin-title"
-            hidden
-          >
-            <h3 id="privacy-notice-admin-title">Aviso de privacidad y aceptaciones</h3>
-            <p class="form-intro" id="privacy-notice-admin-summary"></p>
-            <div class="privacy-acceptance-toolbar">
-              <div
-                class="privacy-acceptance-filters"
-                role="group"
-                aria-label="Filtrar aceptaciones"
-              >
-                <button
-                  class="filter-chip active"
-                  type="button"
-                  data-privacy-filter="all"
-                  aria-pressed="true"
+            <section
+              class="deletion-requests privacy-notice-admin"
+              id="privacy-notice-panel"
+              aria-labelledby="privacy-notice-admin-title"
+              hidden
+            >
+              <h3 id="privacy-notice-admin-title">Aviso de privacidad y aceptaciones</h3>
+              <p class="form-intro" id="privacy-notice-admin-summary"></p>
+              <div class="privacy-acceptance-toolbar">
+                <label class="search-field">
+                  <span class="sr-only">Buscar cuenta</span>
+                  <input
+                    id="privacy-acceptance-search"
+                    type="search"
+                    placeholder="Buscar cuenta…"
+                    autocomplete="off"
+                  />
+                </label>
+                <div
+                  class="privacy-acceptance-filters"
+                  role="group"
+                  aria-label="Filtrar aceptaciones"
                 >
-                  Todas <span data-privacy-count="all">0</span>
-                </button>
-                <button
-                  class="filter-chip"
-                  type="button"
-                  data-privacy-filter="pending"
-                  aria-pressed="false"
-                >
-                  Pendientes <span data-privacy-count="pending">0</span>
-                </button>
-                <button
-                  class="filter-chip"
-                  type="button"
-                  data-privacy-filter="accepted"
-                  aria-pressed="false"
-                >
-                  Aceptadas <span data-privacy-count="accepted">0</span>
-                </button>
+                  <button
+                    class="filter-chip active"
+                    type="button"
+                    data-privacy-filter="all"
+                    aria-pressed="true"
+                  >
+                    Todas <span data-privacy-count="all">0</span>
+                  </button>
+                  <button
+                    class="filter-chip"
+                    type="button"
+                    data-privacy-filter="pending"
+                    aria-pressed="false"
+                  >
+                    Pendientes <span data-privacy-count="pending">0</span>
+                  </button>
+                  <button
+                    class="filter-chip"
+                    type="button"
+                    data-privacy-filter="accepted"
+                    aria-pressed="false"
+                  >
+                    Aceptadas <span data-privacy-count="accepted">0</span>
+                  </button>
+                </div>
+                <div class="privacy-acceptance-export" id="privacy-acceptance-export"></div>
               </div>
-              <label class="search-field privacy-acceptance-search">
-                <span class="sr-only">Buscar cuenta</span>
-                <input
-                  id="privacy-acceptance-search"
-                  type="search"
-                  placeholder="Buscar cuenta…"
-                  autocomplete="off"
-                />
-              </label>
-              <div class="privacy-acceptance-export" id="privacy-acceptance-export"></div>
-            </div>
-            <p class="form-intro privacy-acceptance-empty" id="privacy-acceptance-empty" hidden></p>
-            <div class="privacy-acceptance-wrap" id="privacy-acceptance-wrap">
-              <table class="privacy-acceptance-table" id="privacy-acceptance-table">
-                <caption class="sr-only">
-                  Aceptaciones de la versión vigente del aviso de privacidad
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Cuenta</th>
-                    <th scope="col">Estado</th>
-                    <th scope="col">Fecha de aceptación</th>
-                  </tr>
-                </thead>
-                <tbody id="privacy-notice-acceptances"></tbody>
-              </table>
-            </div>
-            <div class="table-engine-footer" id="privacy-acceptance-footer" hidden>
-              <span class="table-info" id="privacy-acceptance-info" aria-live="polite"></span>
-              <nav
-                class="table-pager"
-                id="privacy-acceptance-pager"
-                aria-label="Paginación de aceptaciones"
-              ></nav>
-            </div>
-            <button class="secondary-button" type="button" id="privacy-acceptance-retry" hidden>
-              Reintentar
-            </button>
-            <div class="privacy-rights-admin">
-              <h4>Solicitudes de derechos RGPD</h4>
-              <div class="privacy-acceptance-wrap">
-                <table class="privacy-acceptance-table">
-                  <caption class="sr-only">Bandeja de solicitudes de derechos</caption>
+              <p
+                class="form-intro privacy-acceptance-empty"
+                id="privacy-acceptance-empty"
+                hidden
+              ></p>
+              <div class="privacy-acceptance-wrap" id="privacy-acceptance-wrap">
+                <table class="privacy-acceptance-table" id="privacy-acceptance-table">
+                  <caption class="sr-only">
+                    Aceptaciones de la versión vigente del aviso de privacidad
+                  </caption>
                   <thead>
                     <tr>
                       <th scope="col">Cuenta</th>
-                      <th scope="col">Derecho</th>
-                      <th scope="col">Detalle</th>
                       <th scope="col">Estado</th>
-                      <th scope="col">Solicitud</th>
-                      <th scope="col">Plazo</th>
-                      <th scope="col">Acción</th>
+                      <th scope="col">Fecha de aceptación</th>
                     </tr>
                   </thead>
-                  <tbody id="privacy-rights-requests"></tbody>
+                  <tbody id="privacy-notice-acceptances"></tbody>
                 </table>
               </div>
-            </div>
-            <details id="privacy-notice-publish">
-              <summary>Publicar una versión nueva</summary>
-              <form id="privacy-publish-form" class="form-grid" novalidate>
-                <label class="full"
-                  >Resumen de cambios *
-                  <input name="summary" maxlength="300" required />
-                </label>
-                <label class="full"
-                  >Texto del aviso *
-                  <textarea
-                    class="privacy-notice-textarea"
-                    name="text"
-                    rows="18"
-                    required
-                  ></textarea>
-                  <span class="field-hint"
-                    >Usa «## Título» para una sección y «- texto» para una viñeta. Una versión
-                    publicada no se puede editar.</span
-                  >
-                </label>
-                <div class="full privacy-publish-meta">
-                  <p class="field-hint" id="privacy-publish-base"></p>
-                  <p class="field-hint" id="privacy-publish-diff"></p>
+              <div class="table-engine-footer" id="privacy-acceptance-footer" hidden>
+                <span class="table-info" id="privacy-acceptance-info" aria-live="polite"></span>
+                <nav
+                  class="table-pager"
+                  id="privacy-acceptance-pager"
+                  aria-label="Paginación de aceptaciones"
+                ></nav>
+              </div>
+              <button class="secondary-button" type="button" id="privacy-acceptance-retry" hidden>
+                Reintentar
+              </button>
+              <div class="privacy-rights-admin">
+                <h4>Solicitudes de derechos RGPD</h4>
+                <div class="privacy-acceptance-wrap">
+                  <table class="privacy-acceptance-table">
+                    <caption class="sr-only">
+                      Bandeja de solicitudes de derechos
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Cuenta</th>
+                        <th scope="col">Derecho</th>
+                        <th scope="col">Detalle</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Solicitud</th>
+                        <th scope="col">Plazo</th>
+                        <th scope="col">Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody id="privacy-rights-requests"></tbody>
+                  </table>
                 </div>
-                <div class="full privacy-publish-tools">
-                  <button
-                    class="secondary-button"
-                    type="button"
-                    id="privacy-preview-toggle"
-                    aria-expanded="false"
-                    aria-controls="privacy-preview"
-                  >
-                    Vista previa
-                  </button>
-                  <button class="secondary-button" type="button" id="privacy-reload-current">
-                    Cargar la versión vigente
-                  </button>
-                </div>
-                <div
-                  class="full privacy-notice privacy-preview"
-                  id="privacy-preview"
-                  aria-live="polite"
-                  hidden
-                ></div>
-                <p class="form-error full" id="privacy-publish-error" role="alert"></p>
-                <div class="dialog-actions full">
-                  <button class="primary-button" type="submit" id="privacy-publish-submit">
-                    Publicar versión
-                  </button>
-                </div>
-              </form>
-            </details>
-          </section>
+              </div>
+              <details id="privacy-notice-publish">
+                <summary>Publicar una versión nueva</summary>
+                <form id="privacy-publish-form" class="form-grid" novalidate>
+                  <label class="full"
+                    >Resumen de cambios *
+                    <input name="summary" maxlength="300" required />
+                  </label>
+                  <label class="full"
+                    >Texto del aviso *
+                    <textarea
+                      class="privacy-notice-textarea"
+                      name="text"
+                      rows="18"
+                      required
+                    ></textarea>
+                    <span class="field-hint"
+                      >Usa «## Título» para una sección y «- texto» para una viñeta. Una versión
+                      publicada no se puede editar.</span
+                    >
+                  </label>
+                  <div class="full privacy-publish-meta">
+                    <p class="field-hint" id="privacy-publish-base"></p>
+                    <p class="field-hint" id="privacy-publish-diff"></p>
+                  </div>
+                  <div class="full privacy-publish-tools">
+                    <button
+                      class="secondary-button"
+                      type="button"
+                      id="privacy-preview-toggle"
+                      aria-expanded="false"
+                      aria-controls="privacy-preview"
+                    >
+                      Vista previa
+                    </button>
+                    <button class="secondary-button" type="button" id="privacy-reload-current">
+                      Cargar la versión vigente
+                    </button>
+                  </div>
+                  <div
+                    class="full privacy-notice privacy-preview"
+                    id="privacy-preview"
+                    aria-live="polite"
+                    hidden
+                  ></div>
+                  <p class="form-error full" id="privacy-publish-error" role="alert"></p>
+                  <div class="dialog-actions full">
+                    <button class="primary-button" type="submit" id="privacy-publish-submit">
+                      Publicar versión
+                    </button>
+                  </div>
+                </form>
+              </details>
+            </section>
           </div>
           <div data-users-pane="cuentas">
-          <section
-            class="deletion-requests"
-            id="deletion-requests-panel"
-            aria-labelledby="deletion-requests-title"
-            hidden
-          >
-            <h3 id="deletion-requests-title">Solicitudes de baja (RGPD)</h3>
-            <p class="form-intro">
-              Revisa cada solicitud. Si la cuenta conserva una ficha de propietario o inquilino,
-              desvincula la ficha antes de eliminar la cuenta.
-            </p>
-            <ul class="deletion-request-list" id="deletion-requests-list"></ul>
-          </section>
-          <div class="toolbar">
-            <label class="search-field" for="search-users">
-              <span class="sr-only">Buscar usuarios</span>
-              <input id="search-users" type="search" placeholder="Buscar…" autocomplete="off" />
-            </label>
+            <section
+              class="deletion-requests"
+              id="deletion-requests-panel"
+              aria-labelledby="deletion-requests-title"
+              hidden
+            >
+              <h3 id="deletion-requests-title">Solicitudes de baja (RGPD)</h3>
+              <p class="form-intro">
+                Revisa cada solicitud. Si la cuenta conserva una ficha de propietario o inquilino,
+                desvincula la ficha antes de eliminar la cuenta.
+              </p>
+              <ul class="deletion-request-list" id="deletion-requests-list"></ul>
+            </section>
+            <div class="toolbar">
+              <label class="search-field" for="search-users">
+                <span class="sr-only">Buscar usuarios</span>
+                <input id="search-users" type="search" placeholder="Buscar…" autocomplete="off" />
+              </label>
+            </div>
+            <div id="usuarios-table"></div>
           </div>
-          <div id="usuarios-table"></div>
+
+          <div data-users-pane="invitaciones" hidden>
+            <div class="toolbar invitation-toolbar">
+              <div class="invitation-toolbar-filters">
+                <label class="search-field" for="search-invitations">
+                  <span class="sr-only">Buscar invitaciones</span>
+                  <input
+                    id="search-invitations"
+                    type="search"
+                    placeholder="Buscar por nombre, email o comunidad…"
+                    autocomplete="off"
+                  />
+                </label>
+                <label class="invitation-filter"
+                  >Estado
+                  <select id="invitation-state-filter">
+                    <option value="">Todas</option>
+                    <option value="pending">Pendiente</option>
+                    <option value="sent">Enviada</option>
+                    <option value="used">Usada</option>
+                    <option value="expired">Caducada</option>
+                    <option value="revoked">Revocada</option>
+                    <option value="failed">Fallida</option>
+                  </select>
+                </label>
+              </div>
+              <div class="invitation-toolbar-actions">
+                <button
+                  class="icon-action-btn btn-add btn-lg"
+                  type="button"
+                  id="new-invitation"
+                  title="Nueva invitación"
+                  aria-label="Nueva invitación"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+                <button
+                  class="icon-action-btn btn-info btn-lg"
+                  type="button"
+                  id="import-invitations"
+                  title="Importar CSV/XLSX"
+                  aria-label="Importar CSV/XLSX"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                </button>
+                <a
+                  class="icon-action-btn btn-download btn-lg"
+                  id="download-invitation-template"
+                  href="/api/invitations/import/template"
+                  download
+                  title="Descargar plantilla Excel"
+                  aria-label="Descargar plantilla Excel"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                </a>
+                <button
+                  class="icon-action-btn btn-info btn-lg"
+                  type="button"
+                  id="reload-invitations"
+                  title="Actualizar invitaciones"
+                  aria-label="Actualizar invitaciones"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+                    <path d="M21 3v6h-6"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <p class="form-intro" id="invitations-hint">
+              Las personas invitadas definen su propia contraseña al activar la cuenta. La app nunca
+              genera ni envía contraseñas.
+            </p>
+            <p class="form-error" id="invitations-error" role="alert"></p>
+            <div id="invitations-table" aria-live="polite"></div>
           </div>
         </section>
 
@@ -1523,6 +1859,40 @@
                     ></span
                   >
                 </label>
+                <p class="form-section-title full">Valores únicos en toda la app</p>
+                <p class="form-intro full">
+                  Elegí qué datos no se pueden repetir entre comunidades. Si desmarcás uno, la app
+                  acepta valores repetidos; las invitaciones siguen actualizando la ficha o la
+                  cuenta que coincida con los datos indicados.
+                </p>
+                <label class="full checkbox-line">
+                  <input type="checkbox" name="valorUnicoEmail" />
+                  <span class="checkbox-line-text"
+                    >El email es único
+                    <span class="field-hint"
+                      >Una cuenta por email. También se usa para recuperar la contraseña.</span
+                    ></span
+                  >
+                </label>
+                <label class="full checkbox-line">
+                  <input type="checkbox" name="valorUnicoDni" />
+                  <span class="checkbox-line-text"
+                    >El DNI / NIE / CIF es único
+                    <span class="field-hint"
+                      >Una sola ficha de propietario por documento en todas las comunidades. Los
+                      inquilinos se controlan siempre por inmueble.</span
+                    ></span
+                  >
+                </label>
+                <label class="full checkbox-line">
+                  <input type="checkbox" name="valorUnicoUsuario" />
+                  <span class="checkbox-line-text"
+                    >El nombre de usuario es único
+                    <span class="field-hint"
+                      >Dos personas no pueden usar el mismo nombre para iniciar sesión.</span
+                    ></span
+                  >
+                </label>
                 <label
                   >Duración de la sesión (horas) (opcional)
                   <input
@@ -1565,6 +1935,20 @@
                     60 segundos.</span
                   >
                 </label>
+                <label
+                  >Caducidad de la invitación (horas) (opcional)
+                  <input
+                    name="invitacionExpiraHoras"
+                    type="number"
+                    min="1"
+                    max="720"
+                    inputmode="numeric"
+                  />
+                  <span class="field-hint"
+                    >Tiempo que el enlace de activación sigue siendo válido. Vacío = 72 horas.
+                    Rango: 1 a 720.</span
+                  >
+                </label>
               </div>
             </div>
             <div id="settings-notificaciones-panel" hidden>
@@ -1588,11 +1972,11 @@
                     placeholder="asociacionpenarubia@gmail.com, otra@gmail.com"
                   />
                   <span class="field-hint"
-                    >Recibe un correo cada vez que se crea o modifica un propietario, un inquilino
-                    o una cuenta de usuario. Separa varias direcciones con comas; vacío = no se
-                    envía correo, pero el cambio queda registrado en el Buzón. Para enviar los
-                    avisos, activa «Habilitar correo electrónico» y configura el correo en
-                    Proveedores de comunicación.</span
+                    >Recibe un correo cada vez que se crea o modifica un propietario, un inquilino o
+                    una cuenta de usuario. Separa varias direcciones con comas; vacío = no se envía
+                    correo, pero el cambio queda registrado en el Buzón. Para enviar los avisos,
+                    activa «Habilitar correo electrónico» y configura el correo en Proveedores de
+                    comunicación.</span
                   >
                 </label>
                 <label class="full checkbox-line"
@@ -1933,6 +2317,20 @@
                     max="50"
                     inputmode="numeric"
                   />
+                </label>
+                <label class="full"
+                  >Retención de archivos de borrado (meses) (opcional)
+                  <input
+                    name="retencionArchivosBorradoMeses"
+                    type="number"
+                    min="12"
+                    max="120"
+                    inputmode="numeric"
+                  />
+                  <span class="field-hint"
+                    >Meses que se conserva la copia de un borrado avanzado. Entre 12 y 120; vacío =
+                    72 (6 años).</span
+                  >
                 </label>
                 <fieldset class="full settings-checkgroup">
                   <legend>Tipos de archivo permitidos</legend>
@@ -2873,8 +3271,7 @@
           data-community-pane="finance"
           hidden
         >
-          <div id="community-editor-fees"></div>
-          <div class="form-grid">
+          <div class="form-grid community-finance-grid">
             <label
               >IBAN de la Comunidad (opcional)
               <input
@@ -2914,6 +3311,7 @@
                 automáticamente de las cuotas.</span
               >
             </label>
+            <div id="community-editor-fees"></div>
           </div>
         </section>
         <section
@@ -3136,8 +3534,8 @@
                 <h3>Régimen jurídico y estatutos de referencia</h3>
                 <p class="detail-section-subtitle">
                   Identifica el tipo de entidad y los estatutos que sirven de referencia. Las reglas
-                  de deuda, crédito, traslados, votaciones y convocatorias se configuran en
-                  Reglas; los archivos de los estatutos se publican en Documentacion.
+                  de deuda, crédito, traslados, votaciones y convocatorias se configuran en Reglas;
+                  los archivos de los estatutos se publican en Documentacion.
                 </p>
               </div>
               <label
@@ -3325,9 +3723,9 @@
                 <h3>Plazos de convocatoria</h3>
                 <p class="detail-section-subtitle" id="legalNoticeDays-hint">
                   Días naturales de antelación para las nuevas convocatorias. Si dejas un campo
-                  vacío, se usa el valor por defecto del tipo de junta y régimen jurídico. El
-                  plazo se puede ajustar en cada convocatoria antes de publicarla; estos cambios
-                  de configuración no alteran las convocatorias ya guardadas.
+                  vacío, se usa el valor por defecto del tipo de junta y régimen jurídico. El plazo
+                  se puede ajustar en cada convocatoria antes de publicarla; estos cambios de
+                  configuración no alteran las convocatorias ya guardadas.
                 </p>
               </div>
               <label>
@@ -3553,6 +3951,10 @@
             <div class="detail-item">
               <span class="detail-label">Propietarios censados</span>
               <span class="detail-value badge" id="detail-owners-count">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Censo de coeficientes</span>
+              <span class="status-badge" id="detail-coefficient-census">—</span>
             </div>
             <div class="detail-item">
               <span class="detail-label">Presidente</span>
@@ -4055,12 +4457,45 @@
               <select name="communityId" required>
                 <option value="">Selecciona una comunidad…</option>
               </select>
-              <span class="field-hint"
-                >Obligatoria para asociados: es la comunidad a la que pertenece el propietario en el
+              <span class="field-hint">
+                Obligatoria para asociados: es la comunidad a la que pertenece el propietario en el
                 censo. Los inmuebles vinculados en la pestaña Inmueble pueden ser de otras
                 comunidades.</span
               >
             </label>
+            <fieldset class="full owner-memberships">
+              <legend>Membresías en comunidades</legend>
+              <p class="field-hint full">
+                Una persona tiene un único DNI y puede pertenecer a varias comunidades. Indica el
+                rol, el estado y las fechas de cada membresía. La comunidad principal de arriba
+                también forma parte de la lista.
+              </p>
+              <div id="owner-membership-rows"></div>
+              <div class="owner-memberships-actions">
+                <button
+                  type="button"
+                  id="btn-owner-add-membership"
+                  class="icon-action-btn btn-add btn-lg"
+                  title="Añadir membresía"
+                  aria-label="Añadir membresía"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </div>
+            </fieldset>
             <p class="form-section-title full">Notificaciones (LPH)</p>
             <label
               >Derecho de voto en Junta (LPH) (opcional)
@@ -4085,14 +4520,14 @@
                 notificaciones.</span
               >
             </label>
-            <p class="field-hint full">
-              Las opciones del canal se habilitan cuando el teléfono o el email correspondiente
-              están verificados en la pestaña Contacto y Domicilio. Puedes elegir varios canales. La
-              preferencia se guarda en la ficha; el envío de avisos usa las preferencias de la
-              cuenta de usuario.
-            </p>
             <fieldset class="full settings-checkgroup notification-channel-group">
               <legend>Canal preferente de notificaciones (LPH art. 9) (opcional)</legend>
+              <p class="field-hint full">
+                Las opciones del canal se habilitan cuando el teléfono o el email correspondiente
+                están verificados en la pestaña Contacto y Domicilio. Puedes elegir varios canales.
+                La preferencia se guarda en la ficha; el envío de avisos usa las preferencias de la
+                cuenta de usuario.
+              </p>
               <label class="checkbox-line">
                 <input type="checkbox" name="notificationPreference" value="email" checked />
                 <span class="checkbox-line-text">Correo electrónico</span>
@@ -4105,7 +4540,6 @@
                 <input type="checkbox" name="notificationPreference" value="phone" />
                 <span class="checkbox-line-text">Teléfono / Mensajería</span>
               </label>
-              <span class="field-hint">Puedes elegir varios canales.</span>
             </fieldset>
             <div class="consent-summary full" id="owner-consent-summary" hidden></div>
           </div>
@@ -4318,7 +4752,7 @@
           hidden
         >
           <div class="form-grid">
-            <label class="full"
+            <label
               >IBAN (opcional)
               <input
                 name="iban"
@@ -4328,13 +4762,13 @@
                 autocomplete="off"
               />
             </label>
-            <div class="owner-banking-currency full">
-              <label
-                >Moneda (opcional)
-                <select name="currency">
-                  <option value="">Cargando monedas…</option>
-                </select>
-              </label>
+            <label
+              >Moneda (opcional)
+              <select name="currency">
+                <option value="">Cargando monedas…</option>
+              </select>
+            </label>
+            <div class="full">
               <div id="owner-editor-fees"></div>
             </div>
           </div>
@@ -4445,7 +4879,19 @@
                       <span class="doc-required-tag" data-require-doc="owner:require-dni">
                         Obligatorio
                         <figure class="doc-required-figure" aria-hidden="true">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M12 2L2 7l10 5 10-5L12 2z" />
+                            <path d="M2 17l10 5 10-5" />
+                          </svg>
                         </figure>
                       </span>
                     </div>
@@ -4535,7 +4981,19 @@
                       <span class="doc-required-tag" data-require-doc="owner:require-bank-receipt">
                         Obligatorio
                         <figure class="doc-required-figure" aria-hidden="true">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M12 2L2 7l10 5 10-5L12 2z" />
+                            <path d="M2 17l10 5 10-5" />
+                          </svg>
                         </figure>
                       </span>
                     </div>
@@ -4631,7 +5089,19 @@
                       <span class="doc-required-tag" data-require-doc="owner:require-property-deed">
                         Obligatorio
                         <figure class="doc-required-figure" aria-hidden="true">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M12 2L2 7l10 5 10-5L12 2z" />
+                            <path d="M2 17l10 5 10-5" />
+                          </svg>
                         </figure>
                       </span>
                     </div>
@@ -5474,17 +5944,17 @@
             <p class="form-section-title full">Autorizaciones concedidas</p>
             <fieldset class="full tenant-authorizations">
               <legend>Autorizaciones concedidas</legend>
-              <p class="field-hint full" id="tenant-authorizations-hint">
-                Las opciones se configuran por comunidad en Configuración → Inquilinos.
-              </p>
               <div id="tenant-authorizations-list" class="full"></div>
             </fieldset>
-            <p class="field-hint full">
-              Las opciones del canal se habilitan cuando el teléfono o el email correspondiente
-              están verificados en la pestaña Contacto y Domicilio. Puedes elegir varios canales.
-            </p>
             <fieldset class="full settings-checkgroup notification-channel-group">
               <legend>Canal preferente de notificaciones (LPH art. 9) (opcional)</legend>
+              <p class="field-hint full">
+                <span id="tenant-authorizations-hint">
+                  Las opciones se configuran por comunidad en Configuración → Inquilinos.
+                </span>
+                Los canales se habilitan cuando verificas el teléfono o el correo correspondiente en
+                Contacto y Domicilio. Puedes elegir varios canales.
+              </p>
               <label class="checkbox-line">
                 <input type="checkbox" name="notificationPreference" value="email" checked />
                 <span class="checkbox-line-text">Correo electrónico</span>
@@ -5497,7 +5967,6 @@
                 <input type="checkbox" name="notificationPreference" value="phone" />
                 <span class="checkbox-line-text">Teléfono / Mensajería</span>
               </label>
-              <span class="field-hint">Puedes elegir varios canales.</span>
             </fieldset>
             <div class="consent-summary full" id="tenant-consent-summary" hidden></div>
           </div>
@@ -5540,25 +6009,26 @@
               >Renta mensual (€) (opcional)
               <input
                 name="monthlyRent"
+                aria-describedby="tenant-rent-deposit-hint"
                 inputmode="decimal"
                 maxlength="10"
                 placeholder="Ej: 750.00"
               />
-              <span class="field-hint"
-                >Importe mensual pactado con el propietario. Se guarda en la ficha del contrato y se
-                usa en los informes; no genera recibos de cuota.</span
-              >
             </label>
             <label
               >Fianza legal (€) (opcional)
-              <input name="deposit" inputmode="decimal" maxlength="10" placeholder="Ej: 750.00" />
-              <span class="field-hint"
-                >Cantidad entregada en concepto de fianza. Un importe cero equivale a no haberla
-                recibido, según la nota inferior.</span
-              >
+              <input
+                name="deposit"
+                aria-describedby="tenant-rent-deposit-hint"
+                inputmode="decimal"
+                maxlength="10"
+                placeholder="Ej: 750.00"
+              />
             </label>
-            <p class="field-hint full">
-              Si el monto de la fianza es cero o nulo, se entenderá que no se entregó fianza.
+            <p class="field-hint full" id="tenant-rent-deposit-hint">
+              La renta mensual y la fianza se guardan en la ficha del contrato con fines
+              informativos. No generan recibos de cuota. Si la fianza está vacía o es cero, se
+              considera que no se entregó.
             </p>
             <label
               >Inicio del contrato *
@@ -5769,7 +6239,19 @@
                       <span class="doc-required-tag" data-require-doc="tenant:require-dni">
                         Obligatorio
                         <figure class="doc-required-figure" aria-hidden="true">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M12 2L2 7l10 5 10-5L12 2z" />
+                            <path d="M2 17l10 5 10-5" />
+                          </svg>
                         </figure>
                       </span>
                     </div>
@@ -5851,7 +6333,19 @@
                       <span class="doc-required-tag" data-require-doc="tenant:require-contract">
                         Obligatorio
                         <figure class="doc-required-figure" aria-hidden="true">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5L12 2z"/><path d="M2 17l10 5 10-5"/></svg>
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M12 2L2 7l10 5 10-5L12 2z" />
+                            <path d="M2 17l10 5 10-5" />
+                          </svg>
                         </figure>
                       </span>
                     </div>
@@ -6495,8 +6989,8 @@
               <select name="parcelId"></select>
               <span class="field-hint"
                 >Si esta unidad es una división de una finca ya censada, elegí su parcela. Varias
-                unidades pueden compartir la misma referencia catastral porque pertenecen a la
-                misma finca matriz.</span
+                unidades pueden compartir la misma referencia catastral porque pertenecen a la misma
+                finca matriz.</span
               >
             </label>
             <label
@@ -6663,9 +7157,6 @@
         </section>
         <section class="property-editor-pane" data-property-pane="finance" hidden>
           <div class="form-grid">
-            <div class="full">
-              <div id="property-editor-fees"></div>
-            </div>
             <label
               >Moneda (opcional)
               <select name="currency">
@@ -6678,7 +7169,9 @@
               >
             </label>
             <label
-              ><span class="field-label-text">Coeficiente de participación (%)<span data-coef-required> *</span></span>
+              ><span class="field-label-text"
+                >Coeficiente de participación (%)<span data-coef-required> *</span></span
+              >
               <input
                 name="participationCoef"
                 inputmode="decimal"
@@ -6695,6 +7188,9 @@
                 falta si vas a repartir cuotas o derramas por coeficiente.</span
               >
             </label>
+            <div class="full">
+              <div id="property-editor-fees"></div>
+            </div>
           </div>
         </section>
 
@@ -7318,7 +7814,10 @@
             <p class="property-tax-hint" id="property-detail-tax-hint">
               Consultá los recibos cargados en cada ejercicio (solo lectura).
             </p>
-            <select id="property-detail-tax-year" aria-describedby="property-detail-tax-hint"></select>
+            <select
+              id="property-detail-tax-year"
+              aria-describedby="property-detail-tax-hint"
+            ></select>
           </div>
           <div class="property-tax-cards" id="property-detail-tax-cards"></div>
           <div class="property-docs-divider" aria-hidden="true"></div>
@@ -8073,42 +8572,44 @@
             </div>
             <p class="email-salutation">Estimado Administrador,</p>
             <div id="email-docs-body">
-            <p>
-              El usuario propietario <strong id="email-owner-name">Carlos Ruiz Mendoza</strong> con
-              DNI <code id="email-owner-dni">47895231P</code>, perteneciente a la comunidad
-              <strong id="email-owner-comm">Residencial Los Olivos</strong> (<span
-                id="email-owner-plot"
-                >Parcela 14</span
-              >), ha completado la subida de la documentación requerida para su cuenta.
-            </p>
-            <p>
-              El sistema ha realizado la <strong>validación automática previa</strong> con resultado
-              satisfactorio:
-            </p>
-
-            <div class="email-table-wrap">
-              <table class="email-docs-table">
-                <thead>
-                  <tr>
-                    <th>Documentación exigida</th>
-                    <th>Archivo aportado</th>
-                    <th>Validación del sistema</th>
-                    <th>Legibilidad</th>
-                  </tr>
-                </thead>
-                <tbody id="email-docs-table-body">
-                  <!-- Rellenado dinámicamente -->
-                </tbody>
-              </table>
-            </div>
-
-            <div class="email-alert-notice">
               <p>
-                <strong>Acción requerida:</strong> Por favor, acceda a la plataforma para verificar
-                el contenido documental y proceder a su <strong>aprobación oficial</strong> o, si
-                procede, solicitar subsanación al propietario.
+                El usuario propietario
+                <strong id="email-owner-name">Carlos Ruiz Mendoza</strong> con DNI
+                <code id="email-owner-dni">47895231P</code>, perteneciente a la comunidad
+                <strong id="email-owner-comm">Residencial Los Olivos</strong> (<span
+                  id="email-owner-plot"
+                  >Parcela 14</span
+                >), ha completado la subida de la documentación requerida para su cuenta.
               </p>
-            </div>
+              <p>
+                El sistema ha realizado la <strong>validación automática previa</strong> con
+                resultado satisfactorio:
+              </p>
+
+              <div class="email-table-wrap">
+                <table class="email-docs-table">
+                  <thead>
+                    <tr>
+                      <th>Documentación exigida</th>
+                      <th>Archivo aportado</th>
+                      <th>Validación del sistema</th>
+                      <th>Legibilidad</th>
+                    </tr>
+                  </thead>
+                  <tbody id="email-docs-table-body">
+                    <!-- Rellenado dinámicamente -->
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="email-alert-notice">
+                <p>
+                  <strong>Acción requerida:</strong> Por favor, acceda a la plataforma para
+                  verificar el contenido documental y proceder a su
+                  <strong>aprobación oficial</strong> o, si procede, solicitar subsanación al
+                  propietario.
+                </p>
+              </div>
             </div>
             <div id="email-change-body" hidden>
               <p>
@@ -8272,52 +8773,56 @@
             Documentación y gestiones de propietarios que requieren tu atención. Abre un aviso para
             ver los documentos y acceder al expediente.
           </p>
-          <div class="notification-inbox-owner-actions">
-            <div
-              class="notification-inbox-summary"
-              id="admin-inbox-summary"
-              role="status"
-              aria-live="polite"
-            ></div>
-            <button
-              class="icon-action-btn btn-info btn-lg notification-mark-all"
-              type="button"
-              id="mark-all-admin-notifs-read-btn"
-              aria-label="Marcar todos los avisos como leídos"
-              title="Marcar todos los avisos como leídos"
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+          <div class="notification-inbox-controls">
+            <div class="notification-inbox-owner-actions">
+              <div
+                class="notification-inbox-summary"
+                id="admin-inbox-summary"
+                role="status"
+                aria-live="polite"
+              ></div>
+              <button
+                class="icon-action-btn btn-info btn-lg notification-mark-all"
+                type="button"
+                id="mark-all-admin-notifs-read-btn"
+                aria-label="Marcar todos los avisos como leídos"
+                title="Marcar todos los avisos como leídos"
               >
-                <path d="m3 12 4 4L17 6M12 16l9-9" />
-              </svg>
-            </button>
-          </div>
-          <div class="notification-inbox-toolbar">
-            <label class="notification-inbox-search"
-              ><span class="sr-only">Buscar avisos administrativos</span
-              ><input type="search" id="admin-inbox-search" placeholder="Buscar…"
-            /></label>
-            <div
-              class="notification-inbox-filters"
-              role="group"
-              aria-label="Filtrar avisos administrativos"
-            >
-              <button type="button" data-admin-inbox-filter="all" aria-pressed="true">Todos</button>
-              <button type="button" data-admin-inbox-filter="unread" aria-pressed="false">
-                Sin leer
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m3 12 4 4L17 6M12 16l9-9" />
+                </svg>
               </button>
-              <button type="button" data-admin-inbox-filter="read" aria-pressed="false">
-                Leídos
-              </button>
+            </div>
+            <div class="notification-inbox-toolbar">
+              <label class="notification-inbox-search"
+                ><span class="sr-only">Buscar avisos administrativos</span
+                ><input type="search" id="admin-inbox-search" placeholder="Buscar…"
+              /></label>
+              <div
+                class="notification-inbox-filters"
+                role="group"
+                aria-label="Filtrar avisos administrativos"
+              >
+                <button type="button" data-admin-inbox-filter="all" aria-pressed="true">
+                  Todos
+                </button>
+                <button type="button" data-admin-inbox-filter="unread" aria-pressed="false">
+                  Sin leer
+                </button>
+                <button type="button" data-admin-inbox-filter="read" aria-pressed="false">
+                  Leídos
+                </button>
+              </div>
             </div>
           </div>
           <p class="notification-inbox-results" id="admin-inbox-results"></p>
@@ -8333,48 +8838,52 @@
             Respuestas de administración y novedades sobre tu documentación. Cada aviso indica si ya
             lo leíste.
           </p>
-          <div class="notification-inbox-owner-actions">
-            <div
-              class="notification-inbox-summary"
-              id="owner-inbox-summary"
-              role="status"
-              aria-live="polite"
-            ></div>
-            <button
-              class="icon-action-btn btn-info btn-lg notification-mark-all"
-              type="button"
-              id="mark-all-owner-notifs-read-btn"
-              aria-label="Marcar todos los avisos como leídos"
-              title="Marcar todos los avisos como leídos"
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+          <div class="notification-inbox-controls">
+            <div class="notification-inbox-owner-actions">
+              <div
+                class="notification-inbox-summary"
+                id="owner-inbox-summary"
+                role="status"
+                aria-live="polite"
+              ></div>
+              <button
+                class="icon-action-btn btn-info btn-lg notification-mark-all"
+                type="button"
+                id="mark-all-owner-notifs-read-btn"
+                aria-label="Marcar todos los avisos como leídos"
+                title="Marcar todos los avisos como leídos"
               >
-                <path d="m3 12 4 4L17 6M12 16l9-9" />
-              </svg>
-            </button>
-          </div>
-          <div class="notification-inbox-toolbar">
-            <label class="notification-inbox-search"
-              ><span class="sr-only">Buscar en mis avisos</span
-              ><input type="search" id="owner-inbox-search" placeholder="Buscar…"
-            /></label>
-            <div class="notification-inbox-filters" role="group" aria-label="Filtrar mis avisos">
-              <button type="button" data-owner-inbox-filter="all" aria-pressed="true">Todos</button>
-              <button type="button" data-owner-inbox-filter="unread" aria-pressed="false">
-                Sin leer
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m3 12 4 4L17 6M12 16l9-9" />
+                </svg>
               </button>
-              <button type="button" data-owner-inbox-filter="read" aria-pressed="false">
-                Leídos
-              </button>
+            </div>
+            <div class="notification-inbox-toolbar">
+              <label class="notification-inbox-search"
+                ><span class="sr-only">Buscar en mis avisos</span
+                ><input type="search" id="owner-inbox-search" placeholder="Buscar…"
+              /></label>
+              <div class="notification-inbox-filters" role="group" aria-label="Filtrar mis avisos">
+                <button type="button" data-owner-inbox-filter="all" aria-pressed="true">
+                  Todos
+                </button>
+                <button type="button" data-owner-inbox-filter="unread" aria-pressed="false">
+                  Sin leer
+                </button>
+                <button type="button" data-owner-inbox-filter="read" aria-pressed="false">
+                  Leídos
+                </button>
+              </div>
             </div>
           </div>
           <p
@@ -8776,11 +9285,26 @@
         </section>
         <div class="dialog-actions">
           <button
-            class="primary-button"
+            class="icon-action-btn btn-cancel btn-lg"
             type="button"
+            title="Cerrar perfil"
+            aria-label="Cerrar perfil"
             data-close-account-dialog="account-profile-dialog"
           >
-            Cerrar perfil
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
           </button>
         </div>
       </div>
@@ -8932,11 +9456,26 @@
             Aceptar esta versión
           </button>
           <button
-            class="secondary-button"
+            class="icon-action-btn btn-cancel btn-lg"
             type="button"
+            title="Entendido"
+            aria-label="Entendido"
             data-close-account-dialog="privacy-notice-dialog"
           >
-            Entendido
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
           </button>
         </div>
       </div>
@@ -9003,8 +9542,28 @@
           >
             Cancelar
           </button>
-          <button class="primary-button" type="submit" id="account-password-submit">
-            Guardar contraseña
+          <button
+            class="icon-action-btn btn-save btn-lg"
+            type="submit"
+            id="account-password-submit"
+            title="Guardar contraseña"
+            aria-label="Guardar contraseña"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+              <polyline points="17 21 17 13 7 13 7 21"></polyline>
+              <polyline points="7 3 7 8 15 8"></polyline>
+            </svg>
           </button>
         </div>
       </form>
@@ -9054,11 +9613,26 @@
         <p class="form-error" id="account-deletion-error" role="alert"></p>
         <div class="dialog-actions">
           <button
-            class="secondary-button"
+            class="icon-action-btn btn-cancel btn-lg"
             type="button"
+            title="Cancelar"
+            aria-label="Cancelar"
             data-close-account-dialog="account-deletion-dialog"
           >
-            Cancelar
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
           </button>
           <button class="danger-button" type="submit" id="account-deletion-submit">
             Enviar solicitud de baja
@@ -9118,7 +9692,20 @@
             aria-label="Cerrar reporte de error"
             data-close-issue-reporter
           >
-            ×
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
           </button>
         </div>
         <p class="form-intro">
@@ -9309,9 +9896,49 @@
         </p>
         <p class="form-error" id="issue-reporter-error" role="alert"></p>
         <div class="dialog-actions">
-          <button class="secondary-button" type="button" data-close-issue-reporter>Cancelar</button>
-          <button class="primary-button" type="submit" id="issue-reporter-submit">
-            Enviar reporte
+          <button
+            class="icon-action-btn btn-cancel btn-lg"
+            type="button"
+            data-close-issue-reporter
+            aria-label="Cancelar"
+            title="Cancelar"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+          <button
+            class="icon-action-btn btn-save btn-lg"
+            type="submit"
+            id="issue-reporter-submit"
+            aria-label="Enviar reporte"
+            title="Enviar reporte"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M22 2L11 13" />
+              <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+            </svg>
           </button>
         </div>
       </form>
@@ -9329,6 +9956,473 @@
           <button class="primary-button" type="button" data-close-issue-reporter>Cerrar</button>
         </div>
       </div>
+    </dialog>
+
+    <!-- Diálogo: nueva invitación -->
+    <dialog id="invitation-dialog" aria-labelledby="invitation-dialog-title">
+      <form id="invitation-form" novalidate>
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">INVITACIONES</p>
+            <h2 id="invitation-dialog-title">Nueva invitación</h2>
+          </div>
+          <button
+            class="icon-action-btn btn-cancel btn-lg"
+            type="button"
+            id="close-invitation-dialog"
+            aria-label="Cerrar"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="form-grid invitation-form-grid">
+          <p class="form-intro full">
+            Completá la ficha, elegí los canales de envío y definí qué se exige al activar la
+            cuenta. La persona define su propia contraseña.
+          </p>
+          <p class="form-section-title full">Invitación</p>
+          <label
+            >Modo *
+            <select name="modo" required>
+              <option value="crear">Crear ficha y cuenta</option>
+              <option value="existente">Vincular una ficha existente</option>
+            </select>
+            <span class="field-hint"
+              >La ficha existente ya está en el censo; solo se crea la cuenta y se envía la
+              invitación.</span
+            >
+          </label>
+          <label
+            >Perfil *
+            <select name="perfil" required>
+              <option value="propietario">Propietario</option>
+              <option value="inquilino">Inquilino</option>
+              <option value="ambos">Propietario e inquilino</option>
+            </select>
+            <span class="field-hint"
+              >Un propietario puede tener varios inmuebles y comunidades en una sola ficha. Un
+              inquilino vive en un solo inmueble.</span
+            >
+          </label>
+          <label id="invitation-property-field"
+            >Inmueble(s) *
+            <input
+              id="invitation-property-search"
+              type="search"
+              placeholder="Buscar inmueble…"
+              autocomplete="off"
+            />
+            <select name="propertyIds" multiple size="6" required></select>
+            <span class="field-hint"
+              >Para un inquilino, selecciona exactamente un inmueble. Usa Ctrl (o Cmd) para elegir
+              varios.</span
+            >
+          </label>
+          <div class="full" id="invitation-existing-fields" hidden>
+            <div class="form-grid">
+              <label
+                >Ficha de propietario
+                <select name="ownerId">
+                  <option value="">Sin ficha de propietario</option>
+                </select>
+              </label>
+              <label
+                >Ficha de inquilino
+                <select name="tenantId">
+                  <option value="">Sin ficha de inquilino</option>
+                </select>
+              </label>
+            </div>
+            <p class="field-hint">
+              Elegí una o las dos fichas. Si elegís ambas, deben tener el mismo documento y email.
+              Los campos de la persona se completan desde la ficha y solo pueden rellenar datos
+              vacíos.
+            </p>
+          </div>
+          <p class="form-section-title full">Datos de la persona</p>
+          <label
+            >Nombre *
+            <input name="nombre" required maxlength="60" autocomplete="off" />
+          </label>
+          <label
+            >Apellidos *
+            <input name="apellido" required maxlength="80" autocomplete="off" />
+          </label>
+          <label
+            >Tipo de documento *
+            <select name="documentType" required>
+              <option value="DNI">DNI</option>
+              <option value="NIE">NIE</option>
+              <option value="CIF">CIF</option>
+            </select>
+          </label>
+          <label
+            >DNI / NIE / CIF *
+            <input name="documento" required maxlength="20" autocomplete="off" />
+          </label>
+          <label
+            >Email *
+            <input name="email" type="email" required maxlength="254" autocomplete="off" />
+          </label>
+          <label
+            >Usuario
+            <input name="usuario" maxlength="60" autocomplete="off" />
+            <span class="field-hint"
+              >Si lo dejás vacío se genera desde el email. Podés cambiarlo antes de enviar.</span
+            >
+          </label>
+          <label
+            ><span
+              >Teléfono móvil
+              <span class="required-mark" data-invitation-required="telefono">*</span></span
+            >
+            <input name="telefono" maxlength="30" inputmode="tel" autocomplete="off" />
+          </label>
+          <p class="form-section-title full">Domicilio</p>
+          <label
+            ><span
+              >Dirección
+              <span class="required-mark" data-invitation-required="direccion">*</span></span
+            >
+            <input name="direccion" maxlength="200" autocomplete="off" />
+          </label>
+          <label
+            ><span
+              >Localidad
+              <span class="required-mark" data-invitation-required="localidad">*</span></span
+            >
+            <input name="localidad" maxlength="100" autocomplete="off" />
+          </label>
+          <label
+            >Provincia
+            <input name="provincia" maxlength="100" autocomplete="off" />
+          </label>
+          <label
+            >Código postal
+            <input name="codigoPostal" maxlength="5" inputmode="numeric" autocomplete="off" />
+          </label>
+          <div class="full" id="invitation-contract-fields" hidden>
+            <p class="form-section-title">Contrato de alquiler (opcional)</p>
+            <div class="form-grid">
+              <label
+                >Inicio
+                <input name="contratoInicio" type="date" />
+              </label>
+              <label
+                >Fin
+                <input name="contratoFin" type="date" />
+              </label>
+            </div>
+          </div>
+          <p class="form-section-title full">Canales de envío</p>
+          <div class="full invitation-channels">
+            <label class="checkbox-line">
+              <input type="checkbox" name="canalEmail" value="email" checked />
+              <span class="checkbox-line-text">Email</span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="canalSms" value="sms" />
+              <span class="checkbox-line-text">SMS</span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="canalWhatsapp" value="whatsapp" />
+              <span class="checkbox-line-text">WhatsApp</span>
+            </label>
+          </div>
+          <p class="field-hint full" id="invitation-channels-status" role="status" hidden></p>
+          <p class="field-hint full" id="invitation-expiry-hint"></p>
+          <p class="form-section-title full">Requisitos al activar la cuenta</p>
+          <div class="full invitation-requirements">
+            <label class="checkbox-line is-locked">
+              <input type="checkbox" checked disabled />
+              <span class="checkbox-line-text"
+                >Email verificado con código
+                <span class="field-hint"
+                  >Siempre obligatorio: la persona confirma su email con un código antes de
+                  activar.</span
+                >
+              </span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="requiereDocumento" checked />
+              <span class="checkbox-line-text"
+                >Documento de identidad (DNI / NIE / CIF)
+                <span class="field-hint"
+                  >La persona lo completa al activar la cuenta. Podés dejarlo vacío; si desmarcás
+                  esta opción, es obligatorio acá.</span
+                >
+              </span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="requiereTelefono" checked />
+              <span class="checkbox-line-text"
+                >Solicitar teléfono
+                <span class="field-hint" id="invitation-phone-requirement-hint"
+                  >La persona debe completar su teléfono móvil al activar la cuenta.</span
+                >
+              </span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="requiereVerificacionTelefono" />
+              <span class="checkbox-line-text"
+                >Solicitar verificación de teléfono por SMS
+                <span class="field-hint" id="invitation-phone-verify-hint"
+                  >La persona confirma ese teléfono con un código por SMS al activar.</span
+                >
+              </span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="requiereDireccion" checked />
+              <span class="checkbox-line-text"
+                >Dirección
+                <span class="field-hint" id="invitation-address-requirement-hint"
+                  >La persona debe completar la dirección al activar su cuenta.</span
+                >
+              </span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="requiereLocalidad" checked />
+              <span class="checkbox-line-text"
+                >Localidad
+                <span class="field-hint" id="invitation-locality-requirement-hint"
+                  >La localidad se exige al activar la cuenta.</span
+                >
+              </span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="requierePrivacidad" checked />
+              <span class="checkbox-line-text"
+                >Aceptación del aviso de privacidad (RGPD)
+                <span class="field-hint"
+                  >La persona debe aceptar el aviso vigente para activar la cuenta.</span
+                >
+              </span>
+            </label>
+          </div>
+          <div class="full invitation-result" id="invitation-result" hidden>
+            <p class="form-section-title">Invitación creada</p>
+            <p class="field-hint" id="invitation-result-text"></p>
+            <p class="field-hint">
+              Por seguridad, el enlace de activación no se muestra. Se envía por los canales
+              elegidos; si el envío falla, reenviala desde la pestaña Invitaciones.
+            </p>
+          </div>
+        </div>
+        <p class="form-error" id="invitation-form-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button
+            class="icon-action-btn btn-cancel btn-lg"
+            type="button"
+            id="cancel-invitation-dialog"
+            aria-label="Cerrar"
+            title="Cerrar"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+          <button class="primary-button" type="submit" id="invitation-submit">
+            Crear y enviar invitación
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Diálogo: editar los canales de envío de una invitación -->
+    <dialog
+      id="invitation-channels-dialog"
+      class="dialog-sm"
+      aria-labelledby="invitation-channels-title"
+    >
+      <form id="invitation-channels-form" novalidate>
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">INVITACIONES</p>
+            <h2 id="invitation-channels-title">Editar envío</h2>
+          </div>
+          <button
+            class="icon-action-btn btn-cancel btn-lg"
+            type="button"
+            id="close-invitation-channels"
+            aria-label="Cerrar"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <p class="form-intro" id="invitation-channels-person"></p>
+        <div class="form-grid">
+          <div class="full invitation-channels">
+            <label class="checkbox-line">
+              <input type="checkbox" name="canalEmail" value="email" checked disabled />
+              <span class="checkbox-line-text"
+                >Email
+                <span class="field-hint">Siempre obligatorio para activar la cuenta.</span>
+              </span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="canalSms" value="sms" />
+              <span class="checkbox-line-text">SMS</span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" name="canalWhatsapp" value="whatsapp" />
+              <span class="checkbox-line-text">WhatsApp</span>
+            </label>
+          </div>
+          <p class="field-hint full" id="invitation-channels-edit-hint"></p>
+          <p class="field-hint full">
+            Al guardar se genera un enlace nuevo: el anterior queda revocado y la persona recibe el
+            enlace por los canales elegidos.
+          </p>
+        </div>
+        <p class="form-error" id="invitation-channels-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="button" id="cancel-invitation-channels">
+            Cancelar
+          </button>
+          <button class="primary-button" type="submit" id="invitation-channels-submit">
+            Guardar y reenviar
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Diálogo: importación masiva de invitaciones -->
+    <dialog id="invitation-import-dialog" aria-labelledby="invitation-import-title">
+      <form id="invitation-import-form" novalidate>
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">INVITACIONES</p>
+            <h2 id="invitation-import-title">Importar propietarios e inquilinos</h2>
+          </div>
+          <button
+            class="icon-action-btn btn-cancel btn-lg"
+            type="button"
+            id="close-invitation-import"
+            aria-label="Cerrar"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="form-grid">
+          <p class="form-intro full">
+            Sube un CSV o XLSX con una fila por persona. Primero verás una vista previa; nada se
+            crea hasta que confirmes. Puedes descargar la plantilla desde la pestaña Invitaciones.
+          </p>
+          <label class="full"
+            >Archivo CSV o XLSX *
+            <input
+              type="file"
+              name="archivo"
+              id="invitation-import-file"
+              accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              required
+            />
+          </label>
+          <p class="field-hint full">
+            ¿No tienes el archivo?
+            <a
+              class="text-link-button"
+              id="download-invitation-import-template"
+              href="/api/invitations/import/template"
+              download
+              >Descargar plantilla Excel</a
+            >
+          </p>
+          <div class="full" id="invitation-import-summary" hidden>
+            <p class="form-section-title">Vista previa</p>
+            <p class="field-hint" id="invitation-import-summary-text"></p>
+          </div>
+          <div class="full table-wrap" id="invitation-import-preview" hidden></div>
+          <div class="full" id="invitation-import-result" hidden>
+            <p class="form-section-title">Resultado</p>
+            <p class="field-hint" id="invitation-import-result-text"></p>
+            <a class="secondary-button" id="invitation-import-report" href="#" download hidden
+              >Descargar reporte</a
+            >
+          </div>
+        </div>
+        <p class="form-error" id="invitation-import-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button
+            class="icon-action-btn btn-cancel btn-lg"
+            type="button"
+            id="cancel-invitation-import"
+            aria-label="Cerrar"
+            title="Cerrar"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+          <button class="secondary-button" type="button" id="preview-invitation-import">
+            Analizar archivo
+          </button>
+          <button class="primary-button" type="button" id="confirm-invitation-import" disabled>
+            Confirmar invitaciones
+          </button>
+        </div>
+      </form>
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite" popover="manual"></div>

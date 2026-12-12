@@ -43,8 +43,8 @@ const ETIQUETAS = {
 };
 
 /** Rechaza campos obligatorios ausentes, vacíos o con solo espacios. */
-export function entityRequiredError(entity, data) {
-  const campos = CAMPOS[entity] || [];
+export function entityRequiredError(entity, data, optional = []) {
+  const campos = (CAMPOS[entity] || []).filter((campo) => !optional.includes(campo));
   const campo = requiredTrimmed(data, campos);
   if (!campo) return null;
   const etiqueta = ETIQUETAS[entity]?.[campo] || `el campo ${campo}`;

@@ -82,7 +82,7 @@ apariencia, login, permisos, descarga de estatutos y reinicio sin demo. Guarda
 6. Arrancar la API y verificar HTTPS, 1 comunidad, 125 propietarios, 131 inmuebles,
    sus parcelas derivadas, 126 cuentas, estatutos, apariencia y acceso administrativo
    y de un vecino.
-   Revisar los resultados de GCP y Netlify: son publicaciones independientes.
+   Revisar los resultados de GCP.
 7. Con la aplicación ya validada, activar la política de backups descrita abajo.
    Comprobar sus primeras copias y la próxima ejecución antes de abrir acceso y
    entregar las nuevas credenciales.

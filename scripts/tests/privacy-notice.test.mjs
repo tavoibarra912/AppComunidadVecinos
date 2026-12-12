@@ -17,6 +17,8 @@ const { db } = await import("../../src/db.js");
 const { seedIfEmpty } = await import("../../src/seed.js");
 seedIfEmpty();
 const { default: router } = await import("../../src/routes/index.js");
+const { unseal } = await import("../../src/delivery-providers.js");
+const { verifySignup } = await import("../../src/signup-verification.js");
 
 const app = express();
 app.use("/api", router);
@@ -65,8 +67,8 @@ const acceptance = (usuario, version) =>
     .prepare("SELECT * FROM privacy_notice_acceptances WHERE userId=? AND version=?")
     .get(userId(usuario), version);
 
-const signup = (usuario, aceptaPrivacidad = true) =>
-  request("/auth/signup", "POST", {
+const signup = async (usuario, aceptaPrivacidad = true) => {
+  const result = await request("/auth/signup", "POST", {
     nombre: "Cuenta",
     apellido: "Privacidad",
     usuario,
@@ -74,6 +76,20 @@ const signup = (usuario, aceptaPrivacidad = true) =>
     password: "clave-privacidad-1",
     aceptaPrivacidad,
   });
+  if (result.status !== 202) return result;
+  const user = db.prepare("SELECT * FROM users WHERE usuario=?").get(usuario);
+  const verification = db
+    .prepare("SELECT payload FROM signup_verifications WHERE userId=? ORDER BY createdAt DESC")
+    .get(user.id);
+  const payload = JSON.parse(unseal(verification.payload));
+  const token = /#verificar=([a-f0-9]{64})/.exec(payload.url)[1];
+  verifySignup({ token, req: {} });
+  const session = await request("/auth/signin", "POST", {
+    usuario,
+    password: "clave-privacidad-1",
+  });
+  return { ...result, cookie: session.cookie, data: { ...result.data, id: user.id } };
+};
 
 after(() => {
   db.close();
@@ -108,7 +124,7 @@ test("el alta exige y registra la aceptación de la versión vigente", async () 
   assert.equal(userId("sin-aceptacion"), undefined);
 
   const created = await signup("con-aceptacion");
-  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal(created.status, 202, JSON.stringify(created.data));
   const recorded = acceptance("con-aceptacion", 1);
   assert.ok(recorded, "La aceptación debe quedar registrada");
   assert.equal(recorded.origin, "registro");

@@ -123,6 +123,8 @@ function fixture(t, role = "super_admin") {
     textosDe: () => ({}),
     sanitizeHtml: (v) => v,
     renderAudit: noop,
+    renderInvitations: noop,
+    refreshInvitationEntryPoints: noop,
     renderProvidersPanel: noop,
     applyBrand: noop,
     applyPublicSettings: noop,

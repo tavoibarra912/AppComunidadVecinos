@@ -244,6 +244,13 @@ test("aprobar la baja elimina la cuenta, sus sesiones y sus datos de recuperaci√
     cookie,
   );
   assert.equal(created.status, 201);
+  const rights = await request(
+    "/auth/rights-requests",
+    "POST",
+    { type: "access", password: "urusp1", details: "Detalle personal que no debe sobrevivir" },
+    cookie,
+  );
+  assert.equal(rights.status, 201, JSON.stringify(rights.data));
 
   const admin = await signin("super_admin");
   const missingNote = await request(
@@ -284,6 +291,11 @@ test("aprobar la baja elimina la cuenta, sus sesiones y sus datos de recuperaci√
   const resolved = requestRow(created.data.request.id);
   assert.equal(resolved.state, "approved");
   assert.equal(resolved.reason, "");
+  assert.equal(
+    db.prepare("SELECT details FROM privacy_rights_requests WHERE id=?").get(rights.data.request.id)
+      .details,
+    "",
+  );
 
   const expired = await request("/auth/me", undefined, undefined, cookie);
   assert.equal(expired.status, 401);

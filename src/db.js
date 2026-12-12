@@ -12,10 +12,12 @@ import { serializeNotificationChannels } from "../public/js/notification-channel
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = process.env.APP_DATA_DIR || path.join(__dirname, "..", "data");
 export const UPLOADS_DIR = process.env.APP_UPLOADS_DIR || path.join(__dirname, "..", "uploads");
-if (
-  process.env.APP_REQUIRE_EXISTING_DB === "true" &&
-  !fs.existsSync(path.join(DATA_DIR, "penarrubia.db"))
-)
+// En producción la base debe existir. `APP_ALLOW_NEW_DB=true` es la única
+// excepción explícita para inicializar una instalación nueva.
+const needsExistingDb =
+  process.env.APP_REQUIRE_EXISTING_DB === "true" ||
+  (process.env.NODE_ENV === "production" && process.env.APP_ALLOW_NEW_DB !== "true");
+if (needsExistingDb && !fs.existsSync(path.join(DATA_DIR, "penarrubia.db")))
   throw new Error(
     "Falta la base de producción existente. Se cancela el arranque sin crear una base nueva.",
   );
@@ -91,6 +93,20 @@ db.exec(`
     documents TEXT NOT NULL DEFAULT '{}',
     createdAt TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  -- Membresías de una persona en varias comunidades. El DNI sigue siendo
+  -- único: la persona es una sola ficha y aquí se guarda cada vínculo.
+  CREATE TABLE IF NOT EXISTS owner_memberships (
+    ownerId TEXT NOT NULL,
+    communityId TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member',
+    status TEXT NOT NULL DEFAULT 'active',
+    joinedAt TEXT NOT NULL DEFAULT '',
+    leftAt TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (ownerId, communityId)
+  );
+  CREATE INDEX IF NOT EXISTS owner_memberships_community
+    ON owner_memberships(communityId);
 
   CREATE TABLE IF NOT EXISTS properties (
     id TEXT PRIMARY KEY,
@@ -280,6 +296,8 @@ ensureColumns("communities", {
 
 ensureColumns("users", {
   passwordHash: "TEXT NOT NULL DEFAULT ''",
+  emailVerified: "INTEGER NOT NULL DEFAULT 0",
+  emailVerifiedAt: "TEXT NOT NULL DEFAULT ''",
   ssoProvider: "TEXT NOT NULL DEFAULT ''",
   ssoId: "TEXT NOT NULL DEFAULT ''",
   resetToken: "TEXT NOT NULL DEFAULT ''",
@@ -305,6 +323,24 @@ ensureColumns("tenants", {
   userId: "TEXT NOT NULL DEFAULT ''",
 });
 
+// Bases anteriores a las invitaciones: las columnas deben existir aunque el
+// proceso no cargue el módulo de invitaciones (por ejemplo, solo bajas).
+ensureColumns("contact_verification_challenges", {
+  userId: "TEXT NOT NULL DEFAULT ''",
+  confirmedAt: "INTEGER NOT NULL DEFAULT 0",
+  consumedAt: "INTEGER NOT NULL DEFAULT 0",
+  invitationId: "TEXT NOT NULL DEFAULT ''",
+});
+// El índice usa `invitationId`: se crea después de asegurar la columna para que
+// las bases creadas con el esquema anterior puedan migrar sin errores.
+db.exec(
+  "CREATE INDEX IF NOT EXISTS contact_challenges_invitation ON contact_verification_challenges(invitationId, tipo, confirmed)",
+);
+
+// Bases anteriores a los requisitos por invitación: los valores ausentes se
+// leen como exigidos, igual que las invitaciones que ya estaban emitidas.
+ensureColumns("user_invitations", { requirements: "TEXT NOT NULL DEFAULT '{}'" });
+
 for (const table of ["privacy_rights_requests", "account_deletion_requests"]) {
   ensureColumns(table, {
     extensionMonths: "INTEGER NOT NULL DEFAULT 0",
@@ -322,6 +358,8 @@ ensureColumns("communication_ballots", {
   // Los votos anteriores a la congelación quedan en 0 y se recalculan.
   weightFrozen: "INTEGER NOT NULL DEFAULT 0",
 });
+// Las elecciones antiguas siguen el cierre automático al terminar la reunión.
+ensureColumns("meeting_election_elections", { manualClose: "INTEGER NOT NULL DEFAULT 0" });
 // Las versiones anteriores se leen como texto plano, sin reescribir sus cuerpos ni PDF.
 ensureColumns("meeting_minutes_versions", {
   format: "TEXT NOT NULL DEFAULT 'plain' CHECK(format IN ('plain','html'))",
@@ -378,6 +416,20 @@ db.exec("CREATE INDEX IF NOT EXISTS idx_properties_parcel ON properties(parcelId
 // La tabla de marcas se crea también más abajo para bases antiguas; aquí hace
 // falta antes de registrar la migración de parcelas.
 db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY)");
+
+// Membresías v1: cada socio existente conserva su comunidad como membresía
+// activa. La marca evita volver a crearla si después se da de baja.
+if (!db.prepare("SELECT id FROM schema_migrations WHERE id = 'owner-memberships-v1'").get()) {
+  db.exec(`INSERT OR IGNORE INTO owner_memberships (ownerId, communityId, role, status, joinedAt, leftAt)
+    SELECT id, communityId, 'member', 'active', '', '' FROM owners
+    WHERE isMember = 1 AND TRIM(communityId) <> ''`);
+  db.prepare("INSERT INTO schema_migrations (id) VALUES ('owner-memberships-v1')").run();
+}
+// La siembra demo y las bases antiguas pueden tener socios sin fila todavía.
+// INSERT OR IGNORE solo crea la membresía principal que falta; no toca las demás.
+db.exec(`INSERT OR IGNORE INTO owner_memberships (ownerId, communityId, role, status, joinedAt, leftAt)
+  SELECT id, communityId, 'member', 'active', '', '' FROM owners
+  WHERE isMember = 1 AND TRIM(communityId) <> ''`);
 
 // Migración v1 del modelo de parcelas: cada (comunidad, referencia) existente
 // pasa a ser una parcela y sus inmuebles quedan colgados de ella. Las
@@ -1684,6 +1736,7 @@ export function listRoles() {
 }
 
 export const DOCUMENT_TYPES = Object.freeze(["pdf", "jpg", "jpeg", "png", "webp", "doc", "docx"]);
+export const UNIQUE_FIELDS = Object.freeze(["email", "dni", "usuario"]);
 
 export function normalizeDocumentTypes(value) {
   const list = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
@@ -1708,6 +1761,8 @@ export function getSettings() {
     duracionSesionHoras: 8,
     otpExpiraMinutos: 10,
     otpReenvioSegundos: 60,
+    invitacionExpiraHoras: 72,
+    valoresUnicos: [...UNIQUE_FIELDS],
     notificacionesEmail: true,
     feeBeforeDays: 3,
     feeAfterDays: 7,
@@ -1737,6 +1792,7 @@ export function getSettings() {
     documentosTiposPermitidos: [...DOCUMENT_TYPES],
     monedaPorDefecto: "EUR",
     diasAvisoVencimientoContrato: 30,
+    retencionArchivosBorradoMeses: 72,
     filasPorPagina: 10,
     mantenimiento: false,
     mensajeMantenimiento: "La plataforma está en mantenimiento. Vuelve a intentar en unos minutos.",
@@ -1746,6 +1802,9 @@ export function getSettings() {
     ? { ...defaults, ...saved, marca: { ...DEFAULT_BRAND, ...(saved.marca || {}) } }
     : { ...defaults, marca: { ...DEFAULT_BRAND } };
   settings.documentosTiposPermitidos = normalizeDocumentTypes(settings.documentosTiposPermitidos);
+  settings.valoresUnicos = Array.isArray(settings.valoresUnicos)
+    ? [...new Set(settings.valoresUnicos.filter((value) => UNIQUE_FIELDS.includes(value)))]
+    : [...UNIQUE_FIELDS];
   return settings;
 }
 

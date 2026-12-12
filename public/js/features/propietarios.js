@@ -69,6 +69,10 @@ import { openPropertyDetail, openPropertyEditor } from "./inmuebles.js";
 import { openCommunityEditor } from "./comunidades.js";
 import { renderConsentSummary, resetConsentSummary } from "./consent-summary.js";
 
+// Icono de papelera estándar de la app para quitar una membresía.
+const MEMBERSHIP_REMOVE_ICON =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+
 let ownerTable = null;
 // Inmuebles asociados en el editor de propietario (modelo N:M) + % de titularidad por inmueble
 let editingOwnerProperties = [];
@@ -79,6 +83,21 @@ let editingOwnerPropertyPercentages = {};
 // Inmuebles vinculados al propietario en edición en los que este propietario reside (vive).
 let editingOwnerResidentPropertyIds = new Set();
 let editingOwnerOriginalResidentPropertyIds = new Set();
+// Membresías en comunidades: una persona (un DNI) puede pertenecer a varias.
+let editingOwnerMemberships = [];
+const membershipRoles = {
+  member: "Socio",
+  president: "Presidente",
+  vice_president: "Vicepresidente",
+  secretary: "Secretario",
+  treasurer: "Tesorero",
+  administrator: "Administrador",
+};
+const membershipStatuses = {
+  active: "Activo",
+  inactive: "Inactivo",
+  pending: "Pendiente",
+};
 
 // Icono de "ver" real (ojo) para los botones de acción de propietarios.
 const ICON_VIEW = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
@@ -670,8 +689,19 @@ function renderOwnerPropertiesTab() {
 function ownerPropertyCapacity(property) {
   const usedByOthers = propertyOwnerIds(property)
     .filter((ownerId) => ownerId !== state.ui.editingOwnerId)
-    .reduce((sum, ownerId) => sum + (Number(property.ownerPercentages?.[ownerId]) || 0), 0);
+    .reduce((sum, ownerId) => sum + ownerPropertyShare(property, ownerId), 0);
   return Math.max(0, Math.round((100 - usedByOthers) * 10000) / 10000);
+}
+
+/**
+ * Porcentaje del propietario en el inmueble. Si la ficha no lo guarda
+ * (datos heredados) se reparte por partes iguales, nunca 100% para cada uno.
+ */
+function ownerPropertyShare(property, ownerId) {
+  const saved = Number(property.ownerPercentages?.[ownerId]);
+  if (saved > 0) return saved;
+  const ids = propertyOwnerIds(property);
+  return ids.length ? Math.round(10000 / ids.length) / 100 : 100;
 }
 
 function openOwnerPropertyLinkPanel() {
@@ -871,12 +901,26 @@ export function openOwnerEditor(id = null, defaultTab = "general", { readOnly = 
     editingOwnerPropertyPercentages = {};
     editingOwnerOriginalPropertyPercentages = {};
     ownerProperties(o).forEach((property) => {
-      const percentage = property.ownerPercentages?.[o.id] ?? 100;
+      const percentage = ownerPropertyShare(property, o.id);
       editingOwnerPropertyPercentages[property.id] = percentage;
       editingOwnerOriginalPropertyPercentages[property.id] = percentage;
     });
     updateOwnerCommunitySelect(o.communityId || "");
+    editingOwnerMemberships = Array.isArray(o.memberships)
+      ? o.memberships.map((membership) => ({ ...membership }))
+      : [];
+    if (!editingOwnerMemberships.length && o.isMember && o.communityId)
+      editingOwnerMemberships = [
+        {
+          communityId: o.communityId,
+          role: "member",
+          status: "active",
+          joinedAt: "",
+          leftAt: "",
+        },
+      ];
   } else {
+    editingOwnerMemberships = [];
     editingDocs.current = {};
     editingOwnerProperties = [];
     editingOwnerOriginalResidentPropertyIds = new Set();
@@ -892,6 +936,7 @@ export function openOwnerEditor(id = null, defaultTab = "general", { readOnly = 
     tabDocsBadge.textContent = `${["dni", "bankReceipt", "propertyDeed"].filter((key) => editingDocs.current[key]).length}/3`;
   updateOwnerUserSelect(o ? o.userId || "" : "");
   updateCommunityTabGating();
+  renderOwnerMemberships();
   resetContactVerification(o);
   updateOwnerLphFieldAccess();
   updateCanalOptions();
@@ -1015,6 +1060,7 @@ function applyOwnerDialogReadOnly(readOnly) {
   if (propertyLockNote) propertyLockNote.hidden = !(state.activeRole === "owner" && !readOnly);
   if (ownerForm.elements.userId)
     ownerForm.elements.userId.disabled = readOnly || !hasPermission("admin:users");
+  renderOwnerMemberships();
 }
 
 /** Selector único de comunidad del tab Comunidad. */
@@ -1025,6 +1071,116 @@ function updateOwnerCommunitySelect(selectedId = "") {
   select.replaceChildren(new Option("Selecciona una comunidad…", ""));
   state.communities.forEach((community) => select.add(new Option(community.name, community.id)));
   if (current) select.value = current;
+}
+
+/** Editor de membresías: comunidad, rol, estado y fechas por fila. */
+function renderOwnerMemberships() {
+  const host = document.querySelector("#owner-membership-rows");
+  if (!host) return;
+  host.replaceChildren();
+  const locked = ownerDialogReadOnly || state.activeRole === "owner";
+  editingOwnerMemberships.forEach((membership, index) => {
+    const card = document.createElement("div");
+    card.className = "owner-membership-row";
+    card.dataset.membershipIndex = String(index);
+    const grid = document.createElement("div");
+    grid.className = "form-grid";
+    card.append(grid);
+    const add = (label, control) => {
+      const wrap = document.createElement("label");
+      wrap.append(document.createTextNode(label), control);
+      grid.append(wrap);
+      return control;
+    };
+    const community = document.createElement("select");
+    community.required = true;
+    community.append(new Option("Selecciona una comunidad…", ""));
+    state.communities.forEach((item) => community.add(new Option(item.name, item.id)));
+    community.value = membership.communityId || "";
+    community.disabled = locked;
+    community.addEventListener("change", () => {
+      membership.communityId = community.value;
+    });
+    add("Comunidad *", community);
+
+    const role = document.createElement("select");
+    Object.entries(membershipRoles).forEach(([value, label]) => role.add(new Option(label, value)));
+    role.value = membership.role || "member";
+    role.disabled = locked;
+    role.addEventListener("change", () => {
+      membership.role = role.value;
+    });
+    add("Rol", role);
+
+    const status = document.createElement("select");
+    Object.entries(membershipStatuses).forEach(([value, label]) =>
+      status.add(new Option(label, value)),
+    );
+    status.value = membership.status || "active";
+    status.disabled = locked;
+    status.addEventListener("change", () => {
+      membership.status = status.value;
+    });
+    add("Estado", status);
+
+    const joined = document.createElement("input");
+    joined.type = "date";
+    joined.value = membership.joinedAt || "";
+    joined.disabled = locked;
+    joined.addEventListener("change", () => {
+      membership.joinedAt = joined.value;
+    });
+    add("Alta", joined);
+
+    const left = document.createElement("input");
+    left.type = "date";
+    left.value = membership.leftAt || "";
+    left.disabled = locked;
+    left.addEventListener("change", () => {
+      membership.leftAt = left.value;
+    });
+    add("Baja (opcional)", left);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "icon-action-btn btn-delete owner-membership-remove";
+    remove.title = "Quitar membresía";
+    remove.setAttribute("aria-label", "Quitar membresía");
+    remove.innerHTML = MEMBERSHIP_REMOVE_ICON;
+    remove.disabled = locked;
+    remove.addEventListener("click", () => {
+      editingOwnerMemberships.splice(index, 1);
+      renderOwnerMemberships();
+    });
+    card.append(remove);
+    host.append(card);
+  });
+  const addButton = document.querySelector("#btn-owner-add-membership");
+  if (addButton) addButton.hidden = locked;
+}
+
+/** Lista completa que viaja a la API; incluye la comunidad principal. */
+function ownerMembershipPayload() {
+  const seen = new Set();
+  const rows = [];
+  const push = (membership) => {
+    const communityId = String(membership.communityId || "").trim();
+    if (!communityId || seen.has(communityId)) return;
+    seen.add(communityId);
+    rows.push({
+      communityId,
+      role: membership.role || "member",
+      status: membership.status || "active",
+      joinedAt: membership.joinedAt || "",
+      leftAt: membership.leftAt || "",
+    });
+  };
+  editingOwnerMemberships.forEach(push);
+  const isMember = ownerForm.elements.isMember?.value === "true";
+  const primary = isMember ? ownerForm.elements.communityId?.value || "" : "";
+  if (primary)
+    push({ communityId: primary, role: "member", status: "active", joinedAt: "", leftAt: "" });
+  return rows;
 }
 
 /** Condición de asociado: solo el vínculo con la comunidad depende de ser asociado. */
@@ -1894,6 +2050,7 @@ ownerForm.addEventListener("submit", async (event) => {
   // El autoservicio no envía titularidad: el servidor la ignora y la interfaz
   // ya no debe sugerir que se guardó. La administración conserva esta vía.
   if (!isSelfService) {
+    data.memberships = ownerMembershipPayload();
     data.propertyResidencies = editingOwnerProperties
       .filter(
         (propertyId) =>
@@ -2089,6 +2246,17 @@ document.querySelector("#confirm-owner-delete").addEventListener("click", async 
 
 // Condición de asociado habilita/deshabilita los controles LPH
 ownerForm.elements.isMember?.addEventListener("change", updateCommunityTabGating);
+
+document.querySelector("#btn-owner-add-membership")?.addEventListener("click", () => {
+  editingOwnerMemberships.push({
+    communityId: "",
+    role: "member",
+    status: "active",
+    joinedAt: "",
+    leftAt: "",
+  });
+  renderOwnerMemberships();
+});
 
 // Pestañas del Formulario de Propietario (6 tabs)
 ownerTabsRoot.forEach((btn) => {

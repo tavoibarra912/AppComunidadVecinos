@@ -292,6 +292,8 @@ export function hasPublishedMinutes(postId) {
 export function meetingDeletionBlock(post) {
   if (hasPublishedMinutes(post.id))
     return "La reunión tiene un acta publicada y se conserva en el histórico.";
+  if (db.prepare("SELECT 1 FROM communication_ballots WHERE postId=? LIMIT 1").get(post.id))
+    return "La publicación tiene votos registrados y se conserva en el histórico. Cancélala si necesitas reemplazarla.";
   if (post.distributed && post.meeting?.notice)
     return "La convocatoria ya se distribuyó. Cancélala si necesitas reemplazarla; el histórico se conserva.";
   return "";

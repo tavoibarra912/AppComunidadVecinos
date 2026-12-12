@@ -32,6 +32,11 @@ import { createExportDropdown } from "../export-client.js";
 import { openPropertyDetail, openPropertyEditor } from "./inmuebles.js";
 import { crearVerificadorContacto } from "../verificacion-contacto.js";
 import { createRichText } from "../rich-text.js";
+import {
+  coefficientCensus,
+  coefficientCensusText,
+  coefficientCensusDetail,
+} from "../coefficient-census.js";
 import { createDocumentLibrary } from "../document-library.js";
 import { MAX_NOTICE_DAYS, noticeMinimumDays } from "./meeting-notice-rules.js";
 
@@ -1246,6 +1251,19 @@ export function openCommunityDetail(id, defaultTab = "general") {
     ? richTextHtml(c.notes)
     : "Sin observaciones registradas.";
   detailOwnersCount.textContent = `${linkedOwners.length} ${linkedOwners.length === 1 ? "propietario" : "propietarios"}`;
+
+  const census = coefficientCensus(
+    state.properties.filter((property) => property.communityId === c.id),
+  );
+  const censusBadge = document.querySelector("#detail-coefficient-census");
+  if (censusBadge) {
+    const association = c.legalConfig?.regimen === "asociacion";
+    censusBadge.className = `status-badge ${
+      census.complete ? "doc-approved" : association ? "doc-none" : "doc-incomplete"
+    }`;
+    censusBadge.textContent = coefficientCensusText(census, { association });
+    censusBadge.title = coefficientCensusDetail(census);
+  }
 
   // Nuevos campos de comunidad (Requisito 1)
   const detailIban = document.querySelector("#detail-iban");

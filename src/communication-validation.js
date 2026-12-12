@@ -132,7 +132,11 @@ export function validatePost(input, existing, data) {
     );
   if (p.type === "meeting") {
     const m = input.meeting || {};
+    const kind = m.kind ?? (m.notice ? "junta" : "informativa");
+    if (!["junta", "informativa"].includes(kind))
+      throw problem("El tipo de reunión debe ser junta o reunión informativa.");
     p.meeting = {
+      kind,
       location: text(m.location || "", 300, "Lugar"),
       url: text(m.url || "", 1000, "Enlace"),
       agenda: text(m.agenda || "", 10000, "Orden del día", true),
@@ -168,7 +172,13 @@ export function validatePost(input, existing, data) {
           problem,
           existing?.meeting?.notice,
         );
-  if (notice) p.meeting.notice = notice;
+  if (p.type === "meeting") {
+    if (notice) p.meeting.notice = notice;
+    if (p.meeting.kind === "junta" && !p.meeting.notice)
+      throw problem("Una junta requiere convocatoria formal.");
+    if (p.meeting.kind === "informativa" && p.meeting.notice)
+      throw problem("Una reunión informativa no lleva convocatoria formal. Elige junta.");
+  }
   if (input.poll) {
     const v = input.poll;
     if (!["survey", "vote"].includes(v.type) || !["recipients", "owners"].includes(v.electorate))

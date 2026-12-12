@@ -121,6 +121,7 @@ test("arranque real en producción: no añade censo ni cuentas demo", async () =
   const productionData = path.join(directory, "production-data");
   const running = await start({
     NODE_ENV: "production",
+    APP_ALLOW_NEW_DB: "true",
     APP_ADMIN_PASSWORD: "Clave-De-Prueba-Produccion-123",
     APP_DATA_DIR: productionData,
     APP_UPLOADS_DIR: path.join(directory, "production-uploads"),

@@ -944,8 +944,22 @@ export function updatePropertyPeopleSelectors(
   editingPropertyPeople.ownerIds = [...selectedOwnerIds];
   editingPropertyPeople.tenantIds = [...selectedTenantIds];
   editingOwnerPercentages = {};
-  selectedOwnerIds.forEach((ownerId) => {
-    editingOwnerPercentages[ownerId] = Number(selectedOwnerPercentages[ownerId] ?? 100);
+  // Si falta algún porcentaje (fichas heredadas) se reparte la titularidad en
+  // partes iguales: nunca se asigna el 100% a cada copropietario.
+  const saved = selectedOwnerIds.map((ownerId) => Number(selectedOwnerPercentages[ownerId]));
+  const known =
+    saved.length > 0 &&
+    saved.every((value) => value > 0) &&
+    saved.reduce((sum, value) => sum + value, 0) <= 100.0001;
+  const base = selectedOwnerIds.length
+    ? Math.round(10000 / selectedOwnerIds.length) / 100
+    : 100;
+  selectedOwnerIds.forEach((ownerId, index) => {
+    editingOwnerPercentages[ownerId] = known
+      ? saved[index]
+      : index === selectedOwnerIds.length - 1
+        ? Math.round((100 - base * (selectedOwnerIds.length - 1)) * 10000) / 10000
+        : base;
   });
   renderPropertyOwnersTab();
   renderPropertyTenantsTab();
@@ -1866,7 +1880,12 @@ propertyForm.addEventListener("submit", async (event) => {
     communityId: values.communityId,
     ownerIds: selectedOwnerIds,
     ownerPercentages: Object.fromEntries(
-      selectedOwnerIds.map((ownerId) => [ownerId, Number(editingOwnerPercentages[ownerId] ?? 100)]),
+      selectedOwnerIds.map((ownerId) => [
+        ownerId,
+        Number(
+          editingOwnerPercentages[ownerId] ?? 100 / Math.max(1, selectedOwnerIds.length),
+        ),
+      ]),
     ),
     linkTenantIds: selectedTenantIds.filter((id) => !initialPropertyTenantIds.includes(id)),
     unlinkTenantIds: initialPropertyTenantIds.filter((id) => !selectedTenantIds.includes(id)),

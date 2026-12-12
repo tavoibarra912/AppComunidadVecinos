@@ -1,6 +1,7 @@
 import { Router } from "express";
 import crypto from "node:crypto";
-import { db, listUsers, listRoles, getSettings, DOCUMENT_TYPES } from "../db.js";
+import { db, listUsers, listRoles, getSettings, DOCUMENT_TYPES, UNIQUE_FIELDS } from "../db.js";
+import { uniqueValue } from "../identity.js";
 import { publicUser } from "../security.js";
 import { passwordRecord, setPassword } from "../auth.js";
 import { passwordError, validEmail } from "../validation.js";
@@ -15,6 +16,7 @@ import {
 } from "../account-deletion.js";
 export const PERMISOS_VALIDOS = PERMISSIONS;
 import { avisarCambioPerfil } from "../avisos-cambios.js";
+import { revokeInvitationsForUser } from "../invitations.js";
 import { acceptanceSummary, publishNotice } from "../privacy-notice.js";
 import {
   extendPrivacyRightsRequest,
@@ -25,6 +27,16 @@ import {
 const router = Router();
 const roleFor = (value) =>
   db.prepare("SELECT * FROM roles WHERE id = ? OR nombre = ?").get(value, value);
+// La jerarquía es explícita: administrar roles y tocar cuentas de
+// superadministrador queda reservado a ese rol. Tener `admin:roles` o
+// `admin:users` no basta, porque los roles personalizados pueden incluirlos.
+const isSuperAdmin = (user) => user?.rol === "super_admin";
+const SUPER_ONLY = "Solo el superadministrador puede realizar esta operación.";
+function denyUnlessSuperAdmin(req, res) {
+  if (isSuperAdmin(req.user)) return false;
+  res.status(403).json({ error: SUPER_ONLY });
+  return true;
+}
 const ROLE_LABELS = {
   super_admin: "superadministrador",
   administrator: "administrador general",
@@ -51,12 +63,14 @@ function userError(data, id) {
   )
     return "Los datos de usuario deben ser texto.";
   if (
+    uniqueValue("usuario") &&
     db
       .prepare("SELECT id FROM users WHERE LOWER(usuario) = LOWER(?) AND id <> ?")
       .get(data.usuario.trim(), id || "")
   )
     return "Ya existe otro usuario con ese nombre.";
   if (
+    uniqueValue("email") &&
     data.email &&
     db
       .prepare("SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?")
@@ -71,6 +85,7 @@ router.post("/users", (req, res) => {
   const error = userError(data) || passwordError(data.password);
   const role = roleFor(data.rol || "user");
   if (error || !role) return res.status(400).json({ error: error || "El rol indicado no existe." });
+  if (role.nombre === "super_admin" && denyUnlessSuperAdmin(req, res)) return;
   const id = crypto.randomUUID();
   db.prepare(
     "INSERT INTO users (id,nombre,apellido,usuario,email,rol,activo,passwordHash) VALUES (?,?,?,?,?,?,?,?)",
@@ -94,6 +109,11 @@ router.put("/users/:id", (req, res) => {
   const error =
     userError(data, existing.id) || (req.body.password ? passwordError(req.body.password) : null);
   if (error || !role) return res.status(400).json({ error: error || "El rol indicado no existe." });
+  if (!isSuperAdmin(req.user) && existing.rol === "super_admin")
+    return res.status(403).json({
+      error: "Solo el superadministrador puede modificar una cuenta de superadministrador.",
+    });
+  if (role.nombre === "super_admin" && denyUnlessSuperAdmin(req, res)) return;
   if (lastAdmin(existing, role.nombre, !!data.activo))
     return res.status(409).json({ error: lastAdminMessage(existing.rol) });
   db.prepare(
@@ -116,6 +136,21 @@ router.put("/users/:id", (req, res) => {
     db.prepare("DELETE FROM password_recovery_mail WHERE userId=?").run(existing.id);
   }
   if (!data.activo) db.prepare("DELETE FROM sessions WHERE userId=?").run(existing.id);
+  if (
+    !data.activo ||
+    req.body.password ||
+    (data.email !== undefined &&
+      String(data.email || "").trim().toLowerCase() !==
+        String(existing.email || "").toLowerCase())
+  )
+    revokeInvitationsForUser(
+      existing.id,
+      req.body.password
+        ? "La cuenta ya tiene contraseña."
+        : !data.activo
+          ? "La cuenta fue desactivada."
+          : "El email de la cuenta cambió.",
+    );
   const updatedRow = db.prepare("SELECT * FROM users WHERE id=?").get(existing.id);
   res.once("finish", () => {
     if (res.statusCode < 200 || res.statusCode >= 300) return;
@@ -135,6 +170,9 @@ router.put("/users/:id", (req, res) => {
 });
 router.delete("/users/:id", async (req, res, next) => {
   try {
+    const existing = db.prepare("SELECT id, rol FROM users WHERE id=?").get(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Usuario no encontrado." });
+    if (existing.rol === "super_admin" && denyUnlessSuperAdmin(req, res)) return;
     await deleteAccount(req.params.id, { actor: req.user });
     res.json({ ok: true });
   } catch (error) {
@@ -284,6 +322,7 @@ function roleError(data, id) {
   return null;
 }
 router.post("/roles", (req, res) => {
+  if (denyUnlessSuperAdmin(req, res)) return;
   const data = { permisos: [], ...req.body };
   const error = roleError(data);
   if (error) return res.status(400).json({ error });
@@ -297,6 +336,7 @@ router.post("/roles", (req, res) => {
   res.status(201).json(listRoles().find((r) => r.id === id));
 });
 router.put("/roles/:id", (req, res) => {
+  if (denyUnlessSuperAdmin(req, res)) return;
   const existing = listRoles().find((r) => r.id === req.params.id);
   if (!existing) return res.status(404).json({ error: "Rol no encontrado." });
   const data = { ...existing, ...req.body };
@@ -325,6 +365,7 @@ router.put("/roles/:id", (req, res) => {
   res.json(listRoles().find((r) => r.id === existing.id));
 });
 router.delete("/roles/:id", (req, res) => {
+  if (denyUnlessSuperAdmin(req, res)) return;
   const role = db.prepare("SELECT * FROM roles WHERE id=?").get(req.params.id);
   if (!role) return res.status(404).json({ error: "Rol no encontrado." });
   if (role.sistema)
@@ -356,6 +397,12 @@ router.put("/settings", (req, res) => {
     ["duracionSesionHoras", 1, 720, "La duración de la sesión debe estar entre 1 y 720 horas."],
     ["otpExpiraMinutos", 1, 60, "La expiración del código OTP debe estar entre 1 y 60 minutos."],
     [
+      "invitacionExpiraHoras",
+      1,
+      720,
+      "La caducidad de la invitación debe estar entre 1 y 720 horas.",
+    ],
+    [
       "otpReenvioSegundos",
       10,
       600,
@@ -368,6 +415,12 @@ router.put("/settings", (req, res) => {
       "El aviso de vencimiento debe estar entre 0 y 365 días.",
     ],
     ["filasPorPagina", 5, 50, "Las filas por página deben estar entre 5 y 50."],
+    [
+      "retencionArchivosBorradoMeses",
+      12,
+      120,
+      "La retención de archivos de borrado debe estar entre 12 y 120 meses.",
+    ],
   ])
     if (
       data[key] !== undefined &&
@@ -389,6 +442,18 @@ router.put("/settings", (req, res) => {
   ])
     if (data[key] !== undefined && typeof data[key] !== "boolean")
       return res.status(400).json({ error: "La configuración booleana no es válida." });
+  if (data.valoresUnicos !== undefined) {
+    if (!Array.isArray(data.valoresUnicos))
+      return res.status(400).json({ error: "Los valores únicos no son válidos." });
+    const valores = [
+      ...new Set(data.valoresUnicos.map((value) => String(value).trim().toLowerCase())),
+    ];
+    if (valores.some((value) => !UNIQUE_FIELDS.includes(value)))
+      return res.status(400).json({
+        error: "Los valores únicos deben ser email, DNI/NIE/CIF o nombre de usuario.",
+      });
+    data.valoresUnicos = valores;
+  }
   if (data.documentosTiposPermitidos !== undefined) {
     if (!Array.isArray(data.documentosTiposPermitidos))
       return res.status(400).json({ error: "Los tipos de archivo permitidos no son válidos." });

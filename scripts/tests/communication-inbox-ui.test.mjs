@@ -9,6 +9,10 @@ const html = readFileSync("public/index.html", "utf8");
 const source = readFileSync("public/js/features/communication.js", "utf8")
   .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
   .replace(/\bexport (?=(async )?function)/g, "");
+const censusSource = readFileSync("public/js/coefficient-census.js", "utf8").replace(
+  /\bexport (?=(async )?function)/g,
+  "",
+);
 const flush = async () => {
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
@@ -78,7 +82,9 @@ function fixture(t) {
     },
   };
   w.eval(
-    source +
+    censusSource +
+      "\n" +
+      source +
       "\nwindow.inboxTest={refreshCommunication,getCommunicationSnapshot,openEditor,validateEditorStep};",
   );
   return {
@@ -260,6 +266,66 @@ test("comunicación UI: el editor no preselecciona una comunidad solo de lectura
     [...form.elements.communityId.options].some((option) => option.value === "c2"),
     false,
   );
+});
+
+test("comunicación UI: el formulario se adapta al tipo y filtra los destinatarios", async (t) => {
+  const f = fixture(t);
+  f.metadata({
+    communities: [{ id: "c1", name: "Comunidad", canManage: true, regimen: "lph" }],
+    selectors: [
+      {
+        communityId: "c1",
+        owners: [
+          { id: "o1", name: "Ana Pérez" },
+          { id: "o2", name: "Bruno Díaz" },
+        ],
+        tenants: [{ id: "t1", name: "Carla Ruiz" }],
+        properties: [
+          { id: "p1", name: "Comunidad · Calle 1" },
+          { id: "p2", name: "Comunidad · Calle 2" },
+        ],
+      },
+    ],
+  });
+  await f.refresh();
+  f.w.inboxTest.openEditor();
+  const { document, Event } = f.w;
+  const form = document.querySelector("#comm-editor");
+  const startField = form.elements.startsAt.closest("label");
+  assert.equal(startField.hidden, true, "un aviso no muestra fechas de evento");
+  assert.equal(document.querySelector("#comm-meeting-fields").hidden, true);
+
+  form.elements.type.value = "event";
+  form.elements.type.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.equal(startField.hidden, false, "un evento muestra el horario");
+  assert.equal(document.querySelector("#comm-meeting-fields").hidden, true);
+
+  form.elements.type.value = "meeting";
+  form.elements.type.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.equal(startField.hidden, false);
+  assert.equal(document.querySelector("#comm-meeting-fields").hidden, false);
+
+  form.elements.audienceMode.value = "selected";
+  form.elements.audienceMode.dispatchEvent(new Event("change", { bubbles: true }));
+  const search = form.querySelector('[data-audience-search="ownerIds"]');
+  assert.ok(search, "la lista de propietarios tiene buscador");
+  const labels = [
+    ...form.querySelectorAll('[data-audience-list="ownerIds"] .comm-selector-list label'),
+  ];
+  const ana = labels.find((label) => label.textContent.includes("Ana"));
+  const bruno = labels.find((label) => label.textContent.includes("Bruno"));
+  const empty = form.querySelector('[data-audience-list="ownerIds"] [data-audience-empty]');
+
+  search.value = "bruno";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  assert.equal(ana.hidden, true);
+  assert.equal(bruno.hidden, false);
+  assert.equal(empty.hidden, true);
+
+  search.value = "sin coincidencias";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  assert.equal(bruno.hidden, true);
+  assert.equal(empty.hidden, false);
 });
 
 test("comunicación UI: la consulta anuncia como obligatorios los campos que bloquean el avance", async (t) => {

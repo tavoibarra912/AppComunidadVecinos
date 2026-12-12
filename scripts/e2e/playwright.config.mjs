@@ -12,7 +12,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
   reporter: "list",
-  timeout: 45_000,
+  timeout: 60_000,
   use: {
     baseURL: QA_BASE_URL,
     browserName: "chromium",

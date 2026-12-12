@@ -255,8 +255,15 @@ function deleteAccountRows(user) {
   db.prepare("DELETE FROM sessions WHERE userId=?").run(user.id);
   db.prepare("DELETE FROM custom_reports WHERE ownerId=?").run(user.id);
   db.prepare("DELETE FROM password_recovery_mail WHERE userId=?").run(user.id);
+  db.prepare(
+    "DELETE FROM user_invitation_mail WHERE invitationId IN (SELECT id FROM user_invitations WHERE userId=?)",
+  ).run(user.id);
+  db.prepare("DELETE FROM user_invitations WHERE userId=?").run(user.id);
+  db.prepare("DELETE FROM contact_verification_challenges WHERE userId=?").run(user.id);
   db.prepare("DELETE FROM communication_preferences WHERE userId=?").run(user.id);
   db.prepare("DELETE FROM communication_consent_log WHERE userId=?").run(user.id);
+  // El trámite y las fechas se conservan; el detalle libre de la solicitud no.
+  db.prepare("UPDATE privacy_rights_requests SET details='' WHERE userId=?").run(user.id);
   // Avisos que aún no habían salido no deben enviarse a una cuenta borrada.
   db.prepare("DELETE FROM communication_outbox WHERE userId=? AND state='pending'").run(user.id);
   const email = String(user.email || "").trim();

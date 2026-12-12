@@ -200,8 +200,19 @@ router.get(
     const communities = data.communities.filter(
       (c) => canPublish(req.user, c.id, data) || canAccessCommunity(req.user, c.id, data),
     );
+    const canManageAny = communities.some((c) => canPublish(req.user, c.id, data));
+    const providerConfig = canManageAny ? providers(false) : null;
+    const enabledChannels = providerConfig
+      ? Object.fromEntries(
+          Object.entries(providerConfig).map(([key, cfg]) => [
+            key === "smtp" ? "email" : key,
+            cfg.enabled === true,
+          ]),
+        )
+      : { email: false, sms: false, whatsapp: false };
     res.json({
       superAdmin: superAdmin(req.user, data),
+      enabledChannels,
       communities: communities.map((c) => {
         const { regimen, convocatorias } = legalConfigOf(c);
         const canManage = canPublish(req.user, c.id, data);

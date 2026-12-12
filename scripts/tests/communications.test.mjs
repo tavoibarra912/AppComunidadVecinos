@@ -42,6 +42,7 @@ const { providers, seal, unseal, sendMessage, smtpTransport, destination } =
   await import("../../src/delivery-providers.js");
 const { processCommunications } = await import("../../src/communication-worker.js");
 const { passwordRecord } = await import("../../src/auth.js");
+const { verifySignup } = await import("../../src/signup-verification.js");
 let server, base, admin, owner, tenant, stranger, scoped;
 const user = (name) => db.prepare("SELECT * FROM users WHERE usuario=?").get(name);
 const communityId = "com-seed-1";
@@ -118,17 +119,31 @@ before(async () => {
     [tenant, "uruci1"],
   ])
     assert.equal((await c("/auth/signin", "POST", { usuario: name, password: name })).status, 200);
+  const signup = await stranger("/auth/signup", "POST", {
+    nombre: "Sin vínculo",
+    usuario: "sin-vinculo",
+    email: "sin-vinculo@example.test",
+    password: "test-password-new",
+    aceptaPrivacidad: true,
+  });
+  assert.equal(signup.status, 202);
+  const pending = db
+    .prepare("SELECT * FROM users WHERE LOWER(email)='sin-vinculo@example.test'")
+    .get();
+  const verification = db
+    .prepare("SELECT payload FROM signup_verifications WHERE userId=? ORDER BY createdAt DESC")
+    .get(pending.id);
+  const payload = JSON.parse(unseal(verification.payload));
+  const token = /#verificar=([a-f0-9]{64})/.exec(payload.url)[1];
+  verifySignup({ token, req: {} });
   assert.equal(
     (
-      await stranger("/auth/signup", "POST", {
-        nombre: "Sin vínculo",
+      await stranger("/auth/signin", "POST", {
         usuario: "sin-vinculo",
-        email: "sin-vinculo@example.test",
         password: "test-password-new",
-        aceptaPrivacidad: true,
       })
     ).status,
-    201,
+    200,
   );
   db.prepare(
     "INSERT INTO users(id,nombre,usuario,email,rol,activo,passwordHash) VALUES (?,?,?,?,?,1,?)",
@@ -434,6 +449,19 @@ test("votaciones: electorado, una respuesta, opciones válidas y resultados rese
   assert.match(d.pollMajority, /mayoría simple/i);
   assert.deepEqual(d.ballot, []);
   assert.equal(d.ballots, undefined);
+});
+test("votaciones: una consulta distribuida con votos no se borra", async () => {
+  const withVotes = await create({ poll: poll() });
+  assert.equal(
+    (await owner(`/communications/posts/${withVotes.id}/ballot`, "POST", { choices: [0] })).status,
+    201,
+  );
+  const blocked = await admin(`/communications/posts/${withVotes.id}`, "DELETE");
+  assert.equal(blocked.status, 409);
+  assert.match(blocked.data.error, /votos registrados/);
+  assert.equal((await admin(`/communications/posts/${withVotes.id}`)).status, 200);
+  const empty = await create({ poll: poll() });
+  assert.equal((await admin(`/communications/posts/${empty.id}`, "DELETE")).status, 200);
 });
 test("votaciones: el peso LPH se congela al emitir el voto", async () => {
   const properties = db

@@ -302,6 +302,12 @@ export const PERMISOS_CATALOGO = [
     hint: "Crear, editar y gestionar las cuentas de usuario.",
   },
   {
+    key: "user:invite",
+    label: "Invitar propietarios e inquilinos",
+    grupo: "Sistema",
+    hint: "Crear, reenviar y revocar invitaciones de activación para fichas dentro del ámbito permitido. No permite editar roles, listar todas las cuentas ni restablecer contraseñas.",
+  },
+  {
     key: "admin:roles",
     label: "Administrar roles",
     grupo: "Sistema",

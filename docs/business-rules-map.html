@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Mapa de negocio y reglas funcionales de AppComunidadVecinos: comunidades LPH y asociaciones, censo, inmuebles, contratos, cuotas, derramas, servicios, votaciones, documentos, permisos y borrado avanzado."
+      content="Mapa de negocio y reglas funcionales de AppComunidadVecinos: comunidades LPH y asociaciones, censo, inmuebles, contratos, cuotas, derramas, servicios, votaciones, cuentas e invitaciones, documentos, permisos y borrado avanzado."
     />
     <title>Mapa de negocio — AppComunidadVecinos</title>
     <style>
@@ -1005,6 +1005,7 @@
               proyecto.</span
             >
             <span>Documento autocontenido · sin dependencias externas.</span>
+            <span>Última actualización: 11 de diciembre de 2026.</span>
           </div>
         </header>
 
@@ -1378,9 +1379,34 @@
             </div>
           </div>
 
+          <h3>Jerarquía administrativa y alta de cuentas</h3>
+          <ul class="rule-list">
+            <li>
+              <strong>Roles reservados.</strong> Solo el superadministrador puede asignar o cambiar
+              el rol <code>super_admin</code> y crear, editar o borrar roles. Tener
+              <code>admin:users</code> o <code>admin:roles</code> no concede esa capacidad.
+            </li>
+            <li>
+              <strong>Alta sin filtraciones.</strong> El registro responde igual exista o no el
+              email o el usuario. La cuenta nace inactiva y solo se activa al verificar el email.
+            </li>
+            <li>
+              <strong>Invitaciones.</strong> Caducan según la configuración (72 horas por defecto).
+              Reenviar revoca el enlace anterior, con 60 segundos de espera y un máximo de 10
+              reenvíos diarios por cuenta.
+            </li>
+            <li>
+              <strong>Canales de envío.</strong> Solo se ofrecen email, SMS y WhatsApp habilitados y
+              con la configuración completa en Proveedores de comunicación; WhatsApp exige
+              plantilla. La activación siempre verifica el email y, antes del código, la invitación
+              muestra email y teléfono enmascarados.
+            </li>
+          </ul>
+
           <p class="source">
             Implementación: <code>public/js/permissions.js</code>, <code>src/security.js</code>,
-            <code>src/entity-version.js</code>.
+            <code>src/entity-version.js</code>, <code>src/signup-verification.js</code>,
+            <code>src/invitations.js</code>.
           </p>
         </section>
 
@@ -1987,6 +2013,30 @@
             </div>
           </div>
 
+          <h3>Membresías en varias comunidades</h3>
+          <ul class="rule-list">
+            <li>
+              <strong>Una persona, varias comunidades.</strong> La tabla
+              <code>owner_memberships</code> une cada ficha con sus comunidades y guarda rol,
+              estado, fecha de alta y fecha de baja. Una misma ficha puede tener una membresía por
+              comunidad.
+            </li>
+            <li>
+              <strong>El DNI sigue siendo único.</strong> No se duplica la ficha para pertenecer a
+              otra comunidad; se añade otra membresía. Duplicar el DNI partiría sus datos y sus
+              cuentas.
+            </li>
+            <li>
+              <strong>No cambia el acceso.</strong> Las membresías describen la pertenencia; los
+              permisos y el ámbito siguen calculándose con las reglas actuales.
+            </li>
+            <li>
+              <strong>Validación.</strong> La comunidad debe existir y ser visible, el rol y el
+              estado deben ser admitidos y la fecha de baja no puede ser anterior a la de alta.
+              Quitar una membresía no borra la ficha ni sus inmuebles.
+            </li>
+          </ul>
+
           <h3>Titularidad y porcentajes</h3>
           <ul class="rule-list">
             <li>
@@ -2098,7 +2148,10 @@
                   <td>
                     Porcentaje entre 0,0001 y 100, hasta cuatro decimales. Se usa para repartos por
                     coeficiente y para el peso del voto cuando la regla lo indica. Obligatorio en la
-                    LPH; opcional en una asociación.
+                    LPH; opcional en una asociación. La suma de la comunidad se controla al guardar:
+                    se rechaza superar el 100 % (tolerancia 0,01 % de redondeo). Un censo incompleto
+                    se puede guardar por partes y bloquea la emisión por coeficiente hasta llegar al
+                    100 % exacto.
                   </td>
                 </tr>
                 <tr>
@@ -3224,7 +3277,10 @@
             <div class="mini-card">
               <h4>Reuniones y actas</h4>
               <p>
-                Lugar o videollamada HTTPS, orden del día, asistencia, acuerdos y tareas. La
+                Una reunión es <strong>junta</strong> o <strong>informativa</strong>. La junta exige
+                convocatoria formal con orden del día; la informativa no la admite. El tipo queda
+                bloqueado cuando la convocatoria ya se distribuyó. Lugar o videollamada HTTPS, orden
+                del día, asistencia, acuerdos y tareas. La
                 asistencia real solo se registra para participantes invitados cuando la reunión
                 publicada ya ha comenzado y no está cancelada. Se admiten correcciones posteriores
                 con auditoría; la confirmación de invitación se conserva por separado. Las actas se
@@ -3285,6 +3341,12 @@
               <strong>Consulta y voto.</strong> De 2 a 12 opciones, pregunta obligatoria, respuesta
               simple o múltiple, cierre por fecha o manual, resultados en vivo o al cerrar. Una
               cuenta emite una respuesta inmutable por consulta.
+            </li>
+            <li>
+              <strong>Cierre y conservación.</strong> Una elección cierra al terminar la reunión
+              (<code>endsAt</code>); <code>manualClose</code> permite seguir votando después. Una
+              publicación con votos, acta publicada o convocatoria distribuida no se elimina: se
+              cancela y se conserva en el histórico.
             </li>
             <li>
               <strong>Electorado.</strong> Una votación puede abrirse a destinatarios o solo a
@@ -3457,8 +3519,8 @@
                 <tr>
                   <td><strong>Comunidad</strong></td>
                   <td>
-                    Inmuebles, socios/titulares vinculados o historial financiero (acuerdos,
-                    recibos, pagos, derramas, servicios).
+                    Inmuebles, socios/titulares vinculados, administrador de comunidad asignado o
+                    historial financiero (acuerdos, recibos, pagos, derramas, servicios).
                   </td>
                   <td>
                     Mueve, desvincula o elimina inmuebles; decide finanzas, publicaciones,
@@ -3614,6 +3676,23 @@
               </tbody>
             </table>
           </div>
+
+          <h3>Retención del archivo de borrado</h3>
+          <ul class="rule-list">
+            <li>
+              La copia del borrado avanzado se conserva entre 12 y 120 meses; por defecto, 72
+              (6 años). No hay conservación indefinida.
+            </li>
+            <li>
+              La app purga a diario los archivos vencidos: elimina el archivo, sus documentos y
+              carpetas, publicaciones y adjuntos. <code>scripts/purge-archives.mjs</code> permite
+              simular la purga (<code>dryRun</code>) o aplicarla.
+            </li>
+            <li>
+              Al ejecutar la baja de una cuenta se vacía el detalle libre de las solicitudes de
+              derechos; se conservan el tipo, el estado y las fechas.
+            </li>
+          </ul>
 
           <h3>Saldo a favor: la regla más delicada</h3>
           <div class="split">
@@ -4007,9 +4086,9 @@
                   convocatoria, quórum ni acta.
                 </li>
                 <li>
-                  El modelo guarda una comunidad principal por titular y una comunidad de censo por
-                  socio; no representa simultáneamente pertenencias plenas a varias asociaciones en
-                  una sola ficha.
+                  Las membresías guardan rol, estado y fechas por comunidad, pero no cambian por sí
+                  solas los permisos de acceso: el ámbito sigue dependiendo de los perfiles y las
+                  reglas actuales.
                 </li>
                 <li>
                   La emisión financiera está limitada a EUR aunque el campo de comunidad acepte
@@ -4036,6 +4115,18 @@
                 <li>
                   La entrega de email/SMS/WhatsApp no tiene webhook de confirmación; “aceptado” no
                   equivale a “entregado”.
+                </li>
+                <li>
+                  El arranque de producción exige una base existente: si falta, se detiene sin
+                  crearla. <code>APP_ALLOW_NEW_DB=true</code> es solo para inicializar una instalación
+                  nueva.
+                </li>
+                <li>
+                  El cuerpo de <code>/api/auth</code> se limita a 1 MB antes del parser general.
+                </li>
+                <li>
+                  Las copias de borrado se purgan a los 12–120 meses (72 por defecto); no se
+                  conservan indefinidamente.
                 </li>
               </ul>
             </div>

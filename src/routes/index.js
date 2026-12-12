@@ -9,6 +9,7 @@ import notificationsRouter from "./notifications.js";
 import verificationRouter from "./verification.js";
 import adminRouter from "./admin.js";
 import authRouter from "./auth.js";
+import invitationsRouter from "./invitations.js";
 import communicationsRouter from "./communications.js";
 import feesRouter from "./fees.js";
 import issuesRouter from "./issues.js";
@@ -28,6 +29,7 @@ import {
   requirePermission,
 } from "../security.js";
 import { resourceAccess, notificationAccess } from "../access.js";
+import { membershipsByOwner } from "../owner-memberships.js";
 import {
   listAdminEmails,
   listOwnerNotifications,
@@ -132,6 +134,7 @@ router.get("/bootstrap", (req, res) => {
   const tenantDocuments = groupByEntity(listDocumentsForEntities("tenant", tenantIds));
   const tenantFolders = groupByEntity(listDocumentFoldersForEntities("tenant", tenantIds));
   const ownerIds = readableIds(visible.owners);
+  const memberships = membershipsByOwner(visible.owners.map((owner) => owner.id));
   const ownerDocuments = groupByEntity(listDocumentsForEntities("owner", ownerIds));
   const ownerFolders = groupByEntity(listDocumentFoldersForEntities("owner", ownerIds));
   res.json({
@@ -143,6 +146,10 @@ router.get("/bootstrap", (req, res) => {
     })),
     owners: visible.owners.map((owner) => ({
       ...owner,
+      // Solo se entregan las membresías de comunidades visibles para la cuenta.
+      memberships: (memberships.get(owner.id) || []).filter((membership) =>
+        allowed(req.user, "community:read", membership.communityId, policy),
+      ),
       // `documents` contiene el expediente fijo (DNI, recibo, escritura); la
       // biblioteca genérica con carpetas se expone aparte, igual que en inquilinos.
       libraryDocuments: ownerDocuments.get(owner.id) || [],
@@ -187,6 +194,9 @@ router.use("/help", helpRouter);
 router.use("/export", exportRouter);
 router.use("/custom-reports", customReportsRouter);
 router.use("/owners/contact", verificationRouter);
+// Las invitaciones usan su permiso propio (user:invite) y validan el ámbito
+// de cada ficha, así que no pasan por el middleware de secciones admin:*.
+router.use("/invitations", invitationsRouter);
 router.use(
   "/admin",
   (req, res, next) => {

@@ -219,12 +219,11 @@ export function applyPublicSettings(settings = readInjectedPublicSettings()) {
   }
   const contact = document.getElementById("login-contact-info");
   if (contact) {
-    const parts = [];
-    if (data.nombreAsociacion) parts.push(data.nombreAsociacion);
-    if (data.emailContacto) parts.push(data.emailContacto);
-    if (data.telefonoContacto) parts.push(data.telefonoContacto);
-    contact.textContent = parts.join(" · ");
-    contact.hidden = !parts.length;
+    // La línea de contacto del acceso muestra solo el nombre de la asociación:
+    // el email y el teléfono quedan fuera de este aviso.
+    const name = (data.nombreAsociacion || "").trim();
+    contact.textContent = name;
+    contact.hidden = !name;
   }
   return data;
 }

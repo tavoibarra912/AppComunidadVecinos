@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import { db } from "./db.js";
+import { uniqueValue } from "./identity.js";
 import { recordAudit } from "./audit.js";
 import { validEmail, contactError } from "./validation.js";
 import { avisarCambioOwner, avisarCambioPerfil } from "./avisos-cambios.js";
 import { verifyPassword } from "./auth.js";
+import { revokeInvitationsForUser } from "./invitations.js";
 import {
   requestAccountDeletion,
   cancelAccountDeletion,
@@ -363,7 +365,7 @@ export function updateOwnContact({ user, data, req }) {
   if (!Object.keys(allowed).length) throw fail("Indica al menos un dato de contacto.", 400);
   const error = contactError(allowed);
   if (error) throw fail(error, 400);
-  if (allowed.email) {
+  if (allowed.email && uniqueValue("email")) {
     const email = String(allowed.email).trim().toLowerCase();
     if (!validEmail(email)) throw fail("El email no es válido.", 400);
     const existing = db
@@ -398,6 +400,8 @@ export function updateOwnContact({ user, data, req }) {
       normalized.postalCode,
       user.id,
     );
+    if (normalized.email !== String(user.email || "").toLowerCase())
+      revokeInvitationsForUser(user.id, "El email de la cuenta cambió.");
     const afterUser = db.prepare("SELECT * FROM users WHERE id=?").get(user.id);
     notifications.push(() =>
       avisarCambioPerfil({

@@ -123,6 +123,7 @@ const CAMPOS_SETTINGS = [
   ["serviceEmail", "Aviso de servicios por email"],
   ["documentosMaxSizeMb", "Tamaño máximo por archivo (MB)"],
   ["documentosMaxArchivos", "Máximo de archivos por envío"],
+  ["retencionArchivosBorradoMeses", "Retención de archivos de borrado (meses)"],
   ["monedaPorDefecto", "Moneda por defecto"],
   ["diasAvisoVencimientoContrato", "Aviso de vencimiento de contrato (días)"],
   ["filasPorPagina", "Filas por página"],

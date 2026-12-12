@@ -134,14 +134,28 @@ vite.config.ts.timestamp-*
 data/
 uploads/
 
+# Graphify: grafo generado localmente
+graphify-out/
+
 # Scratch local de desarrollo
 .local-test/
-.kimchi/
 .freebuff/
-.cursor/
 .tmp-*/
 /.tmp-*
 /.tmp-rules.txt
+
+# Skills de Graphify versionadas (el resto de .kimchi/.cursor queda ignorado)
+.kimchi/*
+!.kimchi/skills/
+.kimchi/skills/*
+!.kimchi/skills/graphify/
+.cursor/*
+!.cursor/rules/
+.cursor/rules/*
+!.cursor/rules/graphify.mdc
+!.cursor/skills/
+.cursor/skills/*
+!.cursor/skills/graphify/
 
 # Transferencias, copias y credenciales privadas del despliegue
 .deploy-private/

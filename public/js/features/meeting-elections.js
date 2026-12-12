@@ -33,6 +33,7 @@ function createForm(roles, elections, units) {
     <label>Peso<select name="weightUnit"><option value="account">Un punto por cuenta</option>${units.includes("coefficient") ? '<option value="coefficient">Cuota individual de copropiedad</option>' : ""}</select></label>
     <label>Inicio del mandato<input type="date" name="termStart" required></label>
     <label>Fin del mandato<input type="date" name="termEnd" required></label>
+    <label class="comm-check"><input type="checkbox" name="manualClose">Mantener la votación abierta después de la reunión (cierre manual)</label>
     <div>${submit("Abrir candidaturas")}</div>
   </form>`;
 }
@@ -219,7 +220,10 @@ export function mountMeetingElections(panel, post, isCurrent) {
           active: field("active").checked,
         });
       } else if (op === "create") {
-        await request(meeting, "POST", Object.fromEntries(new FormData(form)));
+        await request(meeting, "POST", {
+          ...Object.fromEntries(new FormData(form)),
+          manualClose: field("manualClose").checked,
+        });
       } else if (op === "nominate") {
         await request(`${path}/candidacy`, "POST", {
           ownerId: value("ownerId"),

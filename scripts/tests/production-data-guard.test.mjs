@@ -146,3 +146,29 @@ test("protección: rechaza una base ausente sin crear archivos", async (t) => {
   assert.match(result.stderr, /Falta la base de producción existente/);
   await assert.rejects(fs.stat(missing), /ENOENT/);
 });
+
+test("protección: en producción exige la base aunque falte APP_REQUIRE_EXISTING_DB", async (t) => {
+  const f = await fixture(t);
+  const missing = path.join(f.dataDir, "missing-without-flag");
+  const env = {
+    ...process.env,
+    NODE_ENV: "production",
+    APP_DATA_DIR: missing,
+    APP_UPLOADS_DIR: path.join(f.dataDir, "uploads"),
+    APP_ADMIN_PASSWORD: "NoInicializarAunqueExistaClave123",
+  };
+  delete env.APP_REQUIRE_EXISTING_DB;
+  delete env.APP_ALLOW_NEW_DB;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `await import(${JSON.stringify(new URL("../../src/db.js", import.meta.url).href)})`,
+    ],
+    { encoding: "utf8", env },
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Falta la base de producción existente/);
+  await assert.rejects(fs.stat(missing), /ENOENT/);
+});

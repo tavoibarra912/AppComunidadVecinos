@@ -207,13 +207,20 @@ test("delegación propia y revocación, aviso de acumulación y peso del delegan
     detail.meetingVote.channels.map(({ channel, weight }) => ({ channel, weight })),
     [{ channel: "proxy", weight: 35 }],
   );
-  assert.equal((await admin(url, "DELETE")).status, 200);
+  // Con votos emitidos la reunión se conserva: no se puede borrar el escrutinio.
+  const proxiesBefore = db
+    .prepare("SELECT COUNT(*) AS n FROM meeting_vote_proxies WHERE postId=?")
+    .get(meeting.id).n;
+  const channelsBefore = db
+    .prepare("SELECT COUNT(*) AS n FROM meeting_ballot_channel WHERE postId=?")
+    .get(meeting.id).n;
+  assert.equal((await admin(url, "DELETE")).status, 409);
   assert.equal(
     db.prepare("SELECT COUNT(*) AS n FROM meeting_vote_proxies WHERE postId=?").get(meeting.id).n,
-    0,
+    proxiesBefore,
   );
   assert.equal(
     db.prepare("SELECT COUNT(*) AS n FROM meeting_ballot_channel WHERE postId=?").get(meeting.id).n,
-    0,
+    channelsBefore,
   );
 });

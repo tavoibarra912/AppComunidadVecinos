@@ -7,38 +7,19 @@ import { providers, seal, unseal, smtpTransport } from "./delivery-providers.js"
 import { recordAudit } from "./audit.js";
 import { getSettings } from "./db.js";
 import { brandOf } from "./branding.js";
+import { publicAppUrl } from "./public-url.js";
+import { revokeInvitationsForUser } from "./invitations.js";
 
 const digest = (value) => crypto.createHash("sha256").update(value).digest("hex");
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export const RECOVERY_MESSAGE =
   "Si existe una cuenta activa con ese email, se enviarán instrucciones para recuperar la contraseña. Revisa también la carpeta de correo no deseado.";
 export function recoveryUrl() {
-  const configured =
-    process.env.APP_PUBLIC_URL ||
-    (process.env.NODE_ENV !== "production"
-      ? `http://localhost:${process.env.PORT || 3000}`
-      : undefined);
-  let url;
   try {
-    url = new URL(configured);
+    return publicAppUrl();
   } catch {
     throw fail("Configura APP_PUBLIC_URL para habilitar la recuperación de contraseña.", 503);
   }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.pathname !== "/" ||
-    (url.protocol !== "https:" &&
-      !(process.env.NODE_ENV !== "production" && local && url.protocol === "http:"))
-  )
-    throw fail(
-      "APP_PUBLIC_URL debe ser el origen HTTPS de la aplicación (HTTP solo en localhost de desarrollo).",
-      503,
-    );
-  return url;
 }
 export function requestRecovery(email, req) {
   if (!validEmail(email)) throw fail("Indica una dirección de email válida.");
@@ -75,18 +56,21 @@ export function requestRecovery(email, req) {
     .prepare("SELECT requestedAt FROM password_recovery_requests WHERE emailHash=?")
     .get(emailHash);
   if (recent && now - recent.requestedAt < 60000) return { mensaje: RECOVERY_MESSAGE };
-  const token = crypto.randomBytes(32).toString("hex"),
-    tokenHash = digest(token);
-  url.hash = `reset-password=${token}`;
   // Never wait for SMTP in the public request, including for unknown accounts.
-  const payload = seal(JSON.stringify({ to: address, url: url.href }));
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare(
       "INSERT INTO password_recovery_requests VALUES (?,?) ON CONFLICT(emailHash) DO UPDATE SET requestedAt=excluded.requestedAt",
     ).run(emailHash, now);
-    const user = db.prepare("SELECT id FROM users WHERE LOWER(email)=? AND activo=1").get(address);
-    if (user) {
+    // Si el email no es único, cada cuenta recibe su propio enlace: el token
+    // identifica una sola cuenta y no se elige una al azar.
+    const users = db.prepare("SELECT id FROM users WHERE LOWER(email)=? AND activo=1").all(address);
+    for (const user of users) {
+      const token = crypto.randomBytes(32).toString("hex");
+      const tokenHash = digest(token);
+      const link = new URL(url.href);
+      link.hash = `reset-password=${token}`;
+      const payload = seal(JSON.stringify({ to: address, url: link.href }));
       db.prepare("UPDATE users SET resetToken=?,resetTokenExpira=? WHERE id=?").run(
         tokenHash,
         new Date(now + 30 * 60000).toISOString(),
@@ -119,6 +103,11 @@ export function resetRecoveredPassword(token, password, req) {
       throw fail("El enlace de recuperación no es válido o ha caducado. Solicita uno nuevo.");
     setPassword(user.id, password);
     db.prepare("DELETE FROM password_recovery_mail WHERE userId=?").run(user.id);
+    // La cuenta ya tiene contraseña: una invitación pendiente dejaría un enlace vivo.
+    revokeInvitationsForUser(
+      user.id,
+      "La persona restableció su contraseña por recuperación.",
+    );
     recordAudit({
       action: "password-recovery.completed",
       resourceType: "user",

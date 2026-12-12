@@ -218,6 +218,80 @@ CREATE INDEX IF NOT EXISTS privacy_notice_acceptances_version
     state TEXT NOT NULL DEFAULT 'pending', createdAt INTEGER NOT NULL
   );
 
+  -- Registro abierto: la cuenta nace inactiva y solo se activa al confirmar el
+  -- email. El token se guarda hasheado y la cola evita esperar al SMTP en la
+  -- petición pública.
+  CREATE TABLE IF NOT EXISTS signup_verifications (
+    id TEXT PRIMARY KEY, userId TEXT NOT NULL, tokenHash TEXT NOT NULL,
+    email TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending'
+      CHECK(state IN ('pending','used','expired')),
+    mailState TEXT NOT NULL DEFAULT 'pending'
+      CHECK(mailState IN ('pending','sending','sent','failed')),
+    payload TEXT NOT NULL DEFAULT '', expiresAt INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL, sentAt TEXT NOT NULL DEFAULT '',
+    usedAt TEXT NOT NULL DEFAULT ''
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS signup_verifications_token
+    ON signup_verifications(tokenHash);
+  CREATE INDEX IF NOT EXISTS signup_verifications_user
+    ON signup_verifications(userId, createdAt);
+
+  -- Invitaciones de activación: el token solo se guarda hasheado (SHA-256).
+  -- No hay contraseñas: la persona define la suya al activar la cuenta.
+  CREATE TABLE IF NOT EXISTS user_invitations (
+    id TEXT PRIMARY KEY,
+    userId TEXT NOT NULL,
+    ownerId TEXT NOT NULL DEFAULT '',
+    tenantId TEXT NOT NULL DEFAULT '',
+    tokenHash TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    channels TEXT NOT NULL DEFAULT '[]',
+    phoneRequired INTEGER NOT NULL DEFAULT 0,
+    -- Requisitos elegidos al invitar: dirección, localidad y aviso de privacidad.
+    requirements TEXT NOT NULL DEFAULT '{}',
+    communityId TEXT NOT NULL DEFAULT '',
+    batchId TEXT NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'pending'
+      CHECK(state IN ('pending','sending','sent','used','expired','revoked','failed')),
+    expiresAt INTEGER NOT NULL,
+    createdAt TEXT NOT NULL,
+    createdBy TEXT NOT NULL DEFAULT '',
+    sentAt TEXT NOT NULL DEFAULT '',
+    usedAt TEXT NOT NULL DEFAULT '',
+    revokedAt TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT ''
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS user_invitations_token ON user_invitations(tokenHash);
+  CREATE INDEX IF NOT EXISTS user_invitations_user ON user_invitations(userId, createdAt);
+  CREATE INDEX IF NOT EXISTS user_invitations_owner ON user_invitations(ownerId);
+  CREATE INDEX IF NOT EXISTS user_invitations_tenant ON user_invitations(tenantId);
+  -- Un solo token vigente por cuenta. Los estados finales conservan su hash,
+  -- que sigue siendo único, pero dejan de bloquear un reenvío.
+  CREATE UNIQUE INDEX IF NOT EXISTS user_invitations_active_user ON user_invitations(userId)
+    WHERE state IN ('pending','sending','sent');
+  CREATE TABLE IF NOT EXISTS user_invitation_mail (
+    id TEXT PRIMARY KEY,
+    invitationId TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending',
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS user_invitation_mail_state ON user_invitation_mail(state, createdAt);
+
+  -- Vista previa de importaciones masivas. El contenido se borra al confirmar
+  -- o al caducar la vista previa; nunca guarda tokens ni contraseñas.
+  CREATE TABLE IF NOT EXISTS user_import_batches (
+    id TEXT PRIMARY KEY,
+    createdBy TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'preview',
+    data TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '{}'
+  );
+  CREATE INDEX IF NOT EXISTS user_import_batches_owner ON user_import_batches(createdBy, createdAt);
+
 CREATE TABLE IF NOT EXISTS service_bills (
     id TEXT PRIMARY KEY, communityId TEXT NOT NULL, service TEXT NOT NULL,
     supplier TEXT NOT NULL DEFAULT '', invoiceNumber TEXT NOT NULL DEFAULT '',
@@ -243,9 +317,12 @@ CREATE TABLE IF NOT EXISTS contact_verification_challenges (
   createdAt INTEGER NOT NULL,
   expiresAt INTEGER NOT NULL,
   confirmed INTEGER NOT NULL DEFAULT 0,
-  attempts INTEGER NOT NULL DEFAULT 0
+  attempts INTEGER NOT NULL DEFAULT 0,
+  userId TEXT NOT NULL DEFAULT '',
+  confirmedAt INTEGER NOT NULL DEFAULT 0,
+  consumedAt INTEGER NOT NULL DEFAULT 0,
+  invitationId TEXT NOT NULL DEFAULT ''
 );
-
 CREATE TABLE IF NOT EXISTS meeting_notice_snapshots (
   postId TEXT PRIMARY KEY REFERENCES communication_posts(id) ON DELETE CASCADE,
   data TEXT NOT NULL
@@ -346,6 +423,7 @@ CREATE TABLE IF NOT EXISTS meeting_election_elections (
   censusAt TEXT NOT NULL, weightUnit TEXT NOT NULL CHECK(weightUnit IN ('account','coefficient')),
   status TEXT NOT NULL CHECK(status IN ('nominations','voting','runoff_pending','closed')),
   round INTEGER NOT NULL CHECK(round BETWEEN 1 AND 2),
+  manualClose INTEGER NOT NULL DEFAULT 0,
   result TEXT, createdAt TEXT NOT NULL, closedAt TEXT,
   UNIQUE(postId, roleId),
   CHECK(termStart < termEnd AND (method <> 'absolute' OR seats = 1))

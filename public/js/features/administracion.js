@@ -5,6 +5,7 @@ import {
   refreshState,
   hasPermission,
   requirePermission,
+  getCurrentUserRole,
   DEFAULT_TENANT_AUTHORIZATIONS,
 } from "../state.js";
 import {
@@ -23,15 +24,28 @@ import { acceptanceOriginLabel } from "../privacy-acceptance.js";
 import { createExportDropdown } from "../export-client.js";
 import { textosDe } from "../textos-envio.js";
 import { renderAudit } from "./audit.js";
+import { renderInvitations } from "./invitations.js";
 import { renderProvidersPanel } from "./communication.js";
 import { applyBrand, applyPublicSettings, effectiveBrand, readInjectedBrand } from "../brand.js";
 import { PERMISOS_CATALOGO } from "../permissions-catalog.js";
 const ADMIN_TABS = {
-  usuarios: "admin:users",
-  roles: "admin:roles",
-  settings: "admin:settings",
-  auditoria: "audit:read",
+  usuarios: ["admin:users", "user:invite"],
+  roles: ["admin:roles"],
+  settings: ["admin:settings"],
+  auditoria: ["audit:read"],
 };
+
+// Invitaciones vive dentro de Usuarios: quien solo tiene user:invite no debe
+// ver las cuentas ni el panel de privacidad.
+function conPermisoUsersTab(tab) {
+  if (tab === "invitaciones")
+    return hasPermission("user:invite") || hasPermission("admin:users");
+  return hasPermission("admin:users");
+}
+
+function defaultUsersTab() {
+  return hasPermission("admin:users") ? "cuentas" : "invitaciones";
+}
 
 // ==========================================
 // PANTALLA ADMINISTRACIÓN: Usuarios / Roles / Configuración
@@ -56,7 +70,7 @@ function puedeConfigurarComunidades() {
 
 export function puedeAdministrar() {
   return (
-    Object.values(ADMIN_TABS).some((p) => hasPermission(p)) ||
+    Object.keys(ADMIN_TABS).some(conPermisoTab) ||
     hasPermission("admin:providers") ||
     hasPermission("admin:branding") ||
     puedeConfigurarComunidades()
@@ -66,7 +80,7 @@ export function puedeAdministrar() {
 // Cada sección de Configuración conserva su permiso y alcance propios.
 function conPermisoTab(tab) {
   return (
-    hasPermission(ADMIN_TABS[tab]) ||
+    ADMIN_TABS[tab].some((permission) => hasPermission(permission)) ||
     (tab === "settings" &&
       (hasPermission("admin:providers") ||
         hasPermission("admin:branding") ||
@@ -85,7 +99,10 @@ function switchAdminTab(tab) {
   document.querySelectorAll("#administracion [data-admin-pane]").forEach((pane) => {
     pane.hidden = pane.dataset.adminPane !== tab;
   });
-  if (tab === "usuarios") renderUsers();
+  if (tab === "usuarios") {
+    if (!conPermisoUsersTab(usersTab)) usersTab = defaultUsersTab();
+    switchUsersTab(usersTab);
+  }
   if (tab === "roles") renderRoles();
   if (tab === "settings") prepararSettings();
   if (tab === "auditoria") renderAudit();
@@ -97,7 +114,7 @@ document.querySelectorAll("#administracion [data-admin-tab]").forEach((btn) => {
 
 // ---------- Sub-tabs de Usuarios ----------
 function switchUsersTab(tab) {
-  if (tab === "privacidad" && !hasPermission("admin:users")) return;
+  if (!conPermisoUsersTab(tab)) tab = defaultUsersTab();
   usersTab = tab;
   document.querySelectorAll("#administracion [data-users-tab]").forEach((btn) => {
     const active = btn.dataset.usersTab === tab;
@@ -107,6 +124,8 @@ function switchUsersTab(tab) {
   document.querySelectorAll("#administracion [data-users-pane]").forEach((pane) => {
     pane.hidden = pane.dataset.usersPane !== tab;
   });
+  if (tab === "cuentas") renderUsers();
+  if (tab === "invitaciones") renderInvitations();
   if (tab === "privacidad") void renderPrivacyPanel();
 }
 
@@ -238,7 +257,7 @@ window.addEventListener("admin:goto-proveedores", () => {
 
 // ---------- Usuarios ----------
 function renderUsers() {
-  if (!puedeAdministrar()) return;
+  if (!hasPermission("admin:users")) return;
   if (!userTable) {
     userTable = createDataTable({
       addButton: document.querySelector("#new-user"),
@@ -321,6 +340,9 @@ function renderUsers() {
           render: (u) => {
             const wrap = document.createElement("div");
             wrap.className = "row-actions";
+            // Las cuentas de superadministrador solo las gestiona otra cuenta
+            // de superadministrador; el servidor lo comprueba igualmente.
+            if (u.rol === "super_admin" && getCurrentUserRole() !== "super_admin") return wrap;
             const btnEdit = iconBtn("btn-edit", "Editar", `Editar ${u.usuario}`, ICON_EDIT);
             btnEdit.addEventListener("click", () => openUserEditor(u.id));
             const btnDelete = iconBtn(
@@ -1077,14 +1099,19 @@ makeSelectSearchable(userLinkedTenantSelect, "Buscar inquilino…");
 
 function openUserEditor(id = null) {
   if (!requirePermission("admin:users")) return;
+  const puedeSuper = getCurrentUserRole() === "super_admin";
   editingUserId = id;
   userForm.reset();
   userError.textContent = "";
-  const roles = state.roles;
+  const roles = state.roles.filter((r) => puedeSuper || r.nombre !== "super_admin");
   const rolSelect = userForm.elements.rol;
   rolSelect.replaceChildren();
   roles.forEach((r) => rolSelect.add(new Option(r.nombre, r.nombre)));
   const u = state.users.find((item) => item.id === id);
+  if (u?.rol === "super_admin" && !puedeSuper) {
+    toast("Solo el superadministrador puede modificar una cuenta de superadministrador.");
+    return;
+  }
   document.querySelector("#user-dialog-title").textContent = u
     ? `Editar usuario: ${u.usuario}`
     : "Nuevo usuario";
@@ -1233,6 +1260,13 @@ userForm?.addEventListener("submit", async (event) => {
 
 async function deleteUser(id, usuario) {
   if (!requirePermission("admin:users")) return;
+  if (
+    state.users.find((user) => user.id === id)?.rol === "super_admin" &&
+    getCurrentUserRole() !== "super_admin"
+  ) {
+    toast("Solo el superadministrador puede eliminar una cuenta de superadministrador.");
+    return;
+  }
   const profiles = [
     state.owners.some((owner) => owner.userId === id) ? "propietario" : "",
     state.tenants.some((tenant) => tenant.userId === id) ? "inquilino" : "",
@@ -1453,9 +1487,12 @@ let rolesTable = null;
 
 function renderRoles() {
   if (!puedeAdministrar()) return;
+  const puedeSuper = getCurrentUserRole() === "super_admin";
+  const newRole = document.querySelector("#new-role");
+  if (newRole) newRole.hidden = !puedeSuper;
   if (!rolesTable) {
     rolesTable = createDataTable({
-      addButton: document.querySelector("#new-role"),
+      addButton: puedeSuper ? newRole : null,
       mount: document.querySelector("#roles-table"),
       searchInput: document.querySelector("#search-roles"),
       entitySingular: "rol",
@@ -1520,6 +1557,7 @@ function renderRoles() {
           render: (r) => {
             const wrap = document.createElement("div");
             wrap.className = "row-actions";
+            if (getCurrentUserRole() !== "super_admin") return wrap;
             const btnEdit = iconBtn("btn-edit", "Editar rol", `Editar rol ${r.nombre}`, ICON_EDIT);
             btnEdit.addEventListener("click", () => openRoleEditor(r.id));
             wrap.append(btnEdit);
@@ -1592,6 +1630,10 @@ function renderRolePermissions(selected = []) {
 
 function openRoleEditor(id = null) {
   if (!requirePermission("admin:roles")) return;
+  if (getCurrentUserRole() !== "super_admin") {
+    toast("Solo el superadministrador puede modificar roles.");
+    return;
+  }
   editingRoleId = id;
   const role = state.roles.find((item) => item.id === id);
   editingRoleOriginalPermissions = role ? [...role.permisos] : [];
@@ -1654,6 +1696,10 @@ roleForm?.addEventListener("submit", async (event) => {
 
 async function deleteRole(id, nombre) {
   if (!requirePermission("admin:roles")) return;
+  if (getCurrentUserRole() !== "super_admin") {
+    toast("Solo el superadministrador puede eliminar roles.");
+    return;
+  }
   if (!confirm(`¿Eliminar el rol "${nombre}"?`)) return;
   try {
     await api.deleteRole(id);
@@ -2452,9 +2498,14 @@ function renderSettings() {
   settingsForm.elements.telefonoContacto.value = s.telefonoContacto || "";
   settingsForm.elements.permitirRegistro.checked = s.permitirRegistro !== false;
   settingsForm.elements.permitirRecuperacion.checked = s.permitirRecuperacion !== false;
+  const unicos = Array.isArray(s.valoresUnicos) ? s.valoresUnicos : ["email", "dni", "usuario"];
+  settingsForm.elements.valorUnicoEmail.checked = unicos.includes("email");
+  settingsForm.elements.valorUnicoDni.checked = unicos.includes("dni");
+  settingsForm.elements.valorUnicoUsuario.checked = unicos.includes("usuario");
   settingsForm.elements.duracionSesionHoras.value = s.duracionSesionHoras ?? 8;
   settingsForm.elements.otpExpiraMinutos.value = s.otpExpiraMinutos ?? 10;
   settingsForm.elements.otpReenvioSegundos.value = s.otpReenvioSegundos ?? 60;
+  settingsForm.elements.invitacionExpiraHoras.value = s.invitacionExpiraHoras ?? 72;
   settingsForm.elements.notificacionesEmail.checked = s.notificacionesEmail !== false;
   settingsForm.elements.avisosCambiosEmail.value = s.avisosCambiosEmail || "";
   settingsForm.elements.avisosCambiosPropietarios.checked = s.avisosCambiosPropietarios !== false;
@@ -2482,6 +2533,8 @@ function renderSettings() {
   settingsForm.elements.serviceEmail.checked = s.serviceEmail === true;
   settingsForm.elements.documentosMaxSizeMb.value = s.documentosMaxSizeMb ?? 15;
   settingsForm.elements.documentosMaxArchivos.value = s.documentosMaxArchivos ?? 20;
+  settingsForm.elements.retencionArchivosBorradoMeses.value =
+    s.retencionArchivosBorradoMeses ?? 72;
   const tipos = Array.isArray(s.documentosTiposPermitidos)
     ? s.documentosTiposPermitidos
     : TIPOS_DOCUMENTO;
@@ -2610,9 +2663,22 @@ settingsForm?.addEventListener("submit", async (event) => {
         telefonoContacto: settingsForm.elements.telefonoContacto.value.trim(),
         permitirRegistro: settingsForm.elements.permitirRegistro.checked,
         permitirRecuperacion: settingsForm.elements.permitirRecuperacion.checked,
+        valoresUnicos: [
+          ["email", settingsForm.elements.valorUnicoEmail.checked],
+          ["dni", settingsForm.elements.valorUnicoDni.checked],
+          ["usuario", settingsForm.elements.valorUnicoUsuario.checked],
+        ]
+          .filter(([, checked]) => checked)
+          .map(([field]) => field),
         duracionSesionHoras: numericValue(settingsForm.elements.duracionSesionHoras, 8, 1, 720),
         otpExpiraMinutos: numericValue(settingsForm.elements.otpExpiraMinutos, 10, 1, 60),
         otpReenvioSegundos: numericValue(settingsForm.elements.otpReenvioSegundos, 60, 10, 600),
+        invitacionExpiraHoras: numericValue(
+          settingsForm.elements.invitacionExpiraHoras,
+          72,
+          1,
+          720,
+        ),
         textos: [...settingsForm.querySelectorAll("[data-texto]")].reduce((acc, el) => {
           acc[el.dataset.texto] = el.value;
           return acc;
@@ -2644,6 +2710,12 @@ settingsForm?.addEventListener("submit", async (event) => {
         tenantAuthorizations: tenantAuthorizationsPayload(),
         documentosMaxSizeMb: numericValue(settingsForm.elements.documentosMaxSizeMb, 15, 1, 50),
         documentosMaxArchivos: numericValue(settingsForm.elements.documentosMaxArchivos, 20, 1, 50),
+        retencionArchivosBorradoMeses: numericValue(
+          settingsForm.elements.retencionArchivosBorradoMeses,
+          72,
+          12,
+          120,
+        ),
         documentosTiposPermitidos: [
           ...settingsForm.querySelectorAll('input[name="documentosTiposPermitidos"]:checked'),
         ].map((checkbox) => checkbox.value),
@@ -2690,10 +2762,13 @@ export function renderAdministracion() {
   document.querySelectorAll("#administracion [data-admin-pane]").forEach((pane) => {
     pane.hidden = !conPermisoTab(pane.dataset.adminPane);
   });
+  document.querySelectorAll("#administracion [data-users-tab]").forEach((button) => {
+    button.hidden = !conPermisoUsersTab(button.dataset.usersTab);
+  });
   if (!visible) return;
   if (!conPermisoTab(adminTabActual))
     adminTabActual = Object.keys(ADMIN_TABS).find(conPermisoTab) || "usuarios";
-  if (usersTab === "privacidad" && !hasPermission("admin:users")) usersTab = "cuentas";
+  if (!conPermisoUsersTab(usersTab)) usersTab = defaultUsersTab();
   switchUsersTab(usersTab);
   switchAdminTab(adminTabActual);
 }

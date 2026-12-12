@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { toast, makeSelectSearchable, showValidationErrors } from "../utils.js";
 import { createRichText } from "../rich-text.js";
+import { coefficientCensus, coefficientCensusText } from "../coefficient-census.js";
 
 export function buildServiceEditor(ctx, service, ui) {
   const {
@@ -264,6 +265,15 @@ export function buildServiceEditor(ctx, service, ui) {
     method,
     "Coeficiente: proporcional a la participación. Lecturas: solo consumo. Mixto: parte fija por coeficiente y variable por consumo. Manual: importes por inmueble.",
   );
+  const census = coefficientCensus(ctx.data.properties || []);
+  const censusWarning = el("p", "", "fee-warning");
+  censusWarning.textContent = `${coefficientCensusText(census)}. La emisión por coeficiente quedará bloqueada hasta que los coeficientes sumen 100 %.`;
+  split.append(censusWarning);
+  const syncCensusWarning = () => {
+    censusWarning.hidden = census.complete || !["coefficient", "mixed"].includes(method.value);
+  };
+  method.addEventListener("change", syncCensusWarning);
+  syncCensusWarning();
   const billing = field(
     split,
     "Modo de facturación *",
@@ -523,6 +533,7 @@ export function buildServiceEditor(ctx, service, ui) {
           "fee-field-hint",
         ),
       );
+      card.append(title);
       const previous = field(card, "Lectura anterior (m³) *", "text", value.previous);
       previous.inputMode = "decimal";
       previous.maxLength = 12;
@@ -562,7 +573,8 @@ export function buildServiceEditor(ctx, service, ui) {
       card.append(consumption);
 
       const photos = el("div", undefined, "fee-reading-photos");
-      photos.append(
+      const photosHeader = el("div", undefined, "fee-photos-header");
+      photosHeader.append(
         el("span", "Fotos del contador (opcional)", "fee-field-label"),
         el(
           "span",
@@ -570,33 +582,48 @@ export function buildServiceEditor(ctx, service, ui) {
           "fee-field-hint",
         ),
       );
+      photos.append(photosHeader);
+
       const existingPhotos = (service?.attachments || []).filter(
         (attachment) => attachment.kind === "reading" && attachment.propertyId === property.id,
       );
-      for (const photo of existingPhotos) {
-        const row = el("div", undefined, "fee-proof");
-        const link = el("a", photo.fileName);
-        link.href = `/api/fees/service-attachments/${encodeURIComponent(photo.id)}/download`;
-        link.download = photo.fileName;
-        row.append(link);
-        row.append(
-          button("Quitar", async () => {
-            await api.fees(`/service-attachments/${encodeURIComponent(photo.id)}`, "DELETE");
-            service.attachments = (service.attachments || []).filter(
-              (item) => item.id !== photo.id,
-            );
-            renderReadings();
-            toast("Foto del contador eliminada.");
-          }),
-        );
-        photos.append(row);
+      if (existingPhotos.length > 0) {
+        const existingSection = el("div", undefined, "fee-photos-existing");
+        existingSection.append(el("h4", "Fotos guardadas", "fee-photos-subtitle"));
+        for (const photo of existingPhotos) {
+          const row = el("div", undefined, "fee-proof");
+          const link = el("a", photo.fileName);
+          link.href = `/api/fees/service-attachments/${encodeURIComponent(photo.id)}/download`;
+          link.download = photo.fileName;
+          row.append(link);
+          row.append(
+            iconButton(
+              `Quitar ${photo.fileName}`,
+              async () => {
+                await api.fees(`/service-attachments/${encodeURIComponent(photo.id)}`, "DELETE");
+                service.attachments = (service.attachments || []).filter(
+                  (item) => item.id !== photo.id,
+                );
+                renderReadings();
+                toast("Foto del contador eliminada.");
+              },
+              "delete",
+              "trash",
+            ),
+          );
+          existingSection.append(row);
+        }
+        photos.append(existingSection);
       }
+
+      const uploadSection = el("div", undefined, "fee-photos-upload");
+      uploadSection.append(el("h4", "Agregar fotos nuevas", "fee-photos-subtitle"));
       const fileInput = document.createElement("input");
       fileInput.type = "file";
       fileInput.accept = "image/png,image/jpeg,image/webp";
       fileInput.multiple = true;
       fileInput.id = `service-reading-photos-${property.id}`;
-      const fileLabel = el("label", undefined, "fee-field");
+      const fileLabel = el("label", undefined, "fee-field fee-photos-dropzone");
       const fileCaption = el("span", "Agregar fotos", "fee-field-label");
       fileCaption.htmlFor = fileInput.id;
       fileLabel.append(fileCaption, fileInput);
@@ -645,7 +672,8 @@ export function buildServiceEditor(ctx, service, ui) {
         renderPending();
         dirty = true;
       });
-      photos.append(fileLabel, pendingList);
+      uploadSection.append(fileLabel, pendingList);
+      photos.append(uploadSection);
       card.append(photos);
 
       readingsBox.append(card);
@@ -669,9 +697,18 @@ export function buildServiceEditor(ctx, service, ui) {
 
   const footer = el("div", undefined, "fee-editor-footer");
   const footerSummary = el("p", undefined, "fee-editor-summary");
-  const save = button(editing ? "Guardar cambios" : "Crear servicio", saveDraft, true);
-  const back = button("Volver a servicios", requestClose);
-  const footerActions = el("div", undefined, "fee-row-actions");
+  const save = iconButton(
+    editing ? "Guardar cambios" : "Crear servicio",
+    saveDraft,
+    "save",
+    "disk",
+    true,
+  );
+  save.classList.add("btn-lg");
+  save.dataset.feeDefaultAction = "";
+  const back = iconButton("Volver a servicios", requestClose, "cancel", "close");
+  back.classList.add("btn-lg");
+  const footerActions = el("div", undefined, "fee-service-actions");
   footerActions.append(back, save);
   footer.append(footerSummary, footerActions);
   form.append(footer);

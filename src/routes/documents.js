@@ -482,9 +482,13 @@ router.delete("/folders/:id", (req, res, next) => {
       )
       .get(row.entityType, row.entityId, ...folderIds).total;
     const confirmed = req.query.confirm === "1" || req.body?.confirm === true;
-    if (!confirmed)
+    const hasNestedFolders = folderIds.length > 1;
+    if (!confirmed && (documentCount > 0 || hasNestedFolders))
       return res.status(409).json({
-        error: "La carpeta contiene elementos. Confirma el borrado en cascada.",
+        error:
+          hasNestedFolders && documentCount === 0
+            ? "La carpeta contiene subcarpetas. Confirma el borrado en cascada."
+            : "La carpeta contiene elementos. Confirma el borrado en cascada.",
         requiresConfirmation: true,
         counts: { folders: folderIds.length, documents: documentCount },
       });
@@ -647,8 +651,8 @@ router.delete("/:id", (req, res) => {
     return deny(res, "No tienes permiso para eliminar documentos de este registro.");
   if (!taxPermission && !allowed(req.user, permissionFor("delete"), row.entityId))
     return deny(res, "No tienes permiso para eliminar documentos.");
-  removeStoredFiles([row.storedName]);
   db.prepare("DELETE FROM documents WHERE id=?").run(row.id);
+  removeStoredFiles([row.storedName]);
   res.json({ ok: true });
 });
 

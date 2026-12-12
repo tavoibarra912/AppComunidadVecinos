@@ -86,9 +86,11 @@ export function getLocationById(id) {
 class TerritoryControl {
   constructor(formEl) {
     this.form = formEl || null;
-    this.city = this.form?.elements?.city || null;
-    this.province = this.form?.elements?.province || null;
-    this.cp = this.form?.elements?.postalCode || null;
+    // Los formularios de administración usan los nombres canónicos; la
+    // activación de invitaciones conserva sus nombres en castellano.
+    this.city = this.form?.elements?.city || this.form?.elements?.localidad || null;
+    this.province = this.form?.elements?.province || this.form?.elements?.provincia || null;
+    this.cp = this.form?.elements?.postalCode || this.form?.elements?.codigoPostal || null;
     this.ready = false;
     this.filteredProvince = "";
   }

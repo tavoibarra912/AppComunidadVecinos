@@ -89,7 +89,7 @@ function fixture(existingSession) {
   Object.assign(
     w,
     vm.runInContext(
-      `(()=>{${source("features/auth.js")}\nreturn {showLoginView,hideLoginScreen,showRecoveryFromLink};})()`,
+      `(()=>{${source("features/auth.js")}\nreturn {showLoginView,hideLoginScreen,showRecoveryFromLink,showActivationFromLink,showVerificationFromLink};})()`,
       context,
     ),
   );

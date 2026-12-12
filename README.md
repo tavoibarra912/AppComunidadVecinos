@@ -8,6 +8,12 @@ Aplicación web para la gestión de comunidades de vecinos, propietarios/asociad
 - **Frontend**: vanilla JavaScript en módulos ES (sin build step), servido por el propio backend. Persistencia íntegra en base de datos — ya no se usa `localStorage`.
 - **Datos demo**: fuera de producción, el arranque llama a `seedIfEmpty()` y `seedDemoFees()` y carga censo y cuotas de ejemplo **solo si faltan**; `APP_DEMO_DATA=false` lo desactiva también en local y una base que arrancó en producción nunca recibe demo. Los cambios persisten entre reinicios.
 
+## Documentación para agentes de AI
+
+- Reglas permanentes: [AGENTS.md](AGENTS.md)
+- Grafo de conocimiento y skills: [docs/graphify.md](docs/graphify.md)
+- Skills canónicas: `.agents/skills/`
+
 ## Cuotas ordinarias
 
 La gestión está en el menú **Cuotas**, con selector de comunidad y permisos por
@@ -19,8 +25,11 @@ entre la gestión de comunidades y sus cuotas personales.
 1. En «Configuración y acuerdos», guardar el importe anual aprobado, periodicidad,
    primer día del mes de aplicación, vencimiento (día 1–28), criterio de reparto y
    referencia al acuerdo. Cada cambio crea una versión y no altera recibos emitidos.
-2. Elegir reparto por coeficientes (deben sumar exactamente 100 %, hasta cuatro
-   decimales) o importes anuales aprobados por inmueble (deben sumar el total anual).
+2. Elegir reparto por coeficientes o importes anuales aprobados por inmueble (deben
+   sumar el total anual). El censo se puede guardar incompleto y por partes: se
+   rechaza una suma mayor a 100 % (tolerancia 0,01 % de redondeo), pero la emisión
+   por coeficiente —cuotas, derramas, servicios y votaciones— queda bloqueada hasta
+   que la suma sea exactamente 100 %.
 3. En «Emitir cuotas», seleccionar el mes inicial, revisar importes y avisos y
    confirmar. Los redondeos cuadran por periodo y por ciclo anual; no se duplican
    cargos por copropiedad, ni se permiten periodos solapados o vistas previas obsoletas.
@@ -146,6 +155,11 @@ Un conflicto invalida el plan sin aplicar cambios. Los archivos eliminados se re
 del disco después del commit. No se generan recordatorios automáticos para perfiles o inmuebles
 borrados. Los endpoints de borrado normal conservan sus restricciones anteriores.
 
+La copia del borrado avanzado se conserva entre 12 y 120 meses; por defecto, 72
+(6 años). No hay conservación indefinida. La app purga a diario los archivos
+vencidos: el archivo, sus documentos y carpetas, publicaciones y adjuntos.
+`scripts/purge-archives.mjs` permite simular la purga (`dryRun`) o aplicarla.
+
 API: `GET /api/:collection/:id/cascade-preview` evalúa dependencias;
 `POST` en la misma ruta revisa el plan sin ejecutarlo;
 `DELETE /api/:collection/:id?cascade=true` ejecuta con las confirmaciones.
@@ -164,6 +178,10 @@ Abrir el listado no marca automáticamente cada publicación como leída. Las le
 se conservan frente a respuestas atrasadas y el contador se reinicia al cambiar de cuenta.
 
 ### Juntas y asambleas
+
+Una reunión es **junta** o **informativa**. La junta exige convocatoria formal con
+orden del día; la informativa no la admite. El tipo queda bloqueado cuando la
+convocatoria ya se distribuyó.
 
 En **Comunicaciones → Nueva publicación → Reunión**, la opción de convocatoria
 formal añade el tipo de junta, una plantilla editable de orden del día, la segunda
@@ -458,6 +476,10 @@ Los roles y sus permisos se comparten entre backend y frontend:
 - Usuario: permisos limitados a sus perfiles de propietario o inquilino.
 - Roles personalizados: se aplican los permisos configurados, sin cambiar de identidad desde la interfaz.
 
+Solo el superadministrador puede asignar o cambiar el rol `super_admin` y crear,
+editar o borrar roles. Tener `admin:users` o `admin:roles` no concede esa
+capacidad.
+
 Administración permite asignar una contraseña al crear o editar un usuario.
 Nunca devuelve hashes ni tokens de recuperación. No se puede borrar, desactivar
 ni quitar el rol al último superadministrador activo.
@@ -480,6 +502,20 @@ En desarrollo no hace falta configurar el origen: el enlace se construye con
 `http://localhost:` + `PORT`. En producción hay que definir `APP_PUBLIC_URL` con
 el origen HTTPS de la aplicación (por ejemplo, `https://vecinos.example.org`).
 Nunca se usa el encabezado Host para construir enlaces.
+
+### Alta de cuentas e invitaciones
+
+El registro responde igual exista o no el email o el usuario. La cuenta nace
+inactiva y solo se activa al verificar el email. La invitación muestra el email y
+el teléfono enmascarados hasta que se introduce el código.
+
+Las invitaciones caducan según la configuración (72 horas por defecto). Reenviar
+revoca el enlace anterior y aplica 60 segundos de espera y un máximo de 10
+reenvíos diarios por cuenta.
+
+Solo se ofrecen email, SMS y WhatsApp habilitados y con configuración completa en
+Administración → Configuración → Proveedores de comunicación. WhatsApp exige una
+plantilla aprobada. La activación siempre verifica el email.
 
 ### Derecho de supresión (RGPD)
 
@@ -680,10 +716,12 @@ no visibles. Las respuestas no se almacenan en caché.
 - Contacto guardado sin exigir un proveedor de verificación todavía no configurado.
 - Expediente documental (DNI, recibo bancario, escritura) con comprobaciones de formato y revisión administrativa manual, botones de documento de prueba, aprobación/rechazo administrativo y buzones de notificación.
 - IBAN con validación MOD-97, moneda de cuotas, dirección con catálogo territorial.
+- **Membresías en varias comunidades**: una persona tiene un único DNI y puede tener una membresía por comunidad, con rol, estado, fecha de alta y fecha de baja. Se editan en la pestaña **Comunidad**. No cambian los permisos de acceso por sí solas.
 
 ### Inmuebles
 
 - CRUD completo por comunidad con propietario, tipo, identificador, datos catastrales opcionales, estado de recibos e inquilino vinculado.
+- Coeficiente de participación entre 0,0001 y 100 %, hasta cuatro decimales; obligatorio en la LPH y opcional en una asociación. Al guardar se rechaza que la suma de la comunidad supere 100 % (tolerancia de 0,01 % de redondeo). Un censo incompleto se puede guardar por partes.
 - **Finca matriz y referencia catastral**: la misma referencia dentro de una comunidad agrupa varias unidades en una sola parcela; en otra comunidad se rechaza. La referencia se normaliza y, al elegir una parcela, se completa y bloquea. Al cambiar de comunidad se limpian referencia y parcela, porque pertenecen al censo de origen.
 - Los checksums inválidos se toleran en fichas y parcelas heredadas y en la importación BASE 26, donde quedan avisados; una referencia nueva sí debe superar el control. La ficha, la tabla, la exportación y los certificados muestran la referencia y, cuando corresponde, «Unidad X de N».
 - La pestaña **Propietarios** del alta empieza con la **ocupación del inmueble**: se indica si vivirá el propietario (opción predeterminada, sin contrato y con la pestaña Inquilinos deshabilitada) u otra persona (se habilita la pestaña Inquilinos para asociar o crear su ficha). En un inmueble ya creado la pregunta no se muestra y la pestaña Inquilinos está siempre disponible.
@@ -702,7 +740,7 @@ no visibles. Las respuestas no se almacenan en caché.
 - El detalle separa publicación, participación, reunión y seguimiento. Lectura y confirmación de recepción se registran por separado. Las ediciones publicadas se versionan, vuelven a marcar el aviso como pendiente y generan avisos de actualización. El guardado detecta conflictos de edición.
 - Reuniones: lugar/videollamada HTTPS, orden del día, confirmación de invitación, asistencia real, acuerdos y tareas con responsable/vencimiento. Los adjuntos admiten PDF/JPG/PNG, hasta 10 MB por archivo y 30 archivos por publicación. Se comprueba el contenido y cada descarga requiere sesión y acceso a esa publicación.
 - En **Estatutos** se pueden configurar por comunidad los días de preaviso de cada tipo de junta. Se proponen en reuniones nuevas y pueden ajustarse antes de distribuir. La segunda convocatoria debe comenzar antes del fin previsto; su quórum solo puede registrarse a partir de la hora anunciada.
-- El acta se puede generar desde los datos de la junta, editar con formato o subir como PDF privado. **Publicar acta** habilita esa versión para destinatarios y genera un aviso. El borrado normal no elimina reuniones con actas publicadas ni convocatorias formales ya distribuidas. Para rectificar un acta, publica una versión nueva.
+- El acta se puede generar desde los datos de la junta, editar con formato o subir como PDF privado. **Publicar acta** habilita esa versión para destinatarios y genera un aviso. El borrado normal no elimina publicaciones con votos, actas publicadas ni convocatorias formales ya distribuidas. Para rectificar un acta, publica una versión nueva.
 - El alta de un acuerdo solo ofrece actas publicadas asociadas al recuento cerrado actual. Si se reabre la votación y cambia el recuento, hay que generar y publicar una versión nueva; los acuerdos, actas y resultados anteriores se conservan. Los PDF subidos manualmente quedan asociados al recuento al publicarlos: la aplicación no comprueba que ese recuento coincida con el texto del PDF.
 - Comentarios habilitables por publicación, eliminación propia y moderación administrativa. Encuestas/votaciones de una pregunta con 2–12 opciones, respuesta simple o múltiple, cierre por fecha o manual y electorado de destinatarios o propietarios/socios destinatarios según el régimen jurídico. Una respuesta inmutable por cuenta; los resultados son agregados y pueden mostrarse en vivo o al cerrar. En votaciones, la unidad de cómputo (cuenta, propietario, inmueble o coeficiente), la regla de copropiedad y la mayoría ordinaria se congelan desde el régimen jurídico de la comunidad al crear la consulta. El censo de titularidades y coeficientes LPH se conserva al publicar para que una transferencia posterior no duplique peso; el peso de cada respuesta queda guardado al votar. Las consultas antiguas sin regla conservan el cómputo por cuenta al editarlas o cerrarlas. Las votaciones ponderadas anteriores sin censo se fijan antes de su primera respuesta; si ya tienen votos, deben cerrarse y crearse de nuevo para seguir recibiendo respuestas sin mezclar repartos históricos. En las asociaciones el censo son los socios (`isMember`) y sus derechos estatutarios, aunque no tengan inmueble; no se aplican coeficientes y cada cuenta computa una sola vez aunque tenga varios registros de socio. Las encuestas informativas siguen contando una respuesta por cuenta.
 - El foro/chat vecinal moderado (#74) no está incluido: antes de implementarlo hay que concretar actores, reglas de publicación, moderación y estados.
@@ -786,7 +824,7 @@ el puerto 3000 y no lee `.env` ni usa la base, los adjuntos o las integraciones
 configuradas en el entorno habitual. En Linux, si faltan bibliotecas, instala el
 navegador con `npx playwright install --with-deps chromium`. El workflow
 **QA en navegador** ejecuta `npm run test:e2e` en las PR, sin desplegar. Los
-checks de validación de GCP y Netlify ejecutan `npm test`.
+checks de validación de GCP ejecutan `npm test`.
 
 La suite comprueba el login con cuentas demo, la navegación y el alcance de cada
 perfil, cambios de sesión entre pestañas, caducidad y Atrás. También emite y
@@ -840,7 +878,7 @@ puntual, preparar una importación revisada, ejecutar `deploy/backup.sh` y
 aplicarla con la API detenida o sobre una copia; no editar a mano el `.db`
 activo.
 
-### Despliegue híbrido de coste mínimo
+### Despliegue en GCP
 
 **Estado a 16 de noviembre de 2026:** publicación temporal completa en GCP,
 `https://penarrubia.35.209.188.202.sslip.io`. Reutiliza la VM/IP y el certificado
@@ -848,19 +886,6 @@ gratuito de Let's Encrypt se renueva con el timer ya existente de MyGym.
 `sslip.io` resuelve el nombre a la IP actual sin comprar un dominio; depende
 de ese servicio DNS y, si cambia la IP, cambia también esta dirección.
 El consumo adicional puede generar tráfico facturable fuera de cuota.
-La API de Netlify rechazó la publicación de producción por créditos agotados,
-aunque el resumen de la cuenta no señalaba límites excedidos. La renovación
-indicada es el 13 de diciembre de 2026. Existe un borrador de validación protegido
-por Netlify; la URL de Netlify no está disponible para uso normal.
-
-El frontend para el híbrido se prepara con `npm run build:netlify` y su destino es
-`https://gestion-penarrubia.netlify.app` (sitio Netlify
-`60d02ac0-8740-489e-852d-b4f48342c744`). Solo `dist/` se sube a Netlify.
-El HTML inicial y `/api/*` se reenvían por HTTPS a
-`https://35.209.188.202/comunidad/`, en la VM existente `wger-server`,
-proyecto `wger-mygym`, zona `us-central1-a`. Los estáticos y DOMPurify se sirven
-desde Netlify. El HTML mantiene la marca y los ajustes actuales sin reconstruir
-la web. `APP_BACKEND_URL` permite cambiar el destino del proxy al compilar.
 
 El backend usa Node.js 24 en un contenedor independiente, con límite de 192 MB,
 0,5 CPU, logs rotados y sin puertos públicos propios. Reutiliza la red Docker,
@@ -870,12 +895,8 @@ La API y el HTML dinámico llevan `Cache-Control: no-store`.
 
 No se crean máquinas, IPs, discos, bases gestionadas, dominios ni planes de pago.
 La VM/IP existentes mantienen sus costes y el tráfico adicional puede consumir
-cuota. Netlify debe permanecer en Free y sin recarga automática: sus créditos
-son compartidos por los sitios del equipo y, al agotarlos, puede pausar las webs.
-El despliegue automático publica al actualizar la rama
-predeterminada del repositorio: cada publicación de Netlify
-consume los créditos del equipo. Una falta de créditos hace fallar la ejecución;
-no se añaden créditos ni se cambia el plan automáticamente.
+cuota. El despliegue automático publica al actualizar la rama
+predeterminada del repositorio.
 
 ### Despliegue automático con GitHub Actions
 
@@ -894,11 +915,6 @@ La rama predeterminada se consulta en el evento de GitHub; cambiar su nombre no
 requiere editar una lista fija. Las demás ramas y los tags no despliegan. Las PR
 hacia la rama predeterminada ejecutan validación, sin acceso a secretos ni publicación.
 
-- **Deploy to Netlify** (`.github/workflows/deploy-netlify.yml`): instala con
-  Node.js 24, ejecuta las pruebas, construye y empaqueta `dist/`, publica solo
-  los estáticos en el sitio Netlify configurado y espera la confirmación de
-  producción. Verifica `release.json` y el JavaScript público del sitio sin
-  consultar la API ni el HTML que se sirven desde GCP.
 - **Deploy to GCP** (`.github/workflows/deploy-gcp.yml`): instala con Node.js 24,
   ejecuta las pruebas y valida Bash; transfiere el commit exacto por SSH a
   `/home/quantum_system/comunidad/releases/<SHA>`, sin requerir un clon de Git.
@@ -909,38 +925,25 @@ hacia la rama predeterminada ejecutan validación, sin acceso a secretos ni publ
   Comprueba por HTTPS la API, el HTML y los estáticos del commit publicado.
 
 Cada workflow tiene su propia validación, artefactos, secretos, cola y resultado.
-**Ninguno espera al otro.** Si falla Netlify, GCP continúa y puede quedar en verde;
-si falla GCP, Netlify sigue intentando publicar sus estáticos. La publicación
-completa exige éxito en ambos. La web de Netlify sigue usando la API y el HTML
-de GCP, por lo que su disponibilidad funcional depende del backend aunque sus
-publicaciones sean independientes. Al ejecutarse en paralelo puede haber un
-intervalo con versiones distintas entre proveedores.
+El despliegue reinicia brevemente la API; no ofrece actualización sin interrupción.
 
-Ambos admiten _Run workflow_ sobre la rama predeterminada,
-para reintentar cada proveedor por separado. Comprobado el 16/11/2026: Netlify
-responde HTTP 403, «Account credit usage exceeded - new deploys are blocked until
-credits are added»; su dominio actual devuelve 401 por protección del borrador.
-Ese bloqueo deja en rojo solo **Deploy to Netlify**. GCP sirve la aplicación
-completa por su propia URL.
+Admite _Run workflow_ sobre la rama predeterminada
+para reintentar el despliegue por separado.
 
-Los seis secretos de Actions están configurados en el repositorio:
+Los cuatro secretos de Actions están configurados en el repositorio:
 
 - `VM_HOST`: IP pública de la VM existente.
 - `VM_USER`: `quantum_system`.
 - `VM_SSH_KEY`: clave dedicada a este despliegue, autorizada en la VM.
 - `VM_KNOWN_HOSTS`: clave pública de host comprobada contra la VM; SSH exige
   que coincida, sin aceptar claves obtenidas de la red durante el despliegue.
-- `NETLIFY_AUTH_TOKEN`: token de la cuenta conectada de Netlify.
-- `NETLIFY_SITE_ID`: `60d02ac0-8740-489e-852d-b4f48342c744`.
 
-Cada proveedor ejecuta un despliegue a la vez; GCP y Netlify pueden trabajar en
-paralelo. Se usa `queue: max` para encolar ejecuciones sin sustituir la pendiente
+Se ejecuta un despliegue a la vez. Se usa `queue: max` para encolar ejecuciones sin sustituir la pendiente
 (hasta el límite de 100 de GitHub), y no se interrumpe un despliegue en curso.
 La VM también usa un bloqueo local. Los backups e
 imágenes anteriores se conservan. Si falla el backup se reinicia la versión
 anterior; si la nueva versión no pasa salud, se informa del backup sin restaurar
 la base automáticamente, porque las migraciones pueden necesitar revisión.
-El despliegue reinicia brevemente la API; no ofrece actualización sin interrupción.
 
 No activar Functions, AI, analítica de pago o compras de créditos.
 Correo, SMS y WhatsApp conservan sus proveedores y pueden tener cargos propios.
@@ -949,8 +952,7 @@ Copiar `deploy/.env.example` a `.env` en la VM, fijar `COMUNIDAD_IMAGE` a una
 imagen local previamente construida, ajustar `APP_UID`/`APP_GID` al propietario
 de los datos (`id -u` / `id -g` en la VM) y configurar
 `APP_PUBLIC_URL` con el origen real de la web (actualmente
-`https://penarrubia.35.209.188.202.sslip.io`; al activar el híbrido,
-`https://gestion-penarrubia.netlify.app`). Este origen exacto se usa
+`https://penarrubia.35.209.188.202.sslip.io`). Este origen exacto se usa
 para validar peticiones del navegador sin confiar en `Host` ni en cabeceras
 reenviadas por Internet. `TRUST_PROXY` queda vacío en este montaje: los límites
 por IP se comparten a través del proxy; los límites por identidad se mantienen.
@@ -958,9 +960,7 @@ por IP se comparten a través del proxy; los límites por identidad se mantienen
 borrar los perfiles existentes. El entorno local conserva su comportamiento.
 
 `APP_ALLOWED_ORIGINS` admite orígenes adicionales separados por comas, validados
-con las mismas reglas estrictas que `APP_PUBLIC_URL`. En este despliegue incluye
-`https://gestion-penarrubia.netlify.app` para permitir el acceso desde Netlify
-y desde el dominio directo de GCP. No admite comodines ni URLs con rutas.
+con las mismas reglas estrictas que `APP_PUBLIC_URL`. No admite comodines ni URLs con rutas.
 
 La primera transferencia usa `node scripts/snapshot-deploy.mjs --rotate-predictable`.
 Crea una copia consistente de SQLite mediante su API de backup, copia `uploads/`
@@ -968,7 +968,7 @@ y conserva `provider-key`; ejecutar sin subidas/ediciones concurrentes para que
 los documentos correspondan a la misma copia. Solo en la copia sustituye
 contraseñas previsibles por claves aleatorias y descarta sesiones/recuperaciones.
 Los accesos nuevos quedan en `.deploy-private/snapshot-*/accesos-produccion.json`.
-Ese directorio está excluido de Git, del contenedor y de Netlify. No trasladar
+Ese directorio está excluido de Git y del contenedor. No trasladar
 manualmente el `.db` activo sin su WAL ni regenerar la clave de proveedores.
 Después del traslado, usar la web publicada como fuente de datos: la copia local
 y la remota son independientes y no se sincronizan.
@@ -978,7 +978,7 @@ la IP y `additional-servers/*.conf` a nivel HTTP. Las inclusiones se conservan
 en el repositorio canónico de MyGym; sus snippets viven solo en la VM.
 El servidor de la IP conserva `default_server` en ambos listeners para que los
 clientes que conectan a MyGym sin SNI sigan recibiendo el certificado de la IP.
-`deploy/install-gateway-route.py` prepara `/comunidad/` para Netlify y
+`deploy/install-gateway-route.py` prepara `/comunidad/` en el servidor de la IP y
 `deploy/install-standalone.py` activa el virtual host temporal después de emitir
 su certificado. Ambos guardan la configuración anterior y validan nginx antes
 de recargar. La app no depende del estado de mantenimiento de MyGym.

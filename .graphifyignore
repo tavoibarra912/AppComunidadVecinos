@@ -1,0 +1,39 @@
+# Archivos que Graphify no debe indexar (sintaxis tipo .gitignore).
+# Se aplica junto con .gitignore; --no-gitignore no lo desactiva.
+
+# Datos locales, adjuntos y evidencias: nunca se envían a un LLM.
+data/
+uploads/
+reportes/
+.freebuff/
+.audit-*/
+.deploy-private/
+test-results/
+playwright-report/
+qa-evidence/
+graphify-out/
+
+# Secretos y configuración local.
+.env
+.env.*
+!.env.example
+
+# Bases de datos y logs.
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+
+# Dependencias, cachés y artefactos de compilación.
+node_modules/
+coverage/
+*.tsbuildinfo
+package-lock.json
+skills-lock.json
+
+# Assets generados o minificados que añaden ruido al grafo.
+*.min.js
+*.min.css
+*.map

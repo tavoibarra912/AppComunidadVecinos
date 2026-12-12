@@ -101,6 +101,7 @@ function lockedFields(post) {
       : null,
     meeting: meeting
       ? {
+          kind: meeting.kind || (notice ? "junta" : "informativa"),
           location: trimmed(meeting.location || ""),
           url: trimmed(meeting.url || ""),
           agenda: trimmed(meeting.agenda || ""),

@@ -472,13 +472,6 @@ legend,
   background: #eaf4f2;
   color: var(--brand);
 }
-.privacy-acceptance-search {
-  flex: 1 1 12rem;
-  min-width: 10rem;
-}
-.privacy-acceptance-search input {
-  width: 100%;
-}
 .privacy-acceptance-export {
   margin-left: auto;
 }
@@ -563,9 +556,6 @@ legend,
 @media (max-width: 560px) {
   .privacy-acceptance-export {
     margin-left: 0;
-  }
-  .privacy-acceptance-search {
-    flex-basis: 100%;
   }
 }
 .deletion-requests {
@@ -860,6 +850,25 @@ h1 {
   background: var(--brand-dark);
 }
 
+.primary-button:disabled,
+.secondary-button:disabled,
+.danger-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.primary-button:disabled:hover {
+  background: var(--brand);
+}
+
+.secondary-button:disabled:hover {
+  background: #edf1f4;
+}
+
+.danger-button:disabled:hover {
+  background: var(--danger);
+}
+
 .secondary-button {
   background: #edf1f4;
   color: #334155;
@@ -1004,9 +1013,26 @@ td {
   color: #475569;
 }
 
-.icon-action-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+.icon-action-btn:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow: 0 5px 12px rgba(15, 23, 42, 0.14);
+}
+
+.icon-action-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-action-btn,
+  .icon-button {
+    transition: none;
+  }
+
+  .icon-action-btn:hover:not(:disabled),
+  .icon-action-btn:active:not(:disabled),
+  .icon-button:hover {
+    transform: none;
+  }
 }
 
 .icon-action-btn.btn-info {
@@ -6213,31 +6239,6 @@ select {
   margin-left: auto;
 }
 
-/* Moneda y atajo de cuotas en la misma fila, con el atajo a la derecha. */
-.owner-banking-currency {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 20px;
-}
-
-.owner-banking-currency > label {
-  flex: 0 1 260px;
-  min-width: 200px;
-}
-
-.owner-banking-currency .fee-shortcut {
-  flex: 1 1 320px;
-  min-width: 0;
-  margin: 0;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.owner-banking-currency .fee-shortcut-row {
-  justify-content: flex-end;
-}
-
 .community-edit-link-panel {
   display: flex;
   align-items: flex-end;
@@ -6979,6 +6980,15 @@ dialog .toast {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: transform 0.15s ease;
+}
+
+.icon-button:hover {
+  transform: scale(1.08);
+}
+
+.icon-button:active {
+  transform: scale(0.95);
 }
 
 .icon-button svg {
@@ -7511,6 +7521,167 @@ dialog.is-readonly .doc-file-actions .btn-delete {
   text-align: center;
 }
 
+/* Activación de una invitación: pasos separados y campos en dos columnas. */
+.login-screen[data-view="activar"] .login-card {
+  max-width: 580px;
+}
+
+#login-view-activar[hidden] {
+  display: none;
+}
+
+#login-view-activar {
+  display: grid;
+  gap: 2px;
+}
+
+.activation-panel {
+  margin: 0 0 14px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f8fafb;
+}
+
+.activation-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.activation-panel-head .form-section-title {
+  margin: 0;
+}
+
+.activation-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--brand, #198b84);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.activation-panel-hint {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.activation-contact {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.activation-contact:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.activation-contact-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.activation-contact-label {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.activation-contact-value {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.activation-contact-head .text-link-button {
+  margin-left: auto;
+}
+
+.activation-code-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.activation-code-row label {
+  flex: 1 1 auto;
+  margin-bottom: 0;
+}
+
+.activation-code-row .secondary-button {
+  flex: 0 0 auto;
+  height: 37px;
+}
+
+.activation-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 14px;
+  margin-top: 10px;
+}
+
+.activation-form-grid .activation-field-wide {
+  grid-column: 1 / -1;
+}
+
+/* Consentimiento de privacidad: una sola tarjeta agrupa la casilla y el enlace
+   para que se lean como una unidad, no como controles sueltos. */
+.privacy-consent {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5df;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.privacy-consent .checkbox-line {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.privacy-consent-link {
+  justify-self: start;
+  /* Alinea el enlace con el texto: 18 px de casilla + 10 px de separación. */
+  margin-left: 28px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .activation-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .activation-code-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .activation-code-row .secondary-button {
+    align-self: flex-end;
+  }
+}
+
 /* Radio configurable: la base reproduce los radios originales (5-14 px). */
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
 select,
@@ -7884,6 +8055,26 @@ dialog {
   background: #f1f5f9;
   border-color: #cbd5e1;
   color: #1e293b;
+}
+
+.icon-action-btn.btn-undo {
+  color: #b45309;
+}
+
+.icon-action-btn.btn-undo:hover {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.icon-action-btn.btn-apply {
+  color: #0369a1;
+}
+
+.icon-action-btn.btn-apply:hover {
+  background: #e0f2fe;
+  border-color: #bae6fd;
+  color: #075985;
 }
 
 .icon-action-btn.btn-replace {
@@ -9238,6 +9429,53 @@ input.table-engine-search {
   }
 }
 
+/* Aviso flotante de refresco: no sustituye el contenido de la pantalla, así
+   que las tablas y formularios conservan su estado mientras llegan los datos. */
+.app-refresh {
+  position: fixed;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  pointer-events: none;
+}
+.app-refresh[hidden] {
+  display: none;
+}
+.app-refresh-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: app-refresh-spin 0.8s linear infinite;
+}
+@keyframes app-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-refresh-spinner {
+    animation: none;
+  }
+}
+@media (max-width: 520px) {
+  .app-refresh {
+    top: 68px;
+  }
+}
+
 /* ==========================================================================
    TOAST — mejoras de accesibilidad (aria-live por tipo)
    ========================================================================== */
@@ -9488,7 +9726,9 @@ input[type="datetime-local"] {
   -webkit-appearance: none;
   position: relative;
   min-height: 42px;
-  padding: 10px 40px 10px 12px;
+  padding: 10px 12px;
+  /* Los formularios con reglas más específicas no deben tapar el icono. */
+  padding-right: 40px !important;
   border: 1px solid #cbd5df;
   border-radius: var(--radius);
   background-color: #fff;
@@ -9532,7 +9772,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   height: 100%;
   margin: 0;
   padding: 0;
-  opacity: 0;
+  opacity: 0 !important;
   cursor: pointer;
 }
 
@@ -9563,6 +9803,18 @@ input[type="datetime-local"]:disabled {
   color: var(--muted);
   border-color: #dbe3ec;
   cursor: not-allowed;
+}
+
+/* Firefox dibuja además su propio icono de calendario: se usa solo el nativo
+   para que no queden dos iconos superpuestos. */
+@supports (-moz-appearance: none) {
+  input[type="date"],
+  input[type="month"],
+  input[type="time"],
+  input[type="datetime-local"] {
+    background-image: none !important;
+    padding-right: 12px !important;
+  }
 }
 
 /* La tipografía por elemento debe ganar a los atajos `font: inherit`. */
@@ -9874,4 +10126,191 @@ input[type="reset"],
   .incident-list-section {
     padding: 15px;
   }
+}
+
+/* Invitaciones: barra de acciones, canales y requisitos de activación */
+.invitation-toolbar {
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.invitation-toolbar-actions,
+.invitation-toolbar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.invitation-toolbar-filters {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.invitation-toolbar-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.invitation-toolbar .search-field {
+  flex: 0 1 320px;
+  min-width: 220px;
+}
+
+.invitation-toolbar .search-field input {
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  padding: 3px 10px;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+.invitation-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  color: #3f4f61;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.invitation-filter select,
+.invitation-filter .combo-box {
+  height: 30px;
+  min-height: 30px;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+.invitation-filter .combo-box-input {
+  height: 30px;
+  min-height: 30px;
+  padding: 3px 28px 3px 8px;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+.invitation-channels,
+.invitation-requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.invitation-channels .checkbox-line,
+.invitation-requirements .checkbox-line {
+  flex: 1 1 220px;
+}
+
+.invitation-requirements .checkbox-line.is-locked,
+.invitation-requirements .checkbox-line:has(input:disabled) {
+  cursor: default;
+  background: #f7f9fb;
+}
+
+#invitation-property-search {
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.required-mark {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.required-mark[hidden] {
+  display: none;
+}
+
+/* El formulario conserva la altura y el pie fijo de los diálogos de edición. */
+#invitation-dialog form {
+  display: flex;
+  flex-direction: column;
+  height: min(calc(100dvh - 32px), 820px);
+}
+
+#invitation-dialog .invitation-form-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+#invitation-dialog .dialog-header,
+#invitation-dialog .form-error,
+#invitation-dialog .dialog-actions {
+  flex: 0 0 auto;
+}
+
+#invitation-submit {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+#invitation-import-dialog .dialog-actions {
+  align-items: center;
+}
+
+/* Analizar, confirmar y cerrar comparten la altura de 30px del X. */
+#invitation-import-dialog .dialog-actions > .secondary-button,
+#invitation-import-dialog .dialog-actions > .primary-button {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .invitation-toolbar-filters {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .invitation-toolbar-actions {
+    width: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .invitation-toolbar .search-field {
+    flex-basis: 100%;
+  }
+
+  .invitation-channels .checkbox-line,
+  .invitation-requirements .checkbox-line {
+    flex-basis: 100%;
+  }
+}
+
+.owner-membership-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid #dbe2ea;
+  border-radius: 12px;
+}
+.owner-membership-row .form-grid {
+  grid-column: 1;
+  margin: 0;
+}
+/* Quitar a la altura del último campo de la fila (Baja). */
+.owner-membership-remove {
+  grid-column: 2;
+  align-self: end;
+}
+.owner-memberships-actions {
+  display: flex;
+  justify-content: flex-end;
 }

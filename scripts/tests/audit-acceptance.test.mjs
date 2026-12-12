@@ -192,6 +192,80 @@ test("H-01: guardar un rol conserva los 12 permisos antes invisibles", async () 
   assert.equal((await admin(`/admin/roles/${created.data.id}`, "DELETE")).status, 200);
 });
 
+test("NEW-002: solo el superadministrador gestiona roles y cuentas de superadministrador", async () => {
+  const role = await admin("/admin/roles", "POST", {
+    nombre: "Gestión de cuentas",
+    descripcion: "Rol temporal de la prueba de jerarquía",
+    permisos: ["admin:users", "admin:roles", "community:read"],
+  });
+  assert.equal(role.status, 201, JSON.stringify(role.data));
+  const usuario = `gestor_${Date.now().toString(36)}`;
+  const created = await admin("/admin/users", "POST", {
+    nombre: "Gestor",
+    apellido: "Prueba",
+    usuario,
+    email: `${usuario}@example.com`,
+    password: "clave-segura-123",
+    rol: "Gestión de cuentas",
+    activo: true,
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const gestor = client();
+  assert.equal(
+    (await gestor("/auth/signin", "POST", { usuario, password: "clave-segura-123" })).status,
+    200,
+  );
+
+  // Administrar definiciones de roles queda fuera de su alcance aunque el rol
+  // personalizado incluya admin:roles en el futuro.
+  assert.equal((await gestor("/admin/roles", "POST", { nombre: "Otro", permisos: [] })).status, 403);
+  const superRole = db.prepare("SELECT id FROM roles WHERE nombre='super_admin'").get();
+  assert.equal(
+    (await gestor(`/admin/roles/${superRole.id}`, "PUT", { nombre: "super_admin", permisos: [] }))
+      .status,
+    403,
+  );
+
+  // Puede crear cuentas normales, pero no elevar a superadministrador ni tocar
+  // la cuenta existente de superadministrador.
+  const normal = await gestor("/admin/users", "POST", {
+    usuario: `normal_${Date.now().toString(36)}`,
+    email: `normal_${Date.now().toString(36)}@example.com`,
+    password: "clave-segura-123",
+    rol: "user",
+    activo: true,
+  });
+  assert.equal(normal.status, 201, JSON.stringify(normal.data));
+  assert.equal(
+    (
+      await gestor("/admin/users", "POST", {
+        usuario: `intruso_${Date.now().toString(36)}`,
+        email: `intruso_${Date.now().toString(36)}@example.com`,
+        password: "clave-segura-123",
+        rol: "super_admin",
+        activo: true,
+      })
+    ).status,
+    403,
+  );
+  const superUser = db.prepare("SELECT id FROM users WHERE usuario='super_admin'").get();
+  assert.equal(
+    (
+      await gestor(`/admin/users/${superUser.id}`, "PUT", {
+        usuario: "super_admin",
+        rol: "user",
+        activo: true,
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await gestor(`/admin/users/${superUser.id}`, "DELETE")).status, 403);
+
+  assert.equal((await admin(`/admin/users/${created.data.id}`, "DELETE")).status, 200);
+  assert.equal((await admin(`/admin/users/${normal.data.id}`, "DELETE")).status, 200);
+  assert.equal((await admin(`/admin/roles/${role.data.id}`, "DELETE")).status, 200);
+});
+
 test("H-01: los permisos de impuestos del inmueble se asignan por rol", async () => {
   const role = await admin("/admin/roles", "POST", {
     nombre: "Impuestos limitados",

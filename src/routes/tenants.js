@@ -1,13 +1,7 @@
 import { versionedUpdate } from "../entity-version.js";
 import { Router } from "express";
 import crypto from "node:crypto";
-import {
-  db,
-  listDocumentFolders,
-  listDocuments,
-  listRoles,
-  tenantFromRow,
-} from "../db.js";
+import { db, listDocumentFolders, listDocuments, listRoles, tenantFromRow } from "../db.js";
 import { missingRequiredDocuments } from "../document-requirements.js";
 import { normalizeStoredResidency, upsertTenant } from "../domain.js";
 import { contactError, dateError, identityDocumentError } from "../validation.js";
@@ -92,7 +86,7 @@ router.post("/", (req, res) => {
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
-    return res.status(400).json({ error: error.message });
+    return res.status(error.status || 400).json({ error: error.message });
   }
   res.status(201).json(tenantPayload(findTenant(id)));
 });
@@ -124,11 +118,13 @@ router.put(
       db.exec("RELEASE entity_update");
     } catch (error) {
       db.exec("ROLLBACK TO entity_update");
-      return res.status(400).json({ error: error.message });
+      return res.status(error.status || 400).json({ error: error.message });
     }
     const actualizado = findTenant(existing.id);
     const inmueble = actualizado.propertyId
-      ? db.prepare("SELECT plot, communityId FROM properties WHERE id=?").get(actualizado.propertyId)
+      ? db
+          .prepare("SELECT plot, communityId FROM properties WHERE id=?")
+          .get(actualizado.propertyId)
       : null;
     const comunidad = inmueble?.communityId
       ? db.prepare("SELECT name FROM communities WHERE id=?").get(inmueble.communityId)

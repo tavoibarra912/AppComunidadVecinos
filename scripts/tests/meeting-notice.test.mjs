@@ -260,7 +260,7 @@ test("la segunda convocatoria debe quedar estrictamente antes del fin programado
   assert.equal(informal.meeting.notice, undefined);
 });
 
-test("la convocatoria es opt-in, advierte sin bloquear y se materializa con el plazo real", async () => {
+test("la convocatoria formal se materializa con el plazo real; la informativa no la lleva", async () => {
   const normal = await create(meeting(null));
   assert.equal(normal.meeting.notice, undefined);
   assert.equal((await admin(pdf(normal.id))).status, 404);
@@ -563,4 +563,26 @@ test("editor aplica el plazo configurado y conserva el de convocatorias ya guard
       dom.window.close();
     }
   }
+});
+
+test("la junta exige convocatoria formal y la reunión informativa no la lleva", async () => {
+  const junta = meeting(null);
+  junta.meeting.kind = "junta";
+  const missing = await admin(posts, "POST", junta);
+  assert.equal(missing.status, 400);
+  assert.match(missing.data.error, /junta requiere convocatoria formal/i);
+
+  const formal = meeting();
+  formal.meeting.kind = "junta";
+  assert.equal((await create(formal)).meeting.kind, "junta");
+
+  const informative = meeting(null);
+  informative.meeting.kind = "informativa";
+  assert.equal((await create(informative)).meeting.kind, "informativa");
+
+  const wrong = meeting();
+  wrong.meeting.kind = "informativa";
+  const rejected = await admin(posts, "POST", wrong);
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.data.error, /informativa no lleva convocatoria formal/i);
 });

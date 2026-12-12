@@ -12,6 +12,17 @@
 .fee-shortcut {
   margin: 20px 0;
 }
+.community-finance-grid > #community-editor-fees {
+  align-self: start;
+  min-width: 0;
+  margin: 0;
+}
+@media (min-width: 769px) {
+  /* El atajo queda a la altura del campo de fondo de reserva, no del título. */
+  .community-finance-grid > #community-editor-fees {
+    margin-top: 24px;
+  }
+}
 .fee-shortcut-row {
   display: flex;
   align-items: center;
@@ -145,22 +156,16 @@
   color: var(--muted);
   font-size: 13px;
 }
-/* Firefox dibuja además su propio icono de calendario: en este diálogo se quita
-   el de fondo para no duplicarlo. En Chromium se mantiene el icono propio. */
-@supports (-moz-appearance: none) {
-  #fee-dialog input[type="date"] {
-    background-image: none !important;
-    padding-right: 12px;
-  }
-}
 /* Título de bloque dentro de los diálogos largos (cobro, acuerdo, emisión). */
 .fee-form-section {
-  margin: 24px 0 12px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin: 26px 0 12px;
+  padding: 10px 14px;
+  border-left: 4px solid var(--brand);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
 }
 /* Resumen del acuerdo que se aplica, para no tener que leer toda la tabla. */
 .fee-plan-summary {
@@ -191,11 +196,20 @@
   font-variant-numeric: tabular-nums;
 }
 .fee-plan-total {
+  display: grid;
+  gap: 4px;
   margin: 12px 0 0;
-  padding: 10px 12px;
-  border-radius: 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   background: var(--canvas);
   font-size: 13px;
+}
+.fee-plan-total strong {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 .fee-debt {
   margin: 14px 0 0;
@@ -468,17 +482,6 @@
 .fee-dialog-actions button {
   margin: 0;
 }
-/* Botón de texto que acompaña a los iconos: mismo alto de 30 px. */
-.fee-dialog-actions .fee-dialog-text-action {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 14px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1;
-}
 .fee-form-grid label:has(input[type="checkbox"]) {
   display: flex;
   align-items: center;
@@ -516,8 +519,56 @@
   font-size: 12px;
   color: var(--muted);
 }
+.fee-receipt-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.fee-receipt-header h3 {
+  flex: 1 1 100%;
+  margin: 0 0 4px;
+}
 .fee-receipt-header p {
-  margin: 7px 0;
+  margin: 0;
+}
+.fee-receipt-header p:first-of-type::after {
+  content: "·";
+  margin-left: 14px;
+  color: var(--muted);
+}
+.fee-receipt-header p:last-child {
+  margin-left: auto;
+}
+/* Recuadro del acuerdo e identificador del recibo. */
+.fee-receipt-reference {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  font-size: 13px;
+}
+.fee-receipt-reference strong {
+  font-size: 12px;
+  color: var(--muted);
+}
+.fee-receipt-reference span {
+  overflow-wrap: anywhere;
+}
+.fee-receipt-actions {
+  flex-wrap: wrap;
+}
+.fee-receipt-actions .fee-receipt-payment,
+.fee-receipt-actions .danger-button {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 14px;
+  font-size: 13px;
 }
 .fee-panel details {
   margin-top: 18px;
@@ -611,9 +662,6 @@
   /* Los iconos conservan su caja de 30 px; solo el botón de texto puede crecer. */
   .fee-dialog-actions button {
     flex: 0 0 auto;
-  }
-  .fee-dialog-actions .fee-dialog-text-action {
-    flex: 1 1 auto;
   }
   .fee-summary {
     gap: 6px;
@@ -947,6 +995,35 @@
 .fee-service-editor .icon-action-btn {
   flex-shrink: 0;
 }
+.fee-service-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-inline-start: auto;
+}
+.fee-service-actions .icon-action-btn svg {
+  width: 20px;
+  height: 20px;
+}
+#fee-service-overview .fee-service-actions {
+  margin-top: 16px;
+}
+.fee-service-upload {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.fee-service-upload h4,
+.fee-service-upload .form-intro {
+  margin: 0;
+}
+.fee-service-upload input[type="file"] {
+  max-width: 100%;
+}
 .fee-service-form {
   display: block;
   margin-top: 24px;
@@ -996,15 +1073,99 @@
 .fee-reading-photos {
   grid-column: 1 / -1;
   display: grid;
-  gap: 8px;
-  padding-top: 10px;
+  gap: 16px;
+  padding-top: 16px;
   border-top: 1px dashed var(--line);
 }
-.fee-reading-photos .fee-field {
-  margin: 0;
+.fee-photos-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fee-photos-header .fee-field-label {
+  font-weight: 600;
+}
+.fee-photos-header .fee-field-hint {
+  font-size: 12px;
+}
+.fee-photos-existing,
+.fee-photos-upload {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.fee-photos-subtitle {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.fee-proof {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-radius: 6px;
+}
+.fee-proof a {
+  flex: 1;
+  font-size: 13px;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fee-proof a:hover {
+  text-decoration: underline;
+}
+.fee-photos-dropzone {
+  position: relative;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  padding: 20px;
+  text-align: center;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+  cursor: pointer;
+}
+.fee-photos-dropzone:hover {
+  border-color: var(--primary);
+  background: var(--primary-hover, rgba(59, 130, 246, 0.05));
+}
+.fee-photos-dropzone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.fee-photos-dropzone .fee-field-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.fee-photos-dropzone .fee-field-label::before {
+  content: "";
+  width: 32px;
+  height: 32px;
+  background: var(--primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='17 8 12 3 7 8'/%3E%3Cline x1='12' y1='3' x2='12' y2='15'/%3E%3C/svg%3E")
+    center/contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='17 8 12 3 7 8'/%3E%3Cline x1='12' y1='3' x2='12' y2='15'/%3E%3C/svg%3E")
+    center/contain no-repeat;
 }
 .fee-reading-photo-list {
-  margin: 0;
+  margin: 8px 0 0;
   padding-left: 18px;
   font-size: 13px;
   color: var(--muted);
@@ -1234,9 +1395,10 @@
   }
   .fee-editor-footer .fee-row-actions {
     width: 100%;
+    justify-content: flex-end;
   }
   .fee-editor-footer .fee-row-actions button {
-    flex: 1;
+    flex: 0 0 auto;
   }
 }
 @media (max-width: 480px) {

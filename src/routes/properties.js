@@ -164,8 +164,7 @@ function validatePropertyPayload(
     }
     // Las fichas heredadas pueden conservar una referencia que no supera el
     // control: solo se exige al crear o modificar la referencia.
-    const unchanged =
-      !!existing && normalizeCadastralRef(existing.cadastralRef) === cadastralRef;
+    const unchanged = !!existing && normalizeCadastralRef(existing.cadastralRef) === cadastralRef;
     // Reutilizar una parcela ya censada tampoco exige revalidar su referencia:
     // las fincas heredadas pueden no superar el control y siguen agrupando
     // unidades nuevas.
@@ -196,6 +195,27 @@ function validatePropertyPayload(
     ) {
       return "El coeficiente de participación debe ser un porcentaje decimal entre 0,0001 y 100.";
     }
+  }
+
+  // El censo de una LPH no puede pasar del 100 %: un coeficiente suelto deja
+  // el reparto de cuotas y el voto ponderado descuadrados hasta la emisión.
+  // Un censo todavía incompleto sí se guarda (carga incremental de inmuebles);
+  // la emisión de cuotas, derramas, servicios y votos exige el 100 % exacto.
+  if (!association && participationCoef && community && requireOwners) {
+    const rows = db
+      .prepare("SELECT participationCoef FROM properties WHERE communityId = ? AND id <> ?")
+      .all(data.communityId, excludeId || existing?.id || "");
+    const total =
+      rows.reduce(
+        (sum, row) => sum + (Number(String(row.participationCoef || "").replace(",", ".")) || 0),
+        0,
+      ) + Number(participationCoef);
+    // Tolerancia de redondeo: el residuo de hasta 0,0100 % lo cierra
+    // balanceCommunityCoefficients al guardar.
+    if (total > 100.0101)
+      return `Los coeficientes de la comunidad suman ${total.toFixed(
+        4,
+      )} %. No pueden superar 100 %. Revisa los coeficientes.`;
   }
 
   const residencyError = validatePropertyResidency(data, ownerIds, existing, occupancyProvided);

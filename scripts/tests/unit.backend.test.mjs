@@ -216,6 +216,40 @@ test("upsertTenant: crea inquilino vinculado a inmueble y propietario", () => {
   assert.equal(tenant.propertyId, "prop-8");
 });
 
+test("upsertTenant: rechaza documento repetido y contrato vigente en otro inmueble", () => {
+  createProperty("prop-12", "com-1", ["own-7"]);
+  assert.throws(
+    () =>
+      upsertTenant(
+        {
+          ownerId: "own-7",
+          propertyId: "prop-8",
+          name: "Duplicado",
+          surname: "Mismo inmueble",
+          documentId: "11111111H",
+          contractStart: "2026-01-01",
+        },
+        "tenant-dup",
+      ),
+    (error) => error.status === 409 && /documento/i.test(error.message),
+  );
+  assert.throws(
+    () =>
+      upsertTenant(
+        {
+          ownerId: "own-7",
+          propertyId: "prop-12",
+          name: "Duplicado",
+          surname: "Otro inmueble",
+          documentId: "11111111H",
+          contractStart: "2026-01-01",
+        },
+        "tenant-otro",
+      ),
+    (error) => error.status === 409 && /otro inmueble/i.test(error.message),
+  );
+});
+
 test("upsertTenant: varios canales con autorización, verificación y conservación", () => {
   createOwner("own-9");
   createProperty("prop-11", "com-1", ["own-9"]);

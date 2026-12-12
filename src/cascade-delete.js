@@ -1132,6 +1132,10 @@ function apply(g, plan, req) {
       if (action.newPropertyId) tenantProperties.add(action.newPropertyId);
     }
     if (action.action === "remove_tenant") {
+      db.prepare(
+        "DELETE FROM user_invitation_mail WHERE invitationId IN (SELECT id FROM user_invitations WHERE tenantId=?)",
+      ).run(t.id);
+      db.prepare("DELETE FROM user_invitations WHERE tenantId=?").run(t.id);
       db.prepare("DELETE FROM tenants WHERE id=?").run(t.id);
       continue;
     }
@@ -1308,12 +1312,19 @@ function apply(g, plan, req) {
     // Kept notifications are available in the archive, not orphaned in the live inbox.
     for (const table of ["owner_notifications", "admin_emails"])
       db.prepare(`DELETE FROM ${table} WHERE ownerId=?`).run(id);
+    db.prepare(
+      "DELETE FROM user_invitation_mail WHERE invitationId IN (SELECT id FROM user_invitations WHERE ownerId=?)",
+    ).run(id);
+    db.prepare("DELETE FROM user_invitations WHERE ownerId=?").run(id);
+    db.prepare("DELETE FROM owner_memberships WHERE ownerId=?").run(id);
     db.prepare("DELETE FROM owners WHERE id=?").run(id);
   }
   for (const id of deletedProperties) db.prepare("DELETE FROM properties WHERE id=?").run(id);
   cleanupOrphanParcels();
-  if (g.collection === "communities")
+  if (g.collection === "communities") {
+    db.prepare("DELETE FROM owner_memberships WHERE communityId=?").run(g.root.id);
     db.prepare("DELETE FROM communities WHERE id=?").run(g.root.id);
+  }
   // Update only the links participating in this plan. Do not run global repairs
   // while executing a scoped delete.
   if (g.collection === "communities")
@@ -1323,6 +1334,11 @@ function apply(g, plan, req) {
     for (const uid of unique(archivedEntities.map(([, e]) => e.userId))) {
       db.prepare("DELETE FROM sessions WHERE userId=?").run(uid);
       db.prepare("DELETE FROM password_recovery_mail WHERE userId=?").run(uid);
+      db.prepare(
+        "DELETE FROM user_invitation_mail WHERE invitationId IN (SELECT id FROM user_invitations WHERE userId=?)",
+      ).run(uid);
+      db.prepare("DELETE FROM user_invitations WHERE userId=?").run(uid);
+      db.prepare("DELETE FROM contact_verification_challenges WHERE userId=?").run(uid);
       db.prepare("DELETE FROM communication_preferences WHERE userId=?").run(uid);
       db.prepare(
         "UPDATE communication_outbox SET state='cancelled',updatedAt=? WHERE userId=? AND state='pending'",

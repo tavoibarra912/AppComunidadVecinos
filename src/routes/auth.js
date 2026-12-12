@@ -1,17 +1,21 @@
 import { createAuthRateLimit } from "../auth-rate-limit.js";
 import { Router } from "express";
-import crypto from "node:crypto";
 import { db, getSettings } from "../db.js";
-import {
-  verifyPassword,
-  passwordRecord,
-  findUserById,
-  findUserByEmail,
-  setPassword,
-} from "../auth.js";
+import { verifyPassword, setPassword } from "../auth.js";
 import { createSession, publicUser, requireSession, endSession } from "../security.js";
 import { validEmail, passwordError } from "../validation.js";
 import { requestRecovery, resetRecoveredPassword } from "../password-recovery.js";
+import {
+  requestSignupVerification,
+  resendSignupVerification,
+  verifySignup,
+} from "../signup-verification.js";
+import {
+  publicInvitationInfo,
+  sendInvitationCode,
+  confirmInvitationCode,
+  activateInvitation,
+} from "../invitations.js";
 import {
   latestDeletionRequest,
   requestAccountDeletion,
@@ -19,7 +23,6 @@ import {
 } from "../account-deletion.js";
 import { exportPersonalData } from "../my-data.js";
 import { recordAudit } from "../audit.js";
-import { acceptNotice } from "../privacy-notice.js";
 import {
   createPrivacyRightsRequest,
   listPrivacyRightsRequests,
@@ -126,7 +129,7 @@ router.post("/logout", requireSession, (req, res) => {
   endSession(req, res);
   res.json({ ok: true });
 });
-router.post("/signup", (req, res) => {
+router.post("/signup", (req, res, next) => {
   if (!getSettings().permitirRegistro)
     return res.status(403).json({ error: "El registro de nuevas cuentas está deshabilitado." });
   const { nombre = "", apellido = "", usuario, email, password, aceptaPrivacidad } = req.body || {};
@@ -148,38 +151,45 @@ router.post("/signup", (req, res) => {
     return res
       .status(400)
       .json({ error: "Debes aceptar el aviso de privacidad para crear la cuenta." });
-  if (
-    findUserByEmail(email) ||
-    db.prepare("SELECT id FROM users WHERE LOWER(usuario) = LOWER(?)").get(usuario.trim())
-  ) {
-    return res.status(409).json({ error: "El usuario o el email ya están registrados." });
+  try {
+    res
+      .status(202)
+      .json(requestSignupVerification({ nombre, apellido, usuario, email, password, req }));
+  } catch (failure) {
+    if (failure.status) res.status(failure.status).json({ error: failure.message });
+    else next(failure);
   }
-  const id = crypto.randomUUID();
-  db.prepare(
-    "INSERT INTO users (id,nombre,apellido,usuario,email,rol,activo,passwordHash) VALUES (?,?,?,?,?,'user',1,?)",
-  ).run(
-    id,
-    nombre.trim().slice(0, 60),
-    apellido.trim().slice(0, 80),
-    usuario.trim(),
-    email.trim().toLowerCase(),
-    passwordRecord(password),
-  );
-  const user = findUserById(id);
-  acceptNotice({ user, origin: "registro", req });
-  createSession(user, res);
-  res.status(201).json(publicUser(user));
+});
+router.post("/signup/verify", (req, res, next) => {
+  try {
+    res.json(verifySignup({ token: req.body?.token, req }));
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+router.post("/signup/resend", (req, res, next) => {
+  try {
+    res.json(resendSignupVerification({ email: req.body?.email, req }));
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
 });
 router.post("/signin", (req, res) => {
   const { usuario, password } = req.body || {};
   if (typeof usuario !== "string" || typeof password !== "string" || password.length > 128)
     return res.status(400).json({ error: "Indica usuario y contraseña." });
-  const user = db
+  // Con identificadores repetidos (ajuste de unicidad desactivado), la
+  // contraseña decide qué cuenta inicia sesión. Nunca se elige a ciegas.
+  const candidates = db
     .prepare("SELECT * FROM users WHERE LOWER(usuario) = LOWER(?) OR LOWER(email) = LOWER(?)")
-    .get(usuario.trim(), usuario.trim());
+    .all(usuario.trim(), usuario.trim());
+  const user = candidates.find(
+    (candidate) => candidate.activo && verifyPassword(password, candidate.passwordHash),
+  );
   req.auditTarget = user?.id || "";
-  if (!user?.activo || !verifyPassword(password, user.passwordHash))
-    return res.status(401).json({ error: "Credenciales incorrectas." });
+  if (!user) return res.status(401).json({ error: "Credenciales incorrectas." });
   if (!user.passwordHash.startsWith("scrypt:")) setPassword(user.id, password);
   createSession(user, res);
   req.user = user;
@@ -190,6 +200,42 @@ router.post("/sso", (_req, res) =>
     error: "El acceso con proveedores externos no está configurado. Usa usuario y contraseña.",
   }),
 );
+// Activación de una invitación: rutas públicas, protegidas por el token de un
+// solo uso (64 hex) enviado en el cuerpo. El token nunca viaja en la URL, así
+// no queda en logs de acceso ni en el Referer.
+const activation = (handler) => (req, res, next) =>
+  Promise.resolve()
+    .then(() => handler(req.body || {}, req))
+    .then((data) => res.json(data))
+    .catch((error) =>
+      error.status ? res.status(error.status).json({ error: error.message }) : next(error),
+    );
+router.post(
+  "/activation/inspect",
+  activation((body) => publicInvitationInfo(body.token)),
+);
+router.post(
+  "/activation/otp/send",
+  activation((body, req) =>
+    sendInvitationCode({ token: body.token, tipo: body.tipo, email: body.email, req }),
+  ),
+);
+router.post(
+  "/activation/otp/confirm",
+  activation((body) =>
+    confirmInvitationCode({ token: body.token, tipo: body.tipo, code: body.code }),
+  ),
+);
+router.post("/activation/complete", (req, res, next) => {
+  try {
+    const { user } = activateInvitation({ token: req.body?.token, data: req.body || {}, req });
+    createSession(user, res);
+    res.json(publicUser(user));
+  } catch (error) {
+    if (error.status) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
 router.post("/forgot-password", (req, res, next) => {
   if (!getSettings().permitirRecuperacion)
     return res.status(403).json({ error: "La recuperación de contraseña está deshabilitada." });

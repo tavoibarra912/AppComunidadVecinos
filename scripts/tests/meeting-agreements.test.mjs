@@ -419,6 +419,9 @@ test("las correcciones son anexos; mover no filtra el origen y el borrado normal
     1,
   );
   meeting("no-final");
+  // El bloqueo por votos se prueba en communications; aquí solo se comprueba
+  // que un acta en borrador no impide el borrado normal.
+  db.prepare("DELETE FROM communication_ballots WHERE postId='no-final'").run();
   file("no-final", "draft", { final: 0 });
   assert.equal((await call("manager", "/posts/no-final", "DELETE")).status, 200);
   assert.equal(
