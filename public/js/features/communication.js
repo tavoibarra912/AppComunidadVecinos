@@ -762,7 +762,7 @@ function editorData() {
   const f = $("#comm-editor");
   if (!f) return {};
   const value = (name) => f.elements[name].value,
-    checked = (name) => f.elements[name].checked;
+    checked = (name) => f.elements[name]?.checked;
   // Un aviso no lleva horario: aunque los campos estén ocultos, no se envían.
   const noticeType = value("type") === "notice";
   const tasks = () =>
@@ -1632,7 +1632,7 @@ export async function renderProvidersPanel(container) {
     action(async () => {
       const f = e.target,
         value = (name) => f.elements[name].value,
-        checked = (name) => f.elements[name].checked;
+        checked = (name) => f.elements[name]?.checked;
       const payload = {
         smtp: {
           enabled: checked("smtpEnabled"),
